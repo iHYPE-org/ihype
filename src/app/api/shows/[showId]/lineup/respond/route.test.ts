@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/auth', () => ({ auth: vi.fn() }));
 vi.mock('@/lib/request-meta', () => ({ readClientAddress: () => '127.0.0.1' }));
@@ -55,6 +55,7 @@ const params = { params: Promise.resolve({ showId: 'show_1' }) };
 const req = (body: unknown) => new Request('https://ihype.org/api/shows/show_1/lineup/respond', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
 beforeEach(async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-30T01:00:00Z'));
   vi.clearAllMocks();
   vi.mocked(auth).mockResolvedValue({ user: { id: 'artist-owner' } } as never);
   hash = (await renderAndHashAgreement(termsFor({ show: SHOW, venue: SHOW.venueProfile, artistName: 'The Band', slot: SLOT_TERMS }))).hash;
@@ -63,6 +64,8 @@ beforeEach(async () => {
   slotUpdateMany.mockResolvedValue({ count: 1 });
   slotFindMany.mockResolvedValue([{ status: 'ACCEPTED' }]);
 });
+
+afterEach(() => vi.mocked(Date.now).mockRestore());
 
 describe('PATCH /api/shows/[showId]/lineup/respond — the act signs the split agreement', () => {
   it('records the signed agreement with the exact text, schedules the show and opens sales on the last signature', async () => {
