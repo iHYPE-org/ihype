@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/lib/auth';
+import { adminAuth as auth } from '@/lib/auth';
 import { getPasskeyAuthenticationOptions, verifyPasskeyAuthentication } from '@/lib/passkey';
 import { claimPasskeyChallenge } from '@/lib/passkey-challenge';
 import { markAdminReauth } from '@/lib/admin-confirmation';

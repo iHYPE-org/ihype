@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { recordAuditEvent } from '@/lib/audit';
-import { auth } from '@/lib/auth';
+import { adminAuth as auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { isAdminSession } from '@/lib/permissions';
 import { readClientAddress } from '@/lib/request-meta';

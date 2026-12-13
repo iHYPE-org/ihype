@@ -4,6 +4,7 @@ import { log } from '@/lib/logger';
 import {
   AUTH_SESSION_MAX_AGE_SECONDS,
   getAuthSessionCookieName,
+  getAdminSessionCookieName,
   getAuthSessionCookieOptions,
 } from '@/lib/auth-cookie';
 import { currentSigningSecret } from '@/lib/signing-secrets';
@@ -49,12 +50,19 @@ async function readUserSecurityVersion(user: AuthSessionUser) {
  * it cannot be forged by a client, and exiting does not need a second sign-in.
  * Omit it for every ordinary sign-in, which is all of them but one route.
  */
-export async function buildAuthSessionCookie(user: AuthSessionUser, impersonatorId?: string) {
+export function buildAuthSessionCookie(user: AuthSessionUser, impersonatorId?: string) {
+  return buildSessionCookie(user, getAuthSessionCookieName(), impersonatorId);
+}
+
+export function buildAdminSessionCookie(user: AuthSessionUser) {
+  return buildSessionCookie(user, getAdminSessionCookieName());
+}
+
+async function buildSessionCookie(user: AuthSessionUser, cookieName: string, impersonatorId?: string) {
   /* The newest key, the same one Auth.js signs with (signing-secrets.ts). */
   const secret = currentSigningSecret();
   if (!secret) return null;
 
-  const cookieName = getAuthSessionCookieName();
   const now = Math.floor(Date.now() / 1000);
   const securityVersion = await readUserSecurityVersion(user);
   if (securityVersion === null) return null;

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/lib/auth';
+import { adminAuth as auth } from '@/lib/auth';
 import { isAdminSession } from '@/lib/permissions';
 import { createDeviceOtp } from '@/lib/admin-device';
 import { isAllowedAdminEmail, DEFAULT_ADMIN_EMAIL } from '@/lib/admin-allowlist';

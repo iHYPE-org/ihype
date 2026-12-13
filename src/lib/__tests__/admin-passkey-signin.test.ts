@@ -65,7 +65,9 @@ describe('a passkey sign-in opens the admin console on this device', () => {
 describe('only the passkey sign-in binds — never the magic link', () => {
   const read = (p: string) => readFileSync(path.join(process.cwd(), p), 'utf8');
   it('is called from the passkey route and from no magic-link route', () => {
-    expect(read('src/app/api/auth/passkey/auth/route.ts')).toContain('bindAdminDeviceAfterPasskey(');
+    expect(read('src/lib/passkey-signin.ts')).toContain('admin ? await bindAdminDeviceAfterPasskey(');
+    expect(read('src/app/api/admin/login/route.ts')).toContain('postPasskeySignIn(request, true)');
+    expect(read('src/app/api/auth/passkey/auth/route.ts')).toContain('postPasskeySignIn(request, false)');
     expect(read('src/app/api/auth/magic/route.ts')).not.toContain('bindAdminDeviceAfterPasskey');
   });
 });

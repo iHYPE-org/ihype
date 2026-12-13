@@ -1,11 +1,16 @@
 import NextAuth from 'next-auth';
 import { NextRequest, NextResponse } from 'next/server';
-import { authConfig } from '@/lib/auth.config';
+import { adminAuthConfig, authConfig } from '@/lib/auth.config';
 import { ADMIN_DEVICE_COOKIE, WORKBENCH_PATH, isProtectedPath } from '@/lib/auth-redirects';
 import { MAP_TILE_HOSTS, isMapRoute, permissionsPolicyFor } from '@/lib/csp-routes';
 import { isLocalAuthSkipEnabled } from '@/lib/local-auth-skip';
 
 const { auth } = NextAuth(authConfig);
+const { auth: adminAuth } = NextAuth(adminAuthConfig);
+
+function isAdminPage(pathname: string) {
+  return pathname === '/admin' || pathname.startsWith('/admin/');
+}
 
 function isLocalHost(hostname: string) {
   const normalizedHost = hostname.split(':')[0]?.toLowerCase() ?? hostname.toLowerCase();
@@ -152,7 +157,7 @@ async function hasValidDeviceSignature(cookieValue: string): Promise<boolean> {
   }
 }
 
-const authMiddleware = auth(async (request) => {
+const gate = (wrap: typeof auth) => wrap(async (request) => {
   const nonce = crypto.randomUUID().replaceAll('-', '');
   const hostHeader = request.headers.get('host') ?? request.nextUrl.hostname;
   const forwardedProto = request.headers.get('x-forwarded-proto');
@@ -173,12 +178,12 @@ const authMiddleware = auth(async (request) => {
     isProtectedPath(pathname) &&
     !request.auth
   ) {
-    if (isLocalAuthSkipEnabled(hostHeader, process.env.LOCAL_AUTH_SKIP)) {
+    if (!isAdminPage(pathname) && isLocalAuthSkipEnabled(hostHeader, process.env.LOCAL_AUTH_SKIP)) {
       const skipUrl = new URL('/api/dev/auth-skip', request.url);
       skipUrl.searchParams.set('callbackUrl', `${pathname}${request.nextUrl.search}`);
       return applySecurityHeaders(NextResponse.redirect(skipUrl), nonce, pathname);
     }
-    const loginUrl = new URL('/login', request.url);
+    const loginUrl = new URL(isAdminPage(pathname) ? '/admin/login' : '/login', request.url);
     loginUrl.searchParams.set('callbackUrl', `${pathname}${request.nextUrl.search}`);
     return applySecurityHeaders(NextResponse.redirect(loginUrl), nonce, pathname);
   }
@@ -248,6 +253,9 @@ const authMiddleware = auth(async (request) => {
   );
 });
 
+const authMiddleware = gate(auth);
+const adminMiddleware = gate(adminAuth);
+
 export default function middleware(request: NextRequest) {
   const host = (request.headers.get('host') ?? request.nextUrl.hostname)
     .split(':')[0]
@@ -257,7 +265,7 @@ export default function middleware(request: NextRequest) {
     url.hostname = 'ihype.org';
     return NextResponse.redirect(url.toString(), 308);
   }
-  return (authMiddleware as (req: NextRequest) => ReturnType<typeof NextResponse.next>)(request);
+  return ((isAdminPage(request.nextUrl.pathname) ? adminMiddleware : authMiddleware) as (req: NextRequest) => ReturnType<typeof NextResponse.next>)(request);
 }
 
 export const config = {

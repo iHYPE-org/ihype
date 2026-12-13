@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
-import { auth } from '@/lib/auth';
+import { adminAuth as auth } from '@/lib/auth';
 import { isAdminSession } from '@/lib/permissions';
 import { WORKBENCH_PATH } from '@/lib/auth-redirects';
 import { db } from '@/lib/db';
@@ -38,7 +38,7 @@ function day(d: Date | null): string {
  */
 export default async function AdminPaymentHoldsPage() {
   const session = await auth();
-  if (!session?.user?.id) redirect('/login');
+  if (!session?.user?.id) redirect('/admin/login');
   if (!isAdminSession(session)) redirect(WORKBENCH_PATH);
 
   const now = new Date();

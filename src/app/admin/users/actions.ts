@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { forgetSessionUser } from '@/lib/session-user-cache';
-import { auth } from '@/lib/auth';
+import { adminAuth as auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { recordAuditEvent } from '@/lib/audit';
 import { isAdminSession } from '@/lib/permissions';

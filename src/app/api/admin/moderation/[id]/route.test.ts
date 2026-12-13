@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
    `dismiss` marks DISMISSED, a refused removal leaves the report OPEN. */
 const enforceRemoval = vi.fn();
 const update = vi.fn().mockResolvedValue({});
-vi.mock('@/lib/auth', () => ({ auth: vi.fn().mockResolvedValue({ user: { id: 'admin1', role: 'ADMIN' } }) }));
+vi.mock('@/lib/auth', () => ({ adminAuth: vi.fn().mockResolvedValue({ user: { id: 'admin1', role: 'ADMIN' } }) }));
 vi.mock('@/lib/permissions', () => ({ isAdminSession: () => true }));
 vi.mock('@/lib/admin-confirmation', () => ({ requireRecentAdminReauth: vi.fn().mockResolvedValue(true) }));
 vi.mock('@/lib/logger', () => ({ log: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }));

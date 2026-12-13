@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
-import { auth } from '@/lib/auth';
+import { adminAuth as auth } from '@/lib/auth';
 import { WORKBENCH_PATH } from '@/lib/auth-redirects';
 import { isAdminSession } from '@/lib/permissions';
 import { AdminBroadcastForm } from '@/components/AdminBroadcastForm';
@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 
 export default async function AdminBroadcastPage() {
   const session = await auth();
-  if (!session?.user?.id) redirect('/login');
+  if (!session?.user?.id) redirect('/admin/login');
   if (!isAdminSession(session)) redirect(WORKBENCH_PATH);
   const t = await getServerT();
 

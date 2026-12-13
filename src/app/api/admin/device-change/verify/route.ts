@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/lib/auth';
+import { adminAuth as auth } from '@/lib/auth';
 import { isAdminSession } from '@/lib/permissions';
 import { db } from '@/lib/db';
 import { isDeviceChangeWindow, verifyDeviceOtp, generateDeviceToken, getDeviceCookieName, signDeviceCookieValue } from '@/lib/admin-device';

@@ -20,3 +20,7 @@ export function getAuthSessionCookieOptions() {
     maxAge: AUTH_SESSION_MAX_AGE_SECONDS,
   };
 }
+
+export function getAdminSessionCookieName() {
+  return useSecureAuthCookies() ? '__Host-ihype-admin.session-token' : 'ihype-admin.session-token';
+}

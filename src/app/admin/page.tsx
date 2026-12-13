@@ -16,7 +16,7 @@ import { AdminPulse } from '@/components/admin/AdminPulse';
 import { AdminDevices } from '@/components/admin/AdminDevices';
 import { AdminReviewLink } from '@/components/admin/AdminReviewLink';
 import { AdminPushTest } from '@/components/admin/AdminPushTest';
-import { auth } from '@/lib/auth';
+import { adminAuth as auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { getBetaMetrics } from '@/lib/beta-metrics';
 import { getHealthSnapshot } from '@/lib/health';
@@ -104,7 +104,7 @@ export default async function AdminPage({ searchParams }: { searchParams?: Promi
   const session = await auth();
 
   if (!session?.user?.id) {
-    redirect('/login');
+    redirect('/admin/login');
   }
 
   if (!isAdminSession(session)) {

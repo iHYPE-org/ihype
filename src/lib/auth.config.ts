@@ -12,6 +12,7 @@ import {
   AUTH_SESSION_MAX_AGE_SECONDS,
   AUTH_TRANSIENT_COOKIE_MAX_AGE_SECONDS,
   getAuthSessionCookieName,
+  getAdminSessionCookieName,
   getAuthSessionCookieOptions,
   useSecureAuthCookies,
 } from '@/lib/auth-cookie';
@@ -104,4 +105,13 @@ export const authConfig: NextAuthConfig = {
     },
   },
   providers: [],
+};
+
+export const adminAuthConfig: NextAuthConfig = {
+  ...authConfig,
+  pages: { signIn: '/admin/login' },
+  cookies: {
+    ...authConfig.cookies,
+    sessionToken: { name: getAdminSessionCookieName(), options: getAuthSessionCookieOptions() },
+  },
 };

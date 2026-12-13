@@ -1,7 +1,7 @@
 import './admin.css';
 import { redirect } from 'next/navigation';
 import { cookies, headers } from 'next/headers';
-import { auth } from '@/lib/auth';
+import { adminAuth as auth } from '@/lib/auth';
 import { isAdminSession } from '@/lib/permissions';
 import { SESSION_EXEMPT_PATHS, WORKBENCH_PATH } from '@/lib/auth-redirects';
 import { AdminShell } from '@/components/admin/AdminShell';
@@ -16,7 +16,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   // every one of them presumes the session those pages exist to establish.
   // Middleware exempts the same two paths; this is the second, independent gate
   // and both had to be opened — fixing only the redirect in middleware still
-  // landed on `redirect('/login')` three lines down.
+  // landed on `redirect('/admin/login')` three lines down.
   //
   // They render WITHOUT AdminShell on purpose: the shell takes the signed-in
   // admin's name and email, which is exactly what does not exist yet. Both
@@ -32,7 +32,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const session = await auth();
 
   if (!session?.user?.id) {
-    redirect('/login');
+    redirect('/admin/login');
   }
 
   if (!isAdminSession(session)) {
