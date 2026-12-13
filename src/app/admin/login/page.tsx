@@ -31,12 +31,14 @@ export default function AdminLoginPage() {
   }
 
   return (
-    <section className="authcard">
-      <h1 className="authcard-title">{t('adminLogin.title', 'Staff sign-in')}</h1>
-      <button type="button" className="btn primary" disabled={busy} onClick={signIn}>
-        {t('adminLogin.passkey', 'Sign in with staff passkey')}
-      </button>
-      {failed && <p role="alert">{t('adminLogin.failed', 'Staff sign-in failed. Try your registered staff passkey again.')}</p>}
+    <section className="authcard-page">
+      <div className="authcard-wrap">
+        <h1 className="authcard-title">{t('adminLogin.title', 'Staff sign-in')}</h1>
+        <button type="button" className="authcard-btn-primary" disabled={busy} onClick={signIn}>
+          {t('adminLogin.passkey', 'Sign in with staff passkey')}
+        </button>
+        {failed && <p className="authcard-status authcard-status-error" role="alert">{t('adminLogin.failed', 'Staff sign-in failed. Try your registered staff passkey again.')}</p>}
+      </div>
     </section>
   );
 }
