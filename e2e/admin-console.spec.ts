@@ -199,10 +199,14 @@ test.describe('admin console — passkey only', () => {
     const domain = new URL(process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3000').hostname;
     await context.addCookies([{ name: sessionCookieName(), value: seeded.cookie, domain, path: '/', secure }]);
 
+    const staffSeed = await seedSessionCookie(ADMIN_EMAIL, { role: 'ADMIN', adminSession: true });
+    await context.addCookies([{ name: sessionCookieName(true), value: staffSeed.cookie, domain, path: '/', secure }]);
     await page.goto('/app/me/settings');
     await page.getByRole('button', { name: /add a passkey/i }).click();
     await expect(page.getByText(/passkey added/i)).toBeVisible({ timeout: 10000 });
 
+    await context.clearCookies({ name: sessionCookieName(true) });
+    expect((await context.request.get('/api/auth/passkey/register')).status()).toBe(403);
     const api = await context.request.get('/api/admin/pulse');
     expect(api.status()).toBe(403);
     await page.goto('/admin', { waitUntil: 'domcontentloaded' });

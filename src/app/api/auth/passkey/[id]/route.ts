@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
+import { mayManageAccountPasskeys } from '@/lib/staff-passkey-management';
 import { refuseCredentialChangeWhileImpersonating } from '@/lib/impersonation-guard';
 import { db } from '@/lib/db';
 import { log } from '@/lib/logger';
@@ -13,6 +14,9 @@ export async function DELETE(_request: Request, { params }: Ctx) {
     if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     const impersonating = await refuseCredentialChangeWhileImpersonating(session, 'passkey.delete');
     if (impersonating) return impersonating;
+    if (!(await mayManageAccountPasskeys(session.user.id))) {
+      return NextResponse.json({ error: 'Staff sign-in required to manage these passkeys.' }, { status: 403 });
+    }
 
     const { id } = await params;
     const passkey = await db.passkey.findUnique({ where: { id }, select: { userId: true } });
