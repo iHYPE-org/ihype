@@ -150,7 +150,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     ...authCallbacks,
     async session(params) {
       const session = await authCallbacks.session!(params);
-      if (session.user?.role === 'ADMIN') session.user.role = 'FAN';
+      if (session.user && 'role' in session.user && session.user.role === 'ADMIN') session.user.role = 'FAN';
       return session;
     },
   },
