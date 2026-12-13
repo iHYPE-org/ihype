@@ -120,23 +120,23 @@ function assert(condition: unknown, message: string): asserts condition {
 
 /* ------------------------------------------------------------------ plumbing */
 
-function cookieHeader(cookie: string) {
-  return `${sessionCookieName()}=${cookie}`;
+function cookieHeader(cookie: string, staff: boolean) {
+  return `${sessionCookieName(staff)}=${cookie}`;
 }
 
 type ApiResult = { status: number; body: any; text: string; location: string | null; setCookie: string | null };
 
 async function api(
   path: string,
-  init: RequestInit & { cookie?: string } = {},
+  init: RequestInit & { cookie?: string; staff?: boolean } = {},
 ): Promise<ApiResult> {
-  const { cookie, headers, ...rest } = init;
+  const { cookie, staff = false, headers, ...rest } = init;
   const response = await fetch(`${BASE}${path}`, {
     ...rest,
     redirect: 'manual',
     headers: {
       ...(headers ?? {}),
-      ...(cookie ? { cookie: cookieHeader(cookie) } : {}),
+      ...(cookie ? { cookie: cookieHeader(cookie, staff) } : {}),
     },
   });
   const text = await response.text();
@@ -2505,18 +2505,20 @@ async function main() {
     }));
     const report = await prisma.contentReport.findFirst({ where: { targetType: 'media', targetId: mediaHexId }, orderBy: { createdAt: 'desc' } });
     assert(report, 'no ContentReport row was written for the filed report');
-    const approve = (cookie: string) => api(`/api/admin/moderation/${report.id}`, { method: 'PATCH', cookie, headers: json, body: JSON.stringify({ action: 'approve' }) });
+    const approve = (cookie: string, staff = false) => api(`/api/admin/moderation/${report.id}`, { method: 'PATCH', cookie, staff, headers: json, body: JSON.stringify({ action: 'approve' }) });
 
     const asFan = await approve(fan.cookie);
     assert(asFan.status === 403, `a fan approving a report answered ${asFan.status}`);
     /* The real admin address: auth()'s jwt callback clamps role to ADMIN only
        for an allowlisted email, so any other seeded "admin" lands as a fan. */
-    const admin = await seedSessionCookie('admin@ihype.org', { role: 'ADMIN' });
-    const cold = await approve(admin.cookie);
+    const staffMember = await seedSessionCookie('admin@ihype.org', { role: 'ADMIN' });
+    assert((await approve(staffMember.cookie)).status === 403, 'a member session for a staff account must not authorize moderation');
+    const admin = await seedSessionCookie('admin@ihype.org', { role: 'ADMIN', adminSession: true });
+    const cold = await approve(admin.cookie, true);
     assert(cold.status === 401 && cold.body?.requiresReauth === true, `an admin without a recent passkey check answered ${cold.status} (${cold.text.slice(0, 120)}) — the step-up gate is gone`);
 
     await seedAdminReauth(admin.user.id);
-    const approved = await approve(admin.cookie);
+    const approved = await approve(admin.cookie, true);
     assert(approved.status === 200, `approve answered ${approved.status}: ${approved.text.slice(0, 200)}`);
     const track = await prisma.artistMediaAsset.findUnique({ where: { hexId: mediaHexId }, select: { isPublished: true, freeUseEnabled: true } });
     assert(track && track.isPublished === false, 'the report was approved and the track is still published — enforcement did not run for a member-filed media report');
