@@ -234,7 +234,7 @@ assertIncludes(
   'Manual OTP/passkey/magic-link session issuance should stay centralized.'
 );
 assertIncludes(
-  'src/app/api/auth/passkey/auth/route.ts',
+  'src/lib/passkey-signin.ts',
   'buildAuthSessionCookie',
   'Passkey sign-in should use the shared Auth.js session cookie helper.'
 );
