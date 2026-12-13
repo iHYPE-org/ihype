@@ -11,7 +11,7 @@
 import NextAuth, { type NextAuthConfig } from 'next-auth';
 import { PrismaAdapter } from '@auth/prisma-adapter';
 import { db } from '@/lib/db';
-import { authConfig } from '@/lib/auth.config';
+import { adminAuthConfig, authConfig } from '@/lib/auth.config';
 import { log } from '@/lib/logger';
 import { readImpersonatorId } from '@/lib/impersonation';
 import { isAllowedAdminEmail } from '@/lib/admin-allowlist';
@@ -146,6 +146,30 @@ export const authCallbacks: NonNullable<NextAuthConfig['callbacks']> = {
 export const { handlers, signIn, signOut, auth } = NextAuth({
   ...authConfig,
   adapter: PrismaAdapter(db),
-  callbacks: authCallbacks,
+  callbacks: {
+    ...authCallbacks,
+    async session(params) {
+      const session = await authCallbacks.session!(params);
+      if (session.user && 'role' in session.user && session.user.role === 'ADMIN') session.user.role = 'FAN';
+      return session;
+    },
+  },
   providers: []
+});
+
+export const { auth: adminAuth } = NextAuth({
+  ...adminAuthConfig,
+  callbacks: {
+    ...authCallbacks,
+    async jwt(params) {
+      const token = await authCallbacks.jwt!(params);
+      if (!token?.sub || token.role !== 'ADMIN' || !isAllowedAdminEmail(token.email)) return null;
+      const user = await db.user.findUnique({
+        where: { id: token.sub },
+        select: { role: true, email: true },
+      });
+      return user?.role === 'ADMIN' && isAllowedAdminEmail(user.email) ? token : null;
+    },
+  },
+  providers: [],
 });

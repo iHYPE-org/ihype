@@ -503,16 +503,7 @@ export function MmmMe({ data }: { data: MmmMeData }) {
           growing a second creator. The chip is not decoration: both types go
           through the verification queue all three onboarding wizards promise a
           48-hour turnaround on. Fan is absent because every account already is
-          one — it is implicit and permanent.
-
-          The ADMIN CONSOLE IS NOT HERE, and must not come back (2026-08-15).
-          It was added to this row on 2026-08-14 because removing the fixed
-          ADMIN MODE chip had left an administrator with no way into the console
-          from inside the shell. That reasoning was about routing, and this is
-          the wrong place to solve it: this row is "what this account can BE",
-          and admin is not an account type any more than promoter is — the same
-          rule DS8 states for the role picker. It now lives under Account, which
-          is where destinations that are not profiles belong. */}
+          one — it is implicit and permanent. */}
       <div className="mmm-me-add-row">
         <Link className="mmm-me-add" data-kind="artist" href="/app/me/profiles?create=artist">
           <span aria-hidden="true">＋</span>
@@ -614,34 +605,6 @@ export function MmmMe({ data }: { data: MmmMeData }) {
                   </Link>
                   );
                 })}
-                {/* The admin console, for the one account allowed to hold ADMIN.
-
-                    It rides in SETTINGS, which is a menu of destinations that
-                    are not profiles — exactly what it is. It used to be a card
-                    of its own in the ME index, and there is no index any more:
-                    a fifth card with no station on the dial would be a card
-                    nothing could reach.
-
-                    It is NOT in Profiles, and must not go there. Profiles is
-                    "what this account can be" — artist, venue, advertiser — and
-                    admin is not an account type, the same rule DS8 states for
-                    promoter.
-
-                    Still gated on `isAdmin`, resolved server-side through
-                    `isAdminSession()` (the ADMIN role AND the allowlisted
-                    address), so it is never drawn for an account the console
-                    would refuse. Removing it outright was never an option: this
-                    shell has no header, so without it an administrator has no
-                    route into the console at all. */}
-                {panelId === 'settings' && data.isAdmin && (
-                  <Link className="mmm-row" href="/admin" style={{ display: 'flex' }}>
-                    <span style={{ flex: 1, minWidth: 0 }}>
-                      <span className="mmm-row-title" style={{ display: 'block' }}>{t('mmmMe.adminConsole', 'Admin console')}</span>
-                      <span className="mmm-row-sub" style={{ display: 'block' }}>{t('mmmMe.adminConsoleDetail', 'Platform operations · opens the ops shell')}</span>
-                    </span>
-                    <span aria-hidden="true" style={{ color: 'var(--ink-3)' }}>›</span>
-                  </Link>
-                )}
               </div>
             </section>
           );

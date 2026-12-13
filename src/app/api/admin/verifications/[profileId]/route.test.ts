@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/lib/auth', () => ({ auth: vi.fn() }));
+vi.mock('@/lib/auth', () => ({ adminAuth: vi.fn() }));
 vi.mock('@/lib/admin-confirmation', () => ({ requireRecentAdminReauth: vi.fn().mockResolvedValue(true) }));
 vi.mock('@/lib/logger', () => ({ log: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }));
 
@@ -20,7 +20,7 @@ vi.mock('@/lib/db', () => ({
   },
 }));
 
-import { auth } from '@/lib/auth';
+import { adminAuth as auth } from '@/lib/auth';
 import { PATCH } from './route';
 
 const params = { params: Promise.resolve({ profileId: 'p1' }) };

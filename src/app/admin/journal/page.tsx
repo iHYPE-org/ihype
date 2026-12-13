@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { AdminJournalEditor } from '@/components/AdminJournalEditor';
-import { auth } from '@/lib/auth';
+import { adminAuth as auth } from '@/lib/auth';
 import { WORKBENCH_PATH } from '@/lib/auth-redirects';
 import { db } from '@/lib/db';
 import { isAdminSession } from '@/lib/permissions';
@@ -39,7 +39,7 @@ async function seedSamplePost() {
 export default async function AdminJournalPage() {
   const t = await getServerT();
   const session = await auth();
-  if (!session?.user?.id) redirect('/login');
+  if (!session?.user?.id) redirect('/admin/login');
   if (!isAdminSession(session)) redirect(WORKBENCH_PATH);
 
   const posts = await db.auditLog.findMany({

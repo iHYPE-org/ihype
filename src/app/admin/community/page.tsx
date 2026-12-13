@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { AdminCommunityEditor } from '@/components/AdminCommunityEditor';
-import { auth } from '@/lib/auth';
+import { adminAuth as auth } from '@/lib/auth';
 import { WORKBENCH_PATH } from '@/lib/auth-redirects';
 import { db } from '@/lib/db';
 import { isAdminSession } from '@/lib/permissions';
@@ -15,7 +15,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function AdminCommunityPage() {
   const session = await auth();
-  if (!session?.user?.id) redirect('/login');
+  if (!session?.user?.id) redirect('/admin/login');
   if (!isAdminSession(session)) redirect(WORKBENCH_PATH);
   const t = await getServerT();
 

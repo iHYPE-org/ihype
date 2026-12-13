@@ -83,7 +83,7 @@ export const ADMIN_DEVICE_COOKIE = 'admin_device_token';
  * Exact matches only. A prefix test would exempt `/admin/setup-users` and any
  * other real admin page that happened to start with these strings.
  */
-export const SESSION_EXEMPT_PATHS = ['/admin/setup', '/admin/device-register'] as const;
+export const SESSION_EXEMPT_PATHS = ['/admin/setup', '/admin/device-register', '/admin/login'] as const;
 
 /**
  * The routes that must serve a signed-out stranger. Everything else needs a

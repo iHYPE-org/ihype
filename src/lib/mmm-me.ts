@@ -73,16 +73,6 @@ export type MmmMeData = {
    */
   hasAdvertiser: boolean;
   /**
-   * Whether this account may open the admin console.
-   *
-   * Passed in rather than derived here: the allowlist rule lives in
-   * `isAdminSession()`, which needs the Session, and this loader is given a
-   * user id. Deriving it from `User.role` alone would re-create exactly the
-   * hole `admin-allowlist.ts` closed — the role on the row is granted, the
-   * address on it is what ALLOWS it.
-   */
-  isAdmin: boolean;
-  /**
    * Valid tickets this account holds, for the My Tickets summary line.
    *
    * `null` means the count could not be read, and renders as no line at all
@@ -129,7 +119,7 @@ export type MmmMeTicket = {
  * role, leaving no way back to Fan without editing the URL. Naming the seam in
  * the type is what stops that returning.
  */
-type MmmMeRoleData = Omit<MmmMeData, 'availableRoles' | 'hasAdvertiser' | 'ticketCount' | 'tickets' | 'isAdmin'>;
+type MmmMeRoleData = Omit<MmmMeData, 'availableRoles' | 'hasAdvertiser' | 'ticketCount' | 'tickets'>;
 
 const money = (locale: Locale, cents: number) => formatUsd(locale, cents, 0);
 const count = (locale: Locale, value: number) => formatNumber(locale, value);
@@ -247,7 +237,7 @@ export async function loadWalletTickets(userId: string, locale: Locale): Promise
   ).catch(() => null);
 }
 
-export async function loadMmmMe(userId: string, requestedRole: string | undefined, locale: Locale, isAdmin = false, options: LoadMmmMeOptions = {}): Promise<MmmMeData> {
+export async function loadMmmMe(userId: string, requestedRole: string | undefined, locale: Locale, options: LoadMmmMeOptions = {}): Promise<MmmMeData> {
   const { now = new Date() } = options;
   // The advertiser account is read beside the profiles because it decides a
   // ROLE now (row 510); a failed read hides the advertiser view and its card
@@ -294,7 +284,6 @@ export async function loadMmmMe(userId: string, requestedRole: string | undefine
     ...data,
     availableRoles,
     hasAdvertiser: advertiser !== null,
-    isAdmin,
     ticketCount,
   });
 

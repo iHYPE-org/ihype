@@ -18,7 +18,7 @@ vi.mock('@/lib/db', () => {
 });
 
 const auth = vi.fn();
-vi.mock('@/lib/auth', () => ({ auth: () => auth() }));
+vi.mock('@/lib/auth', () => ({ adminAuth: () => auth() }));
 
 const sendGenericEmail = vi.fn().mockResolvedValue(undefined);
 vi.mock('@/lib/mailer', () => ({ sendGenericEmail: (input: unknown) => sendGenericEmail(input) }));

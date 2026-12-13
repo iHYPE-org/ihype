@@ -53,7 +53,7 @@ test.describe('admin console', () => {
   );
 
   test('every domain tab renders, and an unknown one falls back to Overview', async ({ browser }) => {
-    const seeded = await seedSessionCookie(ADMIN_EMAIL, { role: 'ADMIN' });
+    const seeded = await seedSessionCookie(ADMIN_EMAIL, { role: 'ADMIN', adminSession: true });
 
     /* `databaseUrl()`, not `DATABASE_URL`: CI deliberately points that variable
        at a placeholder (the worker reaches Postgres through Hyperdrive, seeded
@@ -80,7 +80,7 @@ test.describe('admin console', () => {
     const secure = process.env.PLAYWRIGHT_AUTH_COOKIE_SECURE === 'true';
     const domain = new URL(process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3000').hostname;
     await context.addCookies([
-      { name: sessionCookieName(), value: seeded.cookie, domain, path: '/', secure },
+      { name: sessionCookieName(true), value: seeded.cookie, domain, path: '/', secure },
       {
         name: getDeviceCookieName(),
         value: signDeviceCookieValue(deviceToken),
@@ -174,7 +174,7 @@ test.describe('admin console — passkey only', () => {
     'needs a seeded database, AUTH_SECRET and ADMIN_DEVICE_SECRET (forwarded by scripts/e2e-workerd.mjs)',
   );
 
-  test('a passkey registers the device, and a passkey sign-in opens /admin directly', async ({ browser }) => {
+  test('a member session cannot open admin and a staff passkey opens it directly', async ({ browser }) => {
     const seeded = await seedSessionCookie(ADMIN_EMAIL, { role: 'ADMIN' });
     const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
     try {
@@ -199,33 +199,21 @@ test.describe('admin console — passkey only', () => {
     const domain = new URL(process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3000').hostname;
     await context.addCookies([{ name: sessionCookieName(), value: seeded.cookie, domain, path: '/', secure }]);
 
+    const staffSeed = await seedSessionCookie(ADMIN_EMAIL, { role: 'ADMIN', adminSession: true });
+    await context.addCookies([{ name: sessionCookieName(true), value: staffSeed.cookie, domain, path: '/', secure }]);
     await page.goto('/app/me/settings');
     await page.getByRole('button', { name: /add a passkey/i }).click();
     await expect(page.getByText(/passkey added/i)).toBeVisible({ timeout: 10000 });
 
-    // 1. Signed in, device never seen: one passkey, no error.
+    await context.clearCookies({ name: sessionCookieName(true) });
+    expect((await context.request.get('/api/auth/passkey/register')).status()).toBe(403);
+    const api = await context.request.get('/api/admin/pulse');
+    expect(api.status()).toBe(403);
     await page.goto('/admin', { waitUntil: 'domcontentloaded' });
-    await expect(page).toHaveURL(/\/admin\/device-register/);
-    await expect(page.getByRole('heading', { name: 'Confirm it is you' })).toBeVisible();
-    await expect(page.getByText(/Error:/)).toHaveCount(0);
-    await page.getByRole('button', { name: 'Continue with passkey' }).click();
-    await expect(page.locator('.admin-tabstrip').first()).toBeVisible({ timeout: 15000 });
-    expect(new URL(page.url()).pathname).toBe('/admin');
-
-    // 2. Signed out on a device the console has never seen: the passkey
-    // sign-in is the only ceremony.
-    // Leave the console first: its live refresh and prefetches are in flight,
-    // and a response landing after clearCookies() re-sets the session cookie
-    // (the auth middleware refreshes it on every answer) — CI measured exactly
-    // that, a cookie-less /admin followed 40ms later by a signed-in /login.
-    await page.goto('about:blank');
-    await context.clearCookies();
+    await expect(page).toHaveURL(/\/admin\/login\?callbackUrl=%2Fadmin/);
     const visited: string[] = [];
     page.on('framenavigated', (frame) => { if (frame === page.mainFrame()) visited.push(new URL(frame.url()).pathname); });
-    await page.goto('/admin', { waitUntil: 'domcontentloaded' });
-    await expect(page).toHaveURL(/\/login\?callbackUrl=%2Fadmin/);
-    // Best-effort click: the conditional ceremony can win the race (see passkey.spec.ts).
-    await page.getByRole('button', { name: /sign in with passkey/i }).click({ timeout: 5000 }).catch(() => {});
+    await page.getByRole('button', { name: /sign in with staff passkey/i }).click();
     await expect(page.locator('.admin-tabstrip').first()).toBeVisible({ timeout: 15000 });
     expect(new URL(page.url()).pathname).toBe('/admin');
     expect(visited, 'the sign-in should have bound the device').not.toContain('/admin/device-register');

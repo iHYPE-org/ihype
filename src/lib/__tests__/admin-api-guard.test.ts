@@ -5,6 +5,9 @@ import { globSync } from 'glob';
 import { maskComments } from '../../../scripts/lib/mask-comments.mjs';
 
 const ADMIN_API_EXCEPTIONS = new Set([
+  // Sign-in establishes the staff session. Sign-out only revokes that session.
+  'src/app/api/admin/login/route.ts',
+  'src/app/api/admin/logout/route.ts',
   'src/app/api/admin/setup/route.ts',
   // device-setup is protected by ADMIN_SETUP_SECRET bearer token — no admin session exists yet during bootstrap
   'src/app/api/admin/device-setup/route.ts',
@@ -69,6 +72,14 @@ describe('admin API guard coverage', () => {
       return !source.includes('requireRecentAdminReauth(');
     });
     expect(weak).toEqual([]);
+  });
+
+  it('keeps staff sign-in and sign-out bound to their dedicated session', () => {
+    const login = readFileSync('src/app/api/admin/login/route.ts', 'utf8');
+    const logout = readFileSync('src/app/api/admin/logout/route.ts', 'utf8');
+    expect(login).toContain('postPasskeySignIn(request, true)');
+    expect(logout).toContain("request.headers.get('origin')");
+    expect(logout).toContain('endSession(request, getAdminSessionCookieName()');
   });
 
   it('never calls requireAdminApi without the request, which silently skips the device check', () => {

@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { auth } from '@/lib/auth';
+import { adminAuth as auth } from '@/lib/auth';
 import { isAdminSession } from '@/lib/permissions';
 import { WORKBENCH_PATH } from '@/lib/auth-redirects';
 import { getServerT } from '@/lib/i18n/server';
@@ -43,7 +43,7 @@ export default async function AdminAnalyticsPage({
 }) {
   const t = await getServerT();
   const session = await auth();
-  if (!session?.user?.id) redirect('/login');
+  if (!session?.user?.id) redirect('/admin/login');
   if (!isAdminSession(session)) redirect(WORKBENCH_PATH);
 
   const params = searchParams ? await searchParams : {};

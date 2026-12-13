@@ -157,6 +157,9 @@ export function AdminShell({ children, name, email }: Props) {
             {t('adminAdminShell.viewApp', 'View app')}
             <span aria-hidden="true">›</span>
           </Link>
+          <form action="/api/admin/logout" method="post">
+            <button type="submit" className="ops-topbar-app">{t('adminAdminShell.signOut', 'Sign out of admin')}</button>
+          </form>
           <span className="ops-chip ops-chip-sm">{t('adminAdminShell.operator', 'OPERATOR')}</span>
           <div className="ops-topbar-avatar" title={name ?? email ?? t('adminAdminShell.operatorTitle', 'Operator')}>{ops}</div>
         </div>

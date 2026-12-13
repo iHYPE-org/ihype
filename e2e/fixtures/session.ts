@@ -39,6 +39,7 @@ export type SeededUser = {
 };
 
 export type ShellFixtureOptions = {
+  adminSession?: boolean;
   /** Creator profiles to attach, which is what the drawer's role gates read.
    * `verified` stamps VERIFIED — the upload gate (POST /api/artist-media)
    * 403s an UNVERIFIED profile, so a spec exercising upload must seed a
@@ -99,7 +100,9 @@ export function databaseUrl() {
   return url;
 }
 
-export function sessionCookieName() {
+export function sessionCookieName(admin = false) {
+  if (admin) return process.env.PLAYWRIGHT_AUTH_COOKIE_SECURE === 'true'
+    ? '__Host-ihype-admin.session-token' : 'ihype-admin.session-token';
   return process.env.PLAYWRIGHT_AUTH_COOKIE_SECURE === 'true'
     ? '__Secure-authjs.session-token'
     : 'authjs.session-token';
@@ -213,7 +216,7 @@ export async function seedSessionCookie(
     }
 
     const now = Math.floor(Date.now() / 1000);
-    const cookieName = sessionCookieName();
+    const cookieName = sessionCookieName(options.adminSession);
     const cookie = await encode({
       token: {
         sub: user.id,
@@ -276,7 +279,7 @@ export async function applySessionCookie(
   const seeded = await seedSessionCookie(email, options);
   const secure = process.env.PLAYWRIGHT_AUTH_COOKIE_SECURE === 'true';
   await context.addCookies([{
-    name: sessionCookieName(),
+    name: sessionCookieName(options.adminSession),
     value: seeded.cookie,
     domain: new URL(process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3000').hostname,
     path: '/',

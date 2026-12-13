@@ -1,7 +1,6 @@
 import { getLocale } from '@/lib/i18n/server';
 import { redirect } from 'next/navigation';
 import { auth } from '@/lib/auth';
-import { isAdminSession } from '@/lib/permissions';
 import { MmmMe } from '@/components/mmm/MmmMe';
 import { loadMmmMe } from '@/lib/mmm-me';
 
@@ -23,7 +22,7 @@ export default async function MmmMePage({
   if (query?.section === 'tickets') redirect('/app/tickets');
   const role = query?.role;
   const locale = await getLocale();
-  const data = await loadMmmMe(session.user.id, role, locale, isAdminSession(session));
+  const data = await loadMmmMe(session.user.id, role, locale);
   return (
     <>
       <h1 className="sr-only">Me</h1>

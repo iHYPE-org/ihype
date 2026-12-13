@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { auth } from '@/lib/auth';
+import { adminAuth as auth } from '@/lib/auth';
 import { redirect } from 'next/navigation';
 import { db } from '@/lib/db';
 import { isAdminSession } from '@/lib/permissions';
@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function AdminPlaylistsPage() {
   const session = await auth();
-  if (!isAdminSession(session)) redirect('/login');
+  if (!isAdminSession(session)) redirect('/admin/login');
 
   const t = await getServerT();
   const playlists = await db.curatedPlaylist.findMany({

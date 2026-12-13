@@ -12,11 +12,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-// ADMIN is here because an administrator signing in lands on /welcome like
-// anyone else, and this union is what picks the label and the call to action.
-// Without it the fall-through below resolved ADMIN to FAN, so the operator of
-// the platform was greeted as a fan and pointed at "start hyping artists".
-type Role = 'FAN' | 'ARTIST' | 'VENUE' | 'ADMIN';
+type Role = 'FAN' | 'ARTIST' | 'VENUE';
 
 export default async function WelcomePage() {
   const session = await auth();
@@ -45,14 +41,8 @@ export default async function WelcomePage() {
         ? 'FAN'
         : null;
   const sessionRole = (session.user as { role?: string }).role;
-  // ADMIN is checked BEFORE the profile, unlike every other role: an operator
-  // may also own an artist or venue page, and being greeted as that page's
-  // owner would hide the console they actually signed in to reach.
-  const role: Role =
-    sessionRole === 'ADMIN'
-      ? 'ADMIN'
-      : profileRole
-        ?? (sessionRole === 'ARTIST' || sessionRole === 'VENUE' ? sessionRole : 'FAN');
+  const role: Role = profileRole
+    ?? (sessionRole === 'ARTIST' || sessionRole === 'VENUE' ? sessionRole : 'FAN');
 
   // Only the three creator roles have a wizard. A fan does not need one, and
   // without a profile row there is no slug to build a URL from.
@@ -82,25 +72,6 @@ export default async function WelcomePage() {
         { title: t('welcomePage.fanStep1Title', 'Hype your first artist'), desc: t('welcomePage.fanStep1Desc', 'Listen to a track all the way through or tap the flame — every hype is a demand signal venues can see.') },
         { title: t('welcomePage.fanStep2Title', 'Follow your scene'), desc: t('welcomePage.fanStep2Desc', 'Pick your city and genres so Local shows and For You surface the right nights out.') },
         { title: t('welcomePage.fanStep3Title', 'Share a referral link'), desc: t('welcomePage.fanStep3DescTracks', 'Share any show you love. Your HYPE link records every ticket it helps sell.') },
-      ],
-    },
-    // No wizard and no profile: an administrator's next steps are the queues
-    // that are already waiting, so every step here points at a real console
-    // route rather than a setup task that does not exist for this role.
-    ADMIN: {
-      roleLabel: t('welcomePage.roleAdmin', 'Admin'), tint: 'var(--accent)',
-      sub: t('welcomePage.subAdmin', 'You are signed in as a platform administrator. The console shows every queue waiting on a human, ordered by what is overdue.'),
-      // Lands on the map like every other member. An administrator is a member
-      // with a capability, not a different product, and the console is one tap
-      // away from the ADMIN MODE control the shell carries. This used to point
-      // at `/admin`, which — combined with the magic-link handler's own ADMIN
-      // branch — is how the platform owner ended up on a device-registration
-      // lockout screen instead of ever seeing the app.
-      cta: t('welcomePage.ctaAdmin', 'Open iHYPE →'), ctaHref: WORKBENCH_PATH,
-      steps: [
-        { title: t('welcomePage.adminStep1Title', 'Register this device'), desc: t('welcomePage.adminStep1Desc', 'The console requires a registered device in addition to your passkey. Without one, /admin redirects here.') },
-        { title: t('welcomePage.adminStep2Title', 'Work the queues'), desc: t('welcomePage.adminStep2Desc', 'Verifications, held tracks, moderation and ad approvals each carry the turnaround the product promises applicants.') },
-        { title: t('welcomePage.adminStep3Title', 'Check launch readiness'), desc: t('welcomePage.adminStep3Desc', 'System status reports the runtime configuration and anything blocking launch.') },
       ],
     },
     ARTIST: {
