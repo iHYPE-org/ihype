@@ -52,6 +52,21 @@ describe('private site preview', () => {
     expect(await generateMetadata(previewProps)).toMatchObject({ robots: { index: false, follow: false } });
   });
 
+  it('renders a single primary action and the saved compact layout', async () => {
+    mocks.auth.mockResolvedValue({ user: { id: 'owner-1' } });
+    mocks.findUnique.mockResolvedValue({ ...profile, siteConfig: { ...profile.siteConfig, draft: {
+      ...profile.siteConfig.draft, heroLayout: 'compact', primaryAction: 'contact',
+      links: [{ label: 'Listen elsewhere', url: 'https://example.com' }], moduleLayouts: { links: 'text' },
+    } } });
+    const markup = renderToStaticMarkup(await ProfileSite(previewProps));
+    const header = markup.match(/<header[^>]*class="ih-site-hero"[\s\S]+?<\/header>/)?.[0] ?? '';
+    expect(header).toContain('data-layout="compact"');
+    expect(header.match(/class="ih-site-button"/g)).toHaveLength(1);
+    expect(header).toContain('https://example.com/booking');
+    expect(markup).toContain('<summary>Sections</summary>');
+    expect(markup).toContain('class="ih-site-external-links" data-layout="text"');
+  });
+
   it('rejects signed-out viewers and other members', async () => {
     mocks.auth.mockResolvedValueOnce(null).mockResolvedValueOnce({ user: { id: 'other' } });
     await expect(ProfileSite(previewProps)).rejects.toThrow('Page not found');

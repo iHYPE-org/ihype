@@ -12,7 +12,7 @@ import { getLocale } from '@/lib/i18n/server';
 import { formatCalendarDay, formatDate, formatDoorTime, formatNumber } from '@/lib/format-locale';
 import { notFound } from 'next/navigation';
 import { db } from '@/lib/db';
-import { readProfileSiteConfig, readSiteWorkspace, isSafeSiteContactUrl, isSafeSiteUrl, isPublicSiteEligible, orderedSiteSections, siteSectionLabels, type SiteSectionId } from '@/lib/profile-site';
+import { readProfileSiteConfig, readSiteWorkspace, isSafeSiteContactUrl, isSafeSiteUrl, isPublicSiteEligible, orderedSiteSections, resolveSitePrimaryAction, siteSectionLabels, type SiteSectionId } from '@/lib/profile-site';
 import { shouldHideDemoContent, isDemoUser } from '@/lib/runtime-flags';
 import { SiteVideoPlayer } from './SiteVideoPlayer';
 import './site.css';
@@ -79,9 +79,9 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
   const result = preview ? await getDraftPreview(slug) : await getPublishedSite(slug);
   if (!result) notFound();
   const { profile, site } = result;
-  const [locale, { events, tracks, videos, release }, session] = await Promise.all([
+  const [locale, { events, tracks, videos, release, featuredShowId }, session] = await Promise.all([
     getLocale(),
-    readProfileSiteContent(profile, site.sections),
+    readProfileSiteContent(profile, site.sections, { featuredShowId: site.featuredShowId, featuredReleaseId: site.featuredReleaseId }),
     !preview && (site.sections.hype || site.sections.request) ? auth() : Promise.resolve(null),
   ]);
 
@@ -111,15 +111,31 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
   };
   const order = orderedSiteSections(site.sectionOrder, profile.type).filter((id) => visible[id]);
 
+  const primary = resolveSitePrimaryAction(site.primaryAction, profile.type, visible);
+  const primaryLinks = {
+    release: { label: 'Listen to the featured release', href: '#release' },
+    shows: { label: profile.type === 'ARTIST' ? 'See upcoming tour' : 'See upcoming shows', href: '#shows' },
+    music: { label: 'Listen to music', href: '#music' },
+    contact: { label: 'Contact us', href: contactUrl },
+    merch: { label: 'Shop merch', href: merchUrl ?? '' },
+  };
+  const sectionLinks = order.map(id => (
+    <a key={id} href={`#${id}`}>{id === 'shows' && profile.type === 'ARTIST' ? 'Upcoming tour' : siteSectionLabels[id]}</a>
+  ));
+
   return (
     <main className={`ih-site ih-site--${site.theme}`} data-site-background={site.pageBackground} style={micrositeThemeVars(site.theme) as CSSProperties}>
       <SiteBackgroundArt site={site} profile={profile} target="page" />
       <div className="ih-site-inner">
         <nav className="ih-site-nav" aria-label="Website navigation">
           <Link prefetch={false} href="/" className="ih-site-brand">iHYPE<span> / Sites</span></Link>
-          <div className="ih-site-nav-links">
-            {order.map((id) => <a key={id} href={`#${id}`}>{id === 'shows' && profile.type === 'ARTIST' ? 'Upcoming tour' : siteSectionLabels[id]}</a>)}
-          </div>
+          <div className="ih-site-nav-links ih-site-nav-desktop">{sectionLinks}</div>
+          {order.length > 0 && (
+            <details className="ih-site-nav-mobile">
+              <summary>Sections</summary>
+              <div className="ih-site-nav-links">{sectionLinks}</div>
+            </details>
+          )}
         </nav>
 
         <header className="ih-site-hero" data-layout={site.heroLayout}>
@@ -129,12 +145,13 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
             <span className="ih-site-eyebrow">{profile.type === 'VENUE' ? 'Live music venue' : 'Independent artist'}{location ? ` · ${location}` : ''}</span>
             <h1>{profile.name}</h1>
             {tagline && <p>{tagline}</p>}
-            <div className="ih-site-hero-actions">
-              {visible.shows && <a className="ih-site-button" href="#shows">{profile.type === 'ARTIST' ? 'See upcoming tour' : 'See upcoming shows'}</a>}
-              {tracks.length > 0 && <a className="ih-site-button" href="#music">Listen to music</a>}
-              {contactUrl && <a className="ih-site-button ih-site-button--outline" href={contactUrl} target={preview ? '_blank' : undefined} rel="noopener noreferrer">Contact us</a>}
-              {merchUrl && site.sections.merch && <a className="ih-site-button ih-site-button--outline" href={merchUrl} target="_blank" rel="noopener noreferrer">Shop merch</a>}
-            </div>
+            {primary && (
+              <div className="ih-site-hero-actions">
+                <a className="ih-site-button" href={primaryLinks[primary].href}
+                  target={primary === 'merch' || (preview && primary === 'contact') ? '_blank' : undefined}
+                  rel="noopener noreferrer">{primaryLinks[primary].label}</a>
+              </div>
+            )}
           </div>
         </header>
 
@@ -148,13 +165,16 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
               </>)}
 
               {id === 'shows' && (
-                <details className="ih-site-tour" open={profile.type === 'VENUE'}>
+                <details className="ih-site-tour" open={profile.type === 'VENUE' || primary === 'shows' || Boolean(site.featuredShowId && featuredShowId === site.featuredShowId)}>
                   <summary><h2>{profile.type === 'ARTIST' ? 'Upcoming tour' : siteSectionLabels.shows}</h2></summary>
-                  <div className="ih-site-show-list">
+                  <div className="ih-site-show-list" data-layout={site.moduleLayouts.shows}>
                     {events.map(show => show.kind === 'show' ? (
-                      <Link prefetch={false} href={`/shows/${show.slug}`} className="ih-site-show" key={`show-${show.id}`}>
+                      <Link prefetch={false} href={`/shows/${show.slug}`} className="ih-site-show" data-featured={show.id === featuredShowId || undefined} key={`show-${show.id}`}>
                         <span className="ih-site-show-date">{formatDoorTime(locale, show.startsAt, show.timeZone, { month: 'short', day: 'numeric', year: 'numeric' })}</span>
-                        <span>{show.title}</span>
+                        <span>
+                          {show.id === featuredShowId && <small className="ih-site-show-featured">{show.id === site.featuredShowId ? 'Featured show' : 'Next show'}</small>}
+                          {show.title}
+                        </span>
                         <span aria-hidden="true">↗</span>
                       </Link>
                     ) : (
@@ -209,8 +229,8 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
               {id === 'release' && release && (
                 <>
                   <h2>{siteSectionLabels.release}</h2>
-                  <div className="ih-site-release">
-                    {release.artworkUrl && <img src={release.artworkUrl} alt="" loading="lazy" />}
+                  <div className="ih-site-release" data-layout={site.moduleLayouts.release}>
+                    {site.moduleLayouts.release === 'artwork' && release.artworkUrl && <img src={release.artworkUrl} alt="" loading="lazy" />}
                     <div className="ih-site-track">
                       <strong>{release.title}</strong>
                       <small>{formatDate(locale, release.publishAt ?? release.createdAt, { dateStyle: 'long' })}</small>
@@ -252,12 +272,12 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
               {id === 'links' && (
                 <>
                   <h2>{siteSectionLabels.links}</h2>
-                  <ul className="ih-site-external-links">
+                  <ul className="ih-site-external-links" data-layout={site.moduleLayouts.links}>
                     {site.links.map((link, index) => (
                       <li key={index}>
                         <a href={link.url} target="_blank" rel="noopener noreferrer">
                           <strong>{link.label}</strong>
-                          <small>{new URL(link.url).hostname}</small>
+                          {site.moduleLayouts.links === 'cards' && <small>{new URL(link.url).hostname}</small>}
                           <span aria-hidden="true">↗</span>
                         </a>
                       </li>

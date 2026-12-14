@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { formatDoorTime } from '@/lib/format-locale';
-import { DEFAULT_SITE_CONFIG, isPublicSiteEligible, isSafeSiteUrl, moveSiteSection, newProfileSite, orderedSiteSections, readProfileSiteConfig, siteBackgroundImage, siteConfigSchema } from '@/lib/profile-site';
+import { DEFAULT_SITE_CONFIG, isPublicSiteEligible, isSafeSiteUrl, moveSiteSection, newProfileSite, orderedSiteSections, resolveSitePrimaryAction, readProfileSiteConfig, siteBackgroundImage, siteConfigSchema } from '@/lib/profile-site';
 
 describe('artist and venue public sites', () => {
   it('starts unpublished with contact hidden', () => {
@@ -39,6 +39,13 @@ describe('artist and venue public sites', () => {
     expect(newProfileSite('ARTIST').sections.release).toBe(true);
     expect(newProfileSite('VENUE').sectionOrder.slice(0, 2)).toEqual(['shows', 'contact']);
     expect(newProfileSite('VENUE').contactUrl).toBe('');
+  });
+  it('selects a role-specific primary action and falls back from a hidden module', () => {
+    const available = { release: true, shows: true, music: true, contact: true, merch: false };
+    expect(resolveSitePrimaryAction('automatic', 'ARTIST', available)).toBe('release');
+    expect(resolveSitePrimaryAction('automatic', 'VENUE', available)).toBe('shows');
+    expect(resolveSitePrimaryAction('contact', 'ARTIST', { ...available, contact: false })).toBe('release');
+    expect(resolveSitePrimaryAction('none', 'ARTIST', available)).toBeNull();
   });
   it('accepts bounded crop and focal point settings', () => {
     const config = { ...DEFAULT_SITE_CONFIG, backgroundFrames: { shows: { x: 0, y: 100, zoom: 130 } } };

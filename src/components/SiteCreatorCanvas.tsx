@@ -7,7 +7,7 @@ import { SiteBackgroundSelect } from '@/components/SiteBackgroundSelect';
 import { useI18n } from '@/components/I18nProvider';
 import { formatCalendarDay, formatDoorTime } from '@/lib/format-locale';
 import { micrositeThemeVars } from '@/lib/profile-design';
-import { DEFAULT_SITE_FRAME, MAX_SITE_LINKS, isSafeSiteUrl, orderedSiteSections, siteBackgroundImage, siteSectionLabels, type SiteBackground, type SiteConfig, type SiteGraphicTarget, type SiteFrame, type SiteSectionId } from '@/lib/profile-site';
+import { DEFAULT_SITE_FRAME, MAX_SITE_LINKS, firstFeatured, isSafeSiteUrl, orderedSiteSections, siteBackgroundImage, siteModuleLayouts, siteSectionLabels, type SiteBackground, type SiteConfig, type SiteGraphicTarget, type SiteFrame, type SiteSectionId } from '@/lib/profile-site';
 
 type PreviewTrack = { hexId: string; title: string; artworkUrl: string | null };
 export type SitePreviewContent = {
@@ -16,13 +16,14 @@ export type SitePreviewContent = {
   ))[];
   tracks: PreviewTrack[];
   release: PreviewTrack | null;
+  latestRelease: PreviewTrack | null;
 };
 
-function TrackCard({ track }: { track: PreviewTrack }) {
+function TrackCard({ track, artwork = true }: { track: PreviewTrack; artwork?: boolean }) {
   return (
     <div className="ih-site-track">
       <div className="ih-site-track-heading">
-        {track.artworkUrl && <img src={track.artworkUrl} alt="" loading="lazy" />}
+        {artwork && track.artworkUrl && <img src={track.artworkUrl} alt="" loading="lazy" />}
         <strong>{track.title}</strong>
       </div>
       <audio controls preload="none" src={`/api/public-media/${track.hexId}`} aria-label={track.title} />
@@ -30,7 +31,7 @@ function TrackCard({ track }: { track: PreviewTrack }) {
   );
 }
 
-export function SiteCreatorCanvas({ profile, site, content, videos, disabled, onReorder, onVisibility, onModuleBackground, onFrame, uploadingBackground, onUploadBackground, onRemoveBackground, onContactChange, onLinksChange }: {
+export function SiteCreatorCanvas({ profile, site, content, videos, disabled, onReorder, onVisibility, onFeaturedShow, onFeaturedRelease, onModuleLayout, onModuleBackground, onFrame, uploadingBackground, onUploadBackground, onRemoveBackground, onContactChange, onLinksChange }: {
   profile: {
     id: string; name: string; type: string; heroImage: string | null; headline: string | null;
     bio: string | null; aboutContent: string | null;
@@ -42,6 +43,9 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
   disabled: boolean;
   onReorder: (from: SiteSectionId, to: SiteSectionId) => void;
   onVisibility: (id: SiteSectionId, checked: boolean) => void;
+  onFeaturedShow: (id: string) => void;
+  onFeaturedRelease: (id: string) => void;
+  onModuleLayout: <M extends keyof SiteConfig['moduleLayouts']>(module: M, layout: SiteConfig['moduleLayouts'][M]) => void;
   onModuleBackground: (id: SiteSectionId, background: SiteBackground) => void;
   onFrame: (target: SiteGraphicTarget, frame: SiteFrame) => void;
   uploadingBackground: SiteGraphicTarget | null;
@@ -51,17 +55,17 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
   onLinksChange: (links: SiteConfig['links']) => void;
 }) {
   const { locale, t } = useI18n();
-  const canvas = useRef<HTMLDivElement>(null);
   const drag = useRef<SiteSectionId | null>(null);
-  const [target, setTarget] = useState<SiteSectionId | null>(null);
+  const [target, setTarget] = useState<{ id: SiteSectionId; list: 'organizer' | 'canvas' } | null>(null);
   const order = orderedSiteSections(site.sectionOrder, profile.type);
   const label = (id: SiteSectionId) => id === 'shows' && profile.type === 'ARTIST'
     ? t('siteBuilder.upcomingTour', 'Upcoming tour') : siteSectionLabels[id];
 
   function dropTarget(event: PointerEvent<HTMLButtonElement>) {
-    const card = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-site-module]');
-    const id = card?.dataset.siteModule as SiteSectionId | undefined;
-    return card && canvas.current?.contains(card) && id && order.includes(id) ? id : null;
+    const card = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-sort-section]');
+    const list = event.currentTarget.closest('[data-site-sort-list]');
+    const id = card?.dataset.sortSection as SiteSectionId | undefined;
+    return card && list && list === card.closest('[data-site-sort-list]') && id && order.includes(id) ? id : null;
   }
 
   function finishDrag(event: PointerEvent<HTMLButtonElement>, cancelled = false) {
@@ -72,6 +76,72 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
     if (from && to) onReorder(from, to);
   }
 
+  function dragHandle(id: SiteSectionId, list: 'organizer' | 'canvas') {
+    return (
+      <button
+        type="button" disabled={disabled} className="ih-builder-drag"
+        aria-label={`${t('siteBuilder.dragSection', 'Drag section')}: ${label(id)}`}
+        onPointerDown={event => {
+          if (event.button !== 0 || !event.isPrimary) return;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          drag.current = id;
+          setTarget({ id, list });
+        }}
+        onPointerMove={event => {
+          if (!drag.current) return;
+          const next = dropTarget(event);
+          setTarget(next ? { id: next, list } : null);
+        }}
+        onPointerUp={event => finishDrag(event)}
+        onLostPointerCapture={event => finishDrag(event, true)}
+      >⠿</button>
+    );
+  }
+
+  function visibility(id: SiteSectionId) {
+    return (
+      <label className="ih-builder-visibility">
+        <input aria-label={`${t('siteBuilder.showSection', 'Show section')}: ${label(id)}`} type="checkbox"
+          checked={site.sections[id]} disabled={disabled} onChange={event => onVisibility(id, event.target.checked)} />
+        <span>{site.sections[id] ? t('siteBuilder.visibleSection', 'Visible') : t('siteBuilder.hiddenSection', 'Hidden')}</span>
+      </label>
+    );
+  }
+
+  function arrows(id: SiteSectionId, index: number) {
+    return (
+      <>
+        <button type="button" disabled={disabled || index === 0} aria-label={`${t('siteBuilder.moveUp', 'Move up')}: ${label(id)}`} onClick={() => onReorder(id, order[index - 1])}>↑</button>
+        <button type="button" disabled={disabled || index === order.length - 1} aria-label={`${t('siteBuilder.moveDown', 'Move down')}: ${label(id)}`} onClick={() => onReorder(id, order[index + 1])}>↓</button>
+      </>
+    );
+  }
+
+  const events = content?.events ?? [];
+  const eligibleShows = events.filter(event => event.kind === 'show');
+  const featuredShow = eligibleShows.find(show => show.id === site.featuredShowId) ??
+    eligibleShows.reduce<typeof eligibleShows[number] | undefined>((next, show) => !next || show.startsAt < next.startsAt ? show : next, undefined);
+  const releaseOptions = [...new Map([...(content?.tracks ?? []), ...[content?.release, content?.latestRelease]
+    .filter((track): track is PreviewTrack => Boolean(track))].map(track => [track.hexId, track])).values()];
+  const featuredRelease = releaseOptions.find(track => track.hexId === site.featuredReleaseId) ?? content?.latestRelease ?? content?.release;
+  const layouts = {
+    shows: { list: t('siteBuilder.showLayoutList', 'List'), cards: t('siteBuilder.showLayoutCards', 'Cards') },
+    release: { artwork: t('siteBuilder.releaseLayoutArtwork', 'Artwork-led'), compact: t('siteBuilder.releaseLayoutCompact', 'Compact player') },
+    links: { cards: t('siteBuilder.linksLayoutCards', 'Cards'), buttons: t('siteBuilder.linksLayoutButtons', 'Buttons'), text: t('siteBuilder.linksLayoutText', 'Text links') },
+  };
+
+  function layoutControl<M extends keyof SiteConfig['moduleLayouts']>(id: M) {
+    return (
+      <label className="ih-builder-background">
+        {t('siteBuilder.moduleLayout', 'Module layout')}
+        <select aria-label={`${label(id)} · ${t('siteBuilder.moduleLayout', 'Module layout')}`} value={site.moduleLayouts[id]} disabled={disabled}
+          onChange={event => onModuleLayout(id, event.target.value as SiteConfig['moduleLayouts'][M])}>
+          {siteModuleLayouts[id].map(layout => <option key={layout} value={layout}>{(layouts[id] as Record<string, string>)[layout]}</option>)}
+        </select>
+      </label>
+    );
+  }
+
   const updateLink = (index: number, field: 'label' | 'url', value: string) =>
     onLinksChange(site.links.map((link, i) => i === index ? { ...link, [field]: value } : link));
 
@@ -79,19 +149,38 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
   const displayDate = { month: 'short', day: 'numeric', year: 'numeric' } as const;
   const modules: Record<SiteSectionId, ReactNode> = {
     about: profile.aboutContent || profile.bio ? <p className="ih-site-copy">{profile.aboutContent || profile.bio}</p> : null,
-    shows: content?.events.length ? (
-      <ul className="ih-builder-canvas-list">
-        {content.events.map(show => (
-          <li key={`${show.kind}-${show.id}`}>
-            <time dateTime={show.kind === 'show' ? show.startsAt : show.date}>{show.kind === 'show'
-              ? formatDoorTime(locale, show.startsAt, show.timeZone, displayDate)
-              : formatCalendarDay(locale, show.date, displayDate)}</time>{' '}
-            {show.title || t('siteBuilder.tourDate', 'Tour date')}
-          </li>
-        ))}
-      </ul>
-    ) : null,
-    music: content?.tracks.length ? <div className="ih-site-track-list">{content.tracks.map(track => <TrackCard key={track.hexId} track={track} />)}</div> : null,
+    shows: (
+      <>
+        {layoutControl('shows')}
+        <label className="ih-builder-background">
+          {t('siteBuilder.featuredShow', 'Featured show')}
+          <select value={site.featuredShowId} disabled={disabled} onChange={event => onFeaturedShow(event.target.value)}>
+            <option value="">{t('siteBuilder.nextShowAuto', 'Next upcoming show')}</option>
+            {site.featuredShowId && !eligibleShows.some(show => show.id === site.featuredShowId) && (
+              <option value={site.featuredShowId}>{t('siteBuilder.showNoLongerUpcoming', 'Pinned show unavailable · using next show')}</option>
+            )}
+            {eligibleShows.map(show => (
+              <option key={show.id} value={show.id}>{show.title} · {formatDoorTime(locale, show.startsAt, show.timeZone, displayDate)}</option>
+            ))}
+          </select>
+        </label>
+        {events.length > 0 && (
+          <div className="ih-site-show-list" data-layout={site.moduleLayouts.shows}>
+            {firstFeatured(events, show => show.kind === 'show' && show.id === featuredShow?.id).map(show => (
+              <div className="ih-site-show" key={`${show.kind}-${show.id}`} data-featured={show.kind === 'show' && show.id === featuredShow?.id || undefined}>
+                <time className="ih-site-show-date" dateTime={show.kind === 'show' ? show.startsAt : show.date}>
+                  {show.kind === 'show'
+                    ? formatDoorTime(locale, show.startsAt, show.timeZone, displayDate)
+                    : formatCalendarDay(locale, show.date, displayDate)}
+                </time>
+                <span>{show.title || t('siteBuilder.tourDate', 'Tour date')}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </>
+    ),
+    music: content?.tracks.length ? <div className="ih-site-track-list">{content.tracks.slice(0, 6).map(track => <TrackCard key={track.hexId} track={track} />)}</div> : null,
     videos: videos.length ? <ul className="ih-builder-canvas-list">{videos.map(video => (
       <li key={video.id}>{video.title} <small>{video.isPublished ? t('siteBuilder.videoPublic', 'Public') : t('siteBuilder.videoPrivate', 'Private')}</small></li>
     ))}</ul> : null,
@@ -104,11 +193,32 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
         <small>{t('siteBuilder.siteContactAddressHint', 'Use an HTTPS contact page, mailto: email address, or tel: phone number.')}</small>
       </label>
     ),
-    release: content?.release ? <TrackCard track={content.release} /> : null,
+    release: (
+      <>
+        {layoutControl('release')}
+        <label className="ih-builder-background">
+          {t('siteBuilder.featuredRelease', 'Featured release')}
+          <select value={site.featuredReleaseId} disabled={disabled} onChange={event => onFeaturedRelease(event.target.value)}>
+            <option value="">{t('siteBuilder.latestReleaseAuto', 'Latest published release')}</option>
+            {site.featuredReleaseId && !releaseOptions.some(track => track.hexId === site.featuredReleaseId) && (
+              <option value={site.featuredReleaseId}>{t('siteBuilder.releaseUnavailable', 'Pinned release unavailable · using latest release')}</option>
+            )}
+            {releaseOptions.map(track => <option key={track.hexId} value={track.hexId}>{track.title}</option>)}
+          </select>
+        </label>
+        {featuredRelease && (
+          <div className="ih-site-release" data-layout={site.moduleLayouts.release}>
+            {site.moduleLayouts.release === 'artwork' && featuredRelease.artworkUrl && <img src={featuredRelease.artworkUrl} alt="" loading="lazy" />}
+            <TrackCard track={featuredRelease} artwork={false} />
+          </div>
+        )}
+      </>
+    ),
     request: <p className="ih-site-copy">{t('siteBuilder.recommendModulePreview', 'A recommendation adds to artist and venue stats and sends a notification. Only the listener’s general area may be shared.')}</p>,
     hype: <p className="ih-site-copy">{t('siteBuilder.hypeModulePreview', 'Visitors can Hype this profile and see its live count.')}</p>,
     links: (
       <div className="ih-builder-links">
+        {layoutControl('links')}
         {site.links.map((link, index) => (
           <div className="ih-builder-link" key={index}>
             <label>{t('siteBuilder.linkLabel', 'Link label')}
@@ -136,7 +246,26 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
       <p className="ih-builder-note">{t('siteBuilder.reorderModules', 'Drag a section by its handle or use the arrows. Hidden sections stay visible here while you edit.')}</p>
       <Link href={editProfile}>{t('siteBuilder.editProfileContent', 'Edit profile content and artwork')}</Link>
       {!content && <p role="status">{t('siteBuilder.previewContentUnavailable', 'Music and tour content could not be loaded. Reload to try again.')}</p>}
-      <div className="ih-site ih-builder-canvas" data-site-background={site.pageBackground} ref={canvas} style={micrositeThemeVars(site.theme) as CSSProperties}>
+      <details className="ih-builder-organizer">
+        <summary>{t('siteBuilder.sectionOrganizer', 'Section organizer')}</summary>
+        <ol data-site-sort-list="organizer">
+          {order.map((id, index) => (
+            <li key={id} data-sort-section={id} data-drop-target={target?.list === 'organizer' && target.id === id || undefined}>
+              <div className="ih-builder-module-toolbar">
+                {dragHandle(id, 'organizer')}
+                <button className="ih-builder-organizer-edit" type="button" onClick={() => {
+                  const section = document.getElementById(`edit-site-${id}`);
+                  section?.focus({ preventScroll: true });
+                  section?.scrollIntoView({ block: 'start' });
+                }}>{label(id)} <span>{t('siteBuilder.jumpToEdit', 'Edit')}</span></button>
+                {visibility(id)}
+                {arrows(id, index)}
+              </div>
+            </li>
+          ))}
+        </ol>
+      </details>
+      <div className="ih-site ih-builder-canvas" data-site-background={site.pageBackground} data-site-sort-list="canvas" style={micrositeThemeVars(site.theme) as CSSProperties}>
         <SiteBackgroundArt site={site} profile={profile} target="page" />
         <header className="ih-site-hero" data-layout={site.heroLayout}>
           {profile.heroImage && <img className="ih-site-hero-image" src={profile.heroImage} alt="" />}
@@ -149,30 +278,15 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
         {order.map((id, index) => {
           const moduleArt = siteBackgroundImage(site, profile, id);
           return (
-            <section key={id} data-site-module={id} data-drop-target={target === id || undefined}
+            <section key={id} id={`edit-site-${id}`} tabIndex={-1} data-site-module={id} data-sort-section={id}
+              data-drop-target={target?.list === 'canvas' && target.id === id || undefined}
               data-site-background={site.moduleBackgrounds[id] ?? 'theme'} className="ih-builder-module">
               <SiteBackgroundArt site={site} profile={profile} target={id} />
               <div className="ih-builder-module-toolbar">
-                <button
-                  type="button" disabled={disabled} className="ih-builder-drag"
-                  aria-label={`${t('siteBuilder.dragSection', 'Drag section')}: ${label(id)}`}
-                  onPointerDown={event => {
-                    if (event.button !== 0 || !event.isPrimary) return;
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                    drag.current = id;
-                    setTarget(id);
-                  }}
-                  onPointerMove={event => { if (drag.current) setTarget(dropTarget(event)); }}
-                  onPointerUp={event => finishDrag(event)}
-                  onLostPointerCapture={event => finishDrag(event, true)}
-                >⠿</button>
+                {dragHandle(id, 'canvas')}
                 <h3>{label(id)}</h3>
-                <label className="ih-builder-visibility">
-                  <input type="checkbox" checked={site.sections[id]} disabled={disabled} onChange={e => onVisibility(id, e.target.checked)} />
-                  {site.sections[id] ? t('siteBuilder.visibleSection', 'Visible') : t('siteBuilder.hiddenSection', 'Hidden')}
-                </label>
-                <button type="button" disabled={disabled || index === 0} aria-label={`${t('siteBuilder.moveUp', 'Move up')}: ${label(id)}`} onClick={() => onReorder(id, order[index - 1])}>↑</button>
-                <button type="button" disabled={disabled || index === order.length - 1} aria-label={`${t('siteBuilder.moveDown', 'Move down')}: ${label(id)}`} onClick={() => onReorder(id, order[index + 1])}>↓</button>
+                {visibility(id)}
+                {arrows(id, index)}
               </div>
               <SiteBackgroundSelect
                 label={t('siteBuilder.moduleBackground', 'Module background')}

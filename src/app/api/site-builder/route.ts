@@ -27,8 +27,10 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Forbidden.' }, { status: 403 });
   }
   const { ownerId: _ownerId, siteConfig, ...identity } = profile;
-  const content = await readProfileSiteContent(profile, { shows: true, music: true, videos: false, release: true }).catch(() => null);
   const workspace = readSiteWorkspace(siteConfig, profile.type);
+  const content = await readProfileSiteContent(profile, { shows: true, music: true, videos: false, release: true }, {
+    editor: true, featuredShowId: workspace.draft.featuredShowId, featuredReleaseId: workspace.draft.featuredReleaseId,
+  }).catch(() => null);
   return NextResponse.json({
     profile: identity,
     site: workspace.draft,

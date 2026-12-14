@@ -5,7 +5,14 @@ import { z } from 'zod';
 // external scripts, and surprising public disclosure of private profile fields.
 export const siteThemes = ['spotlight', 'paper', 'electric'] as const;
 export const siteSectionIds = ['about', 'shows', 'music', 'videos', 'merch', 'contact', 'links', 'release', 'request', 'hype'] as const;
-export const siteHeroLayouts = ['banner', 'centered', 'poster'] as const;
+export const siteHeroLayouts = ['banner', 'centered', 'poster', 'compact'] as const;
+export const sitePrimaryActions = ['automatic', 'release', 'shows', 'music', 'contact', 'merch', 'none'] as const;
+export type SitePrimaryAction = typeof sitePrimaryActions[number];
+export const siteModuleLayouts = {
+  shows: ['list', 'cards'],
+  release: ['artwork', 'compact'],
+  links: ['cards', 'buttons', 'text'],
+} as const;
 export const siteBackgrounds = ['theme', 'solid', 'gradient', 'artwork', 'image'] as const;
 export type SiteBackground = typeof siteBackgrounds[number];
 export const MAX_SITE_LINKS = 12;
@@ -43,6 +50,14 @@ export const siteConfigSchema = z.object({
   tagline: z.string().trim().max(180),
   contactUrl: z.string().trim().max(2048).refine(value => !value || isSafeSiteContactUrl(value)).default(''),
   heroLayout: z.enum(siteHeroLayouts).default('banner'),
+  primaryAction: z.enum(sitePrimaryActions).default('automatic'),
+  featuredShowId: z.string().max(120).regex(/^[a-z0-9_-]*$/i).default(''),
+  featuredReleaseId: z.string().max(120).regex(/^[a-z0-9_-]*$/i).default(''),
+  moduleLayouts: z.object({
+    shows: z.enum(siteModuleLayouts.shows).default('list'),
+    release: z.enum(siteModuleLayouts.release).default('artwork'),
+    links: z.enum(siteModuleLayouts.links).default('cards'),
+  }).strict().default({ shows: 'list', release: 'artwork', links: 'cards' }),
   pageBackground: z.enum(siteBackgrounds).default('theme'),
   moduleBackgrounds: z.partialRecord(z.enum(siteSectionIds), z.enum(siteBackgrounds)).default({}),
   backgroundImages: z.partialRecord(z.enum(siteGraphicTargets), siteGraphicFile).default({}),
@@ -72,6 +87,10 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   tagline: '',
   contactUrl: '',
   heroLayout: 'banner',
+  primaryAction: 'automatic',
+  featuredShowId: '',
+  featuredReleaseId: '',
+  moduleLayouts: { shows: 'list', release: 'artwork', links: 'cards' },
   pageBackground: 'theme',
   moduleBackgrounds: {},
   backgroundImages: {},
@@ -141,6 +160,24 @@ export function siteBackgroundImage(
   if (mode === 'artwork') return profile.heroImage;
   const file = site.backgroundImages[target];
   return mode === 'image' && file ? `/cdn/${siteGraphicKey(profile.id, file)}` : null;
+}
+
+export function resolveSitePrimaryAction(
+  choice: SitePrimaryAction,
+  type: string,
+  available: Record<Exclude<SitePrimaryAction, 'automatic' | 'none'>, boolean>,
+) {
+  if (choice === 'none') return null;
+  if (choice !== 'automatic' && available[choice]) return choice;
+  const preferred = type === 'VENUE'
+    ? ['shows', 'contact', 'merch'] as const
+    : ['release', 'shows', 'music', 'contact', 'merch'] as const;
+  return preferred.find(action => available[action]) ?? null;
+}
+
+export function firstFeatured<T>(items: readonly T[], match: (item: T) => boolean) {
+  const index = items.findIndex(match);
+  return index > 0 ? [items[index], ...items.slice(0, index), ...items.slice(index + 1)] : items;
 }
 
 export function orderedSiteSections(order: readonly SiteSectionId[], type: string) {

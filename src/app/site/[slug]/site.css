@@ -54,7 +54,7 @@
 .ih-site-footer { padding: 32px 0 60px; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; color: var(--site-muted); font-size: .94rem; }
 .ih-site-footer a { font-weight: 700; }
 @media (max-width: 640px) {
- .ih-site-nav { align-items: flex-start; flex-direction: column; }
+ .ih-site-nav { flex-direction: row; align-items: center; flex-wrap: wrap; }
  .ih-site-nav-links { gap: 12px 16px; }
  .ih-site-hero { min-height: 300px; }
  .ih-site-nav { gap: 8px; padding: 12px 0; }
@@ -123,3 +123,26 @@
   border-radius: 8px; font: inherit;
 }
 .ih-site-recommend button:disabled { opacity: .55; }
+
+.ih-site-nav-mobile { display: none; }
+.ih-site-hero[data-layout="compact"] { min-height: 0; }
+.ih-site-hero[data-layout="compact"] .ih-site-hero-text { padding: clamp(20px, 4vw, 40px); }
+.ih-site-hero[data-layout="compact"] h1 { font-size: clamp(2rem, 6vw, 3.5rem); margin-block-end: 8px; }
+.ih-site-hero[data-layout="compact"] .ih-site-hero-actions { margin-block-start: 16px; }
+.ih-site-show-list[data-layout="cards"] { grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
+.ih-site-show-list[data-layout="cards"] .ih-site-show { grid-template-columns: 1fr auto; gap: 8px; }
+.ih-site-show-list[data-layout="cards"] .ih-site-show-date { grid-column: 1 / -1; }
+.ih-site-show[data-featured] { box-shadow: inset 0 0 0 2px var(--site-accent); }
+.ih-site-show-featured { display: block; margin-block-end: 4px; color: var(--site-muted); }
+.ih-site-release[data-layout="compact"] { display: block; max-width: 42rem; }
+.ih-site-external-links[data-layout="buttons"] { display: flex; flex-wrap: wrap; }
+.ih-site-external-links[data-layout="buttons"] a { min-height: 44px; align-items: center; box-shadow: inset 0 0 0 2px var(--site-accent); }
+.ih-site-external-links[data-layout="text"] { display: block; }
+.ih-site-external-links[data-layout="text"] a { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 0; background: transparent; text-decoration: underline; }
+
+@media (max-width: 640px) {
+  .ih-site-nav-desktop { display: none; }
+  .ih-site-nav-mobile { display: block; }
+  .ih-site-nav-mobile[open] { flex-basis: 100%; }
+  .ih-site-nav-mobile summary { cursor: pointer; min-height: 44px; align-content: center; }
+}

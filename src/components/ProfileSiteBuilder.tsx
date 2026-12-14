@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useI18n } from '@/components/I18nProvider';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DEFAULT_SITE_CONFIG, DEFAULT_SITE_FRAME, SITE_GRAPHIC_FIELD, isSafeSiteContactUrl, isSafeSiteUrl, orderedSiteSections, moveSiteSection, siteBackgroundImage, siteHasChanges, siteHeroLayouts, siteThemes, type SiteAction, type SiteConfig, type SiteFrame, type SiteGraphicTarget, type SiteSectionId } from '@/lib/profile-site';
+import { DEFAULT_SITE_CONFIG, DEFAULT_SITE_FRAME, SITE_GRAPHIC_FIELD, isSafeSiteContactUrl, isSafeSiteUrl, orderedSiteSections, moveSiteSection, siteBackgroundImage, siteHasChanges, siteHeroLayouts, sitePrimaryActions, siteThemes, type SiteAction, type SiteConfig, type SiteFrame, type SiteGraphicTarget, type SiteSectionId } from '@/lib/profile-site';
 import { SiteBackgroundSelect } from '@/components/SiteBackgroundSelect';
 import { SiteCreatorCanvas, type SitePreviewContent } from '@/components/SiteCreatorCanvas';
 import { compressSiteGraphic } from '@/lib/site-background-editor';
@@ -282,6 +282,22 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
   if (loading) return <div className="ih-builder" role="status">{t("siteBuilder.loadingYourWebsiteBuilder", "Loading your website builder…")}</div>;
   if (!profile) return <div className="ih-builder" role="alert">{error || 'Artist or venue not found.'}</div>;
 
+  const heroLayoutLabels: Record<SiteConfig['heroLayout'], string> = {
+    banner: t('siteBuilder.layoutBanner', 'Banner'),
+    centered: t('siteBuilder.layoutCentered', 'Centered'),
+    poster: t('siteBuilder.layoutPoster', 'Poster'),
+    compact: t('siteBuilder.layoutCompact', 'Compact'),
+  };
+  const primaryLabels: Record<SiteConfig['primaryAction'], string> = {
+    automatic: t('siteBuilder.primaryAutomatic', 'Use first available action'),
+    release: t('siteBuilder.primaryRelease', 'Listen to featured release'),
+    shows: t('siteBuilder.primaryShows', 'See upcoming shows'),
+    music: t('siteBuilder.primaryMusic', 'Listen to music'),
+    contact: t('siteBuilder.primaryContact', 'Contact us'),
+    merch: t('siteBuilder.primaryMerch', 'Shop merch'),
+    none: t('siteBuilder.primaryNone', 'Hide primary action'),
+  };
+
   return (
     <section className="ih-builder" aria-busy={editingLocked || uploading} aria-label={t("siteBuilder.onepageWebsiteAndVideoCreator", "One-page website and video creator")}>
       <div className="ih-builder-head">
@@ -374,10 +390,15 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
           <label className="ih-builder-field" htmlFor="ih-builder-layout">{t('siteBuilder.heroLayout', 'Header layout')}</label>
           <select id="ih-builder-layout" disabled={editingLocked} value={site.heroLayout}
             onChange={e => setSite(current => ({ ...current, heroLayout: e.target.value as SiteConfig['heroLayout'] }))}>
-            {siteHeroLayouts.map(layout => (
-              <option key={layout} value={layout}>{layout === 'banner' ? t('siteBuilder.layoutBanner', 'Banner') : layout === 'centered' ? t('siteBuilder.layoutCentered', 'Centered') : t('siteBuilder.layoutPoster', 'Poster')}</option>
-            ))}
+            {siteHeroLayouts.map(layout => <option key={layout} value={layout}>{heroLayoutLabels[layout]}</option>)}
           </select>
+          <label className="ih-builder-field" htmlFor="ih-builder-primary-action">{t('siteBuilder.primaryAction', 'Primary action')}</label>
+          <select id="ih-builder-primary-action" disabled={editingLocked} value={site.primaryAction}
+            onChange={event => setSite(current => ({ ...current, primaryAction: event.target.value as SiteConfig['primaryAction'] }))}>
+            {sitePrimaryActions.filter(action => profile.type !== 'VENUE' || (action !== 'release' && action !== 'music'))
+              .map(action => <option key={action} value={action}>{primaryLabels[action]}</option>)}
+          </select>
+          <small>{t('siteBuilder.primaryActionHint', 'If the selected section is hidden or empty, the site uses the first available action.')}</small>
         </details>
         <SiteCreatorCanvas
           profile={profile}
@@ -387,6 +408,11 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
           disabled={editingLocked || uploading}
           onReorder={reorderSection}
           onVisibility={updateSection}
+          onFeaturedShow={featuredShowId => setSite(current => ({ ...current, featuredShowId }))}
+          onFeaturedRelease={featuredReleaseId => setSite(current => ({ ...current, featuredReleaseId }))}
+          onModuleLayout={(module, layout) => setSite(current => ({
+            ...current, moduleLayouts: { ...current.moduleLayouts, [module]: layout },
+          }))}
           onModuleBackground={(id, background) => setSite(current => ({
             ...current, moduleBackgrounds: { ...current.moduleBackgrounds, [id]: background },
           }))}
