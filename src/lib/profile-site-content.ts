@@ -16,10 +16,14 @@ export async function readProfileSiteContent(
     status: { in: ['SCHEDULED', 'LIVE'] },
     moderationStatus: 'APPROVED',
     startsAt: { gte: now },
+    AND: [{ OR: [{ endsAt: null }, { endsAt: { gt: now } }] }],
     canceledAt: null,
   };
   const trackWhere = { profileId: profile.id, ...releasedMediaWhere(now) };
-  const showSelect = { id: true, slug: true, title: true, startsAt: true, timeZone: true } as const;
+  const showSelect = {
+    id: true, slug: true, title: true, startsAt: true, timeZone: true, isTicketed: true,
+    venueProfile: { select: { name: true, city: true, stateRegion: true } },
+  } as const;
   const trackSelect = { hexId: true, title: true, artworkUrl: true, createdAt: true, publishAt: true } as const;
   const artist = profile.type === 'ARTIST';
   const showLimit = options.editor ? 100 : 8;

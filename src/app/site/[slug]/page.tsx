@@ -4,6 +4,8 @@ import { cache, type CSSProperties } from 'react';
 import { micrositeThemeVars } from '@/lib/profile-design';
 import { readProfileSiteContent } from '@/lib/profile-site-content';
 import { auth } from '@/lib/auth';
+import { SiteFeaturedShow } from '@/components/SiteFeaturedShow';
+import { SiteFeaturedRelease } from '@/components/SiteFeaturedRelease';
 import { SiteBackgroundArt } from '@/components/SiteBackgroundArt';
 import { canManageOwnedResource } from '@/lib/permissions';
 import { SiteRecommend } from '@/components/SiteRecommend';
@@ -12,7 +14,7 @@ import { getLocale } from '@/lib/i18n/server';
 import { formatCalendarDay, formatDate, formatDoorTime, formatNumber } from '@/lib/format-locale';
 import { notFound } from 'next/navigation';
 import { db } from '@/lib/db';
-import { readProfileSiteConfig, readSiteWorkspace, isSafeSiteContactUrl, isSafeSiteUrl, isPublicSiteEligible, orderedSiteSections, resolveSitePrimaryAction, siteSectionLabels, type SiteSectionId } from '@/lib/profile-site';
+import { readProfileSiteConfig, readSiteWorkspace, isSafeSiteContactUrl, isSafeSiteUrl, isPublicSiteEligible, orderedSiteSections, resolveSitePrimaryAction, profileSiteShareCard, siteSectionLabels, type SiteSectionId } from '@/lib/profile-site';
 import { shouldHideDemoContent, isDemoUser } from '@/lib/runtime-flags';
 import { SiteVideoPlayer } from './SiteVideoPlayer';
 import './site.css';
@@ -61,14 +63,21 @@ export async function generateMetadata({ params, searchParams }: SitePageProps):
   const { slug } = await params;
   const page = await getPublishedSite(slug);
   if (!page) return { title: 'Page not found', robots: { index: false } };
+  const share = profileSiteShareCard(page.site, page.profile);
   return {
     title: `${page.profile.name} | Official ${page.profile.type === 'VENUE' ? 'Venue' : 'Artist'} Website`,
-    description: (page.site.tagline || page.profile.headline || page.profile.bio || `Find ${page.profile.name} on iHYPE.`).slice(0, 160),
+    description: share.description,
     alternates: { canonical: `/site/${page.profile.slug}` },
     openGraph: {
-      title: page.profile.name,
-      description: (page.site.tagline || page.profile.headline || '').slice(0, 160),
-      images: page.profile.heroImage ? [{ url: page.profile.heroImage }] : undefined,
+      title: share.title,
+      description: share.description,
+      images: share.image ? [{ url: share.image }] : undefined,
+    },
+    twitter: {
+      card: share.image ? 'summary_large_image' : 'summary',
+      title: share.title,
+      description: share.description,
+      images: share.image ? [share.image] : undefined,
     },
   };
 }
@@ -124,7 +133,8 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
   ));
 
   return (
-    <main className={`ih-site ih-site--${site.theme}`} data-site-background={site.pageBackground} style={micrositeThemeVars(site.theme) as CSSProperties}>
+    <main className={`ih-site ih-site--${site.theme}`} data-site-background={site.pageBackground}
+      data-typography={site.typography} data-align={site.textAlign} data-spacing={site.spacing} style={micrositeThemeVars(site.theme) as CSSProperties}>
       <SiteBackgroundArt site={site} profile={profile} target="page" />
       <div className="ih-site-inner">
         <nav className="ih-site-nav" aria-label="Website navigation">
@@ -168,21 +178,34 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
                 <details className="ih-site-tour" open={profile.type === 'VENUE' || primary === 'shows' || Boolean(site.featuredShowId && featuredShowId === site.featuredShowId)}>
                   <summary><h2>{profile.type === 'ARTIST' ? 'Upcoming tour' : siteSectionLabels.shows}</h2></summary>
                   <div className="ih-site-show-list" data-layout={site.moduleLayouts.shows}>
-                    {events.map(show => show.kind === 'show' ? (
-                      <Link prefetch={false} href={`/shows/${show.slug}`} className="ih-site-show" data-featured={show.id === featuredShowId || undefined} key={`show-${show.id}`}>
-                        <span className="ih-site-show-date">{formatDoorTime(locale, show.startsAt, show.timeZone, { month: 'short', day: 'numeric', year: 'numeric' })}</span>
-                        <span>
-                          {show.id === featuredShowId && <small className="ih-site-show-featured">{show.id === site.featuredShowId ? 'Featured show' : 'Next show'}</small>}
-                          {show.title}
-                        </span>
-                        <span aria-hidden="true">↗</span>
-                      </Link>
-                    ) : (
-                      <div className="ih-site-show" key={`tour-${show.id}`}>
-                        <span className="ih-site-show-date">{formatCalendarDay(locale, show.date, { month: 'short', day: 'numeric', year: 'numeric' })}</span>
-                        <span>{show.title || 'Tour date'}</span>
-                      </div>
-                    ))}
+                    {events.map(show => {
+                      if (show.kind === 'tour') return (
+                        <div className="ih-site-show" key={`tour-${show.id}`}>
+                          <span className="ih-site-show-date">{formatCalendarDay(locale, show.date, { month: 'short', day: 'numeric', year: 'numeric' })}</span>
+                          <span>{show.title || 'Tour date'}</span>
+                        </div>
+                      );
+                      if (show.id === featuredShowId) {
+                        const venueLocation = [show.venueProfile?.city, show.venueProfile?.stateRegion].filter(Boolean).join(', ');
+                        const venue = [show.venueProfile?.name, venueLocation].filter(Boolean).join(' · ');
+                        return (
+                          <SiteFeaturedShow key={`show-${show.id}`} title={show.title}
+                            marker={show.id === site.featuredShowId ? 'Featured show' : 'Next show'}
+                            startsAt={show.startsAt.toISOString()}
+                            doorTime={formatDoorTime(locale, show.startsAt, show.timeZone, {
+                              weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+                            })}
+                            venue={venue} href={`/shows/${show.slug}`} action={show.isTicketed ? 'Tickets & details' : 'Show details'} />
+                        );
+                      }
+                      return (
+                        <Link prefetch={false} href={`/shows/${show.slug}`} className="ih-site-show" key={`show-${show.id}`}>
+                          <span className="ih-site-show-date">{formatDoorTime(locale, show.startsAt, show.timeZone, { month: 'short', day: 'numeric', year: 'numeric' })}</span>
+                          <span>{show.title}</span>
+                          <span aria-hidden="true">↗</span>
+                        </Link>
+                      );
+                    })}
                   </div>
                 </details>
               )}
@@ -229,14 +252,8 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
               {id === 'release' && release && (
                 <>
                   <h2>{siteSectionLabels.release}</h2>
-                  <div className="ih-site-release" data-layout={site.moduleLayouts.release}>
-                    {site.moduleLayouts.release === 'artwork' && release.artworkUrl && <img src={release.artworkUrl} alt="" loading="lazy" />}
-                    <div className="ih-site-track">
-                      <strong>{release.title}</strong>
-                      <small>{formatDate(locale, release.publishAt ?? release.createdAt, { dateStyle: 'long' })}</small>
-                      <audio controls preload="none" src={`/api/public-media/${release.hexId}`} aria-label={`Play ${release.title}`} />
-                    </div>
-                  </div>
+                  <SiteFeaturedRelease key={release.hexId} track={release} layout={site.moduleLayouts.release}
+                    date={formatDate(locale, release.publishAt ?? release.createdAt, { dateStyle: 'long' })} />
                 </>
               )}
               {id === 'request' && (

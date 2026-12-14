@@ -67,6 +67,21 @@ describe('private site preview', () => {
     expect(markup).toContain('class="ih-site-external-links" data-layout="text"');
   });
 
+  it('uses the live share card on social platforms without exposing draft graphics', async () => {
+    const image = 'aabbccdd-1234-4567-89ab-aabbccddeeff.webp';
+    mocks.findUnique.mockResolvedValue({ ...profile, siteConfig: { ...profile.siteConfig,
+      shareTitle: 'Artist EPK', shareDescription: 'Live site card', backgroundImages: { share: image },
+      draft: { ...profile.siteConfig.draft, shareTitle: 'Private release' },
+    } });
+    const metadata = await generateMetadata(publicProps);
+    expect(metadata.openGraph).toMatchObject({
+      title: 'Artist EPK', description: 'Live site card',
+      images: [{ url: `/cdn/profile/artist-1/site-backgrounds/${image}` }],
+    });
+    expect(metadata.twitter).toMatchObject({ title: 'Artist EPK', card: 'summary_large_image' });
+    expect(await generateMetadata(previewProps)).not.toHaveProperty('openGraph');
+  });
+
   it('rejects signed-out viewers and other members', async () => {
     mocks.auth.mockResolvedValueOnce(null).mockResolvedValueOnce({ user: { id: 'other' } });
     await expect(ProfileSite(previewProps)).rejects.toThrow('Page not found');

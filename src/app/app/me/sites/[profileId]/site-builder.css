@@ -129,3 +129,14 @@
 .ih-builder-organizer .ih-builder-visibility span { display: none; }
 .ih-builder-module[id] { scroll-margin-block-start: 10rem; }
 .ih-builder-canvas .ih-site-hero[data-layout="compact"] { min-height: 0; }
+
+.ih-builder-module-settings { margin-block: 8px; }
+.ih-builder-module-settings summary { cursor: pointer; min-height: 44px; align-content: center; }
+.ih-builder-review { margin-block-end: 16px; scroll-margin-block-start: 10rem; }
+.ih-builder-review-list { display: grid; gap: 8px; padding-inline-start: 20px; }
+.ih-builder-review-list button { margin-inline-start: 8px; }
+.ih-builder-share-card { margin-block-start: 16px; border-radius: 12px; border: 1px solid var(--line); overflow: hidden; max-inline-size: 32rem; overflow-wrap: anywhere; }
+.ih-builder-share-card img { display: block; width: 100%; aspect-ratio: 1.91; object-fit: cover; }
+.ih-builder-share-card > div { padding: 12px; }
+.ih-builder-share-card p { margin-block: 8px 0; }
+.ih-builder-background textarea { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; }

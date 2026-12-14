@@ -2,6 +2,8 @@
 
 import Link from 'next/link';
 import { useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
+import { SiteFeaturedShow } from '@/components/SiteFeaturedShow';
+import { SiteFeaturedRelease } from '@/components/SiteFeaturedRelease';
 import { SiteBackgroundArt } from '@/components/SiteBackgroundArt';
 import { SiteBackgroundSelect } from '@/components/SiteBackgroundSelect';
 import { useI18n } from '@/components/I18nProvider';
@@ -12,7 +14,8 @@ import { DEFAULT_SITE_FRAME, MAX_SITE_LINKS, firstFeatured, isSafeSiteUrl, order
 type PreviewTrack = { hexId: string; title: string; artworkUrl: string | null };
 export type SitePreviewContent = {
   events: ({ id: string } & (
-    { kind: 'show'; startsAt: string; title: string; timeZone: string | null } | { kind: 'tour'; date: string; title: string | null }
+    { kind: 'show'; startsAt: string; title: string; timeZone: string | null; slug: string; isTicketed: boolean;
+      venueProfile: { name: string; city: string | null; stateRegion: string | null } | null } | { kind: 'tour'; date: string; title: string | null }
   ))[];
   tracks: PreviewTrack[];
   release: PreviewTrack | null;
@@ -147,8 +150,7 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
 
   const editProfile = `/app/me/profiles?profile=${encodeURIComponent(profile.id)}`;
   const displayDate = { month: 'short', day: 'numeric', year: 'numeric' } as const;
-  const modules: Record<SiteSectionId, ReactNode> = {
-    about: profile.aboutContent || profile.bio ? <p className="ih-site-copy">{profile.aboutContent || profile.bio}</p> : null,
+  const layoutSettings: Partial<Record<SiteSectionId, ReactNode>> = {
     shows: (
       <>
         {layoutControl('shows')}
@@ -164,18 +166,56 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
             ))}
           </select>
         </label>
+      </>
+    ),
+    release: (
+      <>
+        {layoutControl('release')}
+        <label className="ih-builder-background">
+          {t('siteBuilder.featuredRelease', 'Featured release')}
+          <select value={site.featuredReleaseId} disabled={disabled} onChange={event => onFeaturedRelease(event.target.value)}>
+            <option value="">{t('siteBuilder.latestReleaseAuto', 'Latest published release')}</option>
+            {site.featuredReleaseId && !releaseOptions.some(track => track.hexId === site.featuredReleaseId) && (
+              <option value={site.featuredReleaseId}>{t('siteBuilder.releaseUnavailable', 'Pinned release unavailable · using latest release')}</option>
+            )}
+            {releaseOptions.map(track => <option key={track.hexId} value={track.hexId}>{track.title}</option>)}
+          </select>
+        </label>
+      </>
+    ),
+    links: layoutControl('links'),
+  };
+
+  const modules: Record<SiteSectionId, ReactNode> = {
+    about: profile.aboutContent || profile.bio ? <p className="ih-site-copy">{profile.aboutContent || profile.bio}</p> : null,
+    shows: (
+      <>
         {events.length > 0 && (
           <div className="ih-site-show-list" data-layout={site.moduleLayouts.shows}>
-            {firstFeatured(events, show => show.kind === 'show' && show.id === featuredShow?.id).map(show => (
-              <div className="ih-site-show" key={`${show.kind}-${show.id}`} data-featured={show.kind === 'show' && show.id === featuredShow?.id || undefined}>
-                <time className="ih-site-show-date" dateTime={show.kind === 'show' ? show.startsAt : show.date}>
-                  {show.kind === 'show'
-                    ? formatDoorTime(locale, show.startsAt, show.timeZone, displayDate)
-                    : formatCalendarDay(locale, show.date, displayDate)}
-                </time>
-                <span>{show.title || t('siteBuilder.tourDate', 'Tour date')}</span>
-              </div>
-            ))}
+            {firstFeatured(events, show => show.kind === 'show' && show.id === featuredShow?.id).map(show => {
+              if (show.kind === 'show' && show.id === featuredShow?.id) {
+                const place = [show.venueProfile?.city, show.venueProfile?.stateRegion].filter(Boolean).join(', ');
+                return (
+                  <SiteFeaturedShow key={`show-${show.id}`} title={show.title}
+                    marker={show.id === site.featuredShowId ? t('siteBuilder.featuredShow', 'Featured show') : t('siteBuilder.nextShow', 'Next show')}
+                    startsAt={show.startsAt}
+                    doorTime={formatDoorTime(locale, show.startsAt, show.timeZone, { ...displayDate, hour: 'numeric', minute: '2-digit' })}
+                    venue={[show.venueProfile?.name, place].filter(Boolean).join(' · ')}
+                    href={`/shows/${show.slug}`} external
+                    action={show.isTicketed ? t('siteBuilder.ticketsAndDetails', 'Tickets & details') : t('siteBuilder.showDetails', 'Show details')} />
+                );
+              }
+              return (
+                <div className="ih-site-show" key={`${show.kind}-${show.id}`}>
+                  <time className="ih-site-show-date" dateTime={show.kind === 'show' ? show.startsAt : show.date}>
+                    {show.kind === 'show'
+                      ? formatDoorTime(locale, show.startsAt, show.timeZone, displayDate)
+                      : formatCalendarDay(locale, show.date, displayDate)}
+                  </time>
+                  <span>{show.title || t('siteBuilder.tourDate', 'Tour date')}</span>
+                </div>
+              );
+            })}
           </div>
         )}
       </>
@@ -195,30 +235,13 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
     ),
     release: (
       <>
-        {layoutControl('release')}
-        <label className="ih-builder-background">
-          {t('siteBuilder.featuredRelease', 'Featured release')}
-          <select value={site.featuredReleaseId} disabled={disabled} onChange={event => onFeaturedRelease(event.target.value)}>
-            <option value="">{t('siteBuilder.latestReleaseAuto', 'Latest published release')}</option>
-            {site.featuredReleaseId && !releaseOptions.some(track => track.hexId === site.featuredReleaseId) && (
-              <option value={site.featuredReleaseId}>{t('siteBuilder.releaseUnavailable', 'Pinned release unavailable · using latest release')}</option>
-            )}
-            {releaseOptions.map(track => <option key={track.hexId} value={track.hexId}>{track.title}</option>)}
-          </select>
-        </label>
-        {featuredRelease && (
-          <div className="ih-site-release" data-layout={site.moduleLayouts.release}>
-            {site.moduleLayouts.release === 'artwork' && featuredRelease.artworkUrl && <img src={featuredRelease.artworkUrl} alt="" loading="lazy" />}
-            <TrackCard track={featuredRelease} artwork={false} />
-          </div>
-        )}
+        {featuredRelease && <SiteFeaturedRelease track={featuredRelease} layout={site.moduleLayouts.release} />}
       </>
     ),
     request: <p className="ih-site-copy">{t('siteBuilder.recommendModulePreview', 'A recommendation adds to artist and venue stats and sends a notification. Only the listener’s general area may be shared.')}</p>,
     hype: <p className="ih-site-copy">{t('siteBuilder.hypeModulePreview', 'Visitors can Hype this profile and see its live count.')}</p>,
     links: (
       <div className="ih-builder-links">
-        {layoutControl('links')}
         {site.links.map((link, index) => (
           <div className="ih-builder-link" key={index}>
             <label>{t('siteBuilder.linkLabel', 'Link label')}
@@ -265,7 +288,7 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
           ))}
         </ol>
       </details>
-      <div className="ih-site ih-builder-canvas" data-site-background={site.pageBackground} data-site-sort-list="canvas" style={micrositeThemeVars(site.theme) as CSSProperties}>
+      <div className="ih-site ih-builder-canvas" data-site-background={site.pageBackground} data-typography={site.typography} data-align={site.textAlign} data-spacing={site.spacing} data-site-sort-list="canvas" style={micrositeThemeVars(site.theme) as CSSProperties}>
         <SiteBackgroundArt site={site} profile={profile} target="page" />
         <header className="ih-site-hero" data-layout={site.heroLayout}>
           {profile.heroImage && <img className="ih-site-hero-image" src={profile.heroImage} alt="" />}
@@ -288,20 +311,24 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
                 {visibility(id)}
                 {arrows(id, index)}
               </div>
-              <SiteBackgroundSelect
-                label={t('siteBuilder.moduleBackground', 'Module background')}
-                context={label(id)}
-                value={site.moduleBackgrounds[id] ?? 'theme'}
-                disabled={disabled}
-                hasImage={Boolean(site.backgroundImages[id])}
-                theme={site.theme}
-                frame={moduleArt ? site.backgroundFrames[id] ?? DEFAULT_SITE_FRAME : undefined}
-                onFrame={frame => onFrame(id, frame)}
-                uploading={uploadingBackground === id}
-                onUpload={file => onUploadBackground(id, file)}
-                onRemove={() => onRemoveBackground(id)}
-                onChange={background => onModuleBackground(id, background)}
-              />
+              <details className="ih-builder-module-settings" id={`site-settings-${id}`}>
+                <summary>{t('siteBuilder.moduleSettings', 'Settings')}</summary>
+                {layoutSettings[id]}
+                <SiteBackgroundSelect
+                  label={t('siteBuilder.moduleBackground', 'Module background')}
+                  context={label(id)}
+                  value={site.moduleBackgrounds[id] ?? 'theme'}
+                  disabled={disabled}
+                  hasImage={Boolean(site.backgroundImages[id])}
+                  theme={site.theme}
+                  frame={moduleArt ? site.backgroundFrames[id] ?? DEFAULT_SITE_FRAME : undefined}
+                  onFrame={frame => onFrame(id, frame)}
+                  uploading={uploadingBackground === id}
+                  onUpload={file => onUploadBackground(id, file)}
+                  onRemove={() => onRemoveBackground(id)}
+                  onChange={background => onModuleBackground(id, background)}
+                />
+              </details>
               {modules[id] ?? <p className="ih-site-copy">{t('siteBuilder.sectionEmpty', 'No content in this section yet.')}</p>}
             </section>
           );

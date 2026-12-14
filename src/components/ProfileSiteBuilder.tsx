@@ -3,9 +3,10 @@
 import Link from 'next/link';
 import { useI18n } from '@/components/I18nProvider';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DEFAULT_SITE_CONFIG, DEFAULT_SITE_FRAME, SITE_GRAPHIC_FIELD, isSafeSiteContactUrl, isSafeSiteUrl, orderedSiteSections, moveSiteSection, siteBackgroundImage, siteHasChanges, siteHeroLayouts, sitePrimaryActions, siteThemes, type SiteAction, type SiteConfig, type SiteFrame, type SiteGraphicTarget, type SiteSectionId } from '@/lib/profile-site';
+import { DEFAULT_SITE_CONFIG, DEFAULT_SITE_FRAME, SITE_GRAPHIC_FIELD, isSafeSiteContactUrl, isSafeSiteUrl, orderedSiteSections, moveSiteSection, siteBackgroundImage, siteHasChanges, profileSiteShareCard, siteHeroLayouts, sitePrimaryActions, siteThemes, type SiteAction, type SiteConfig, type SiteFrame, type SiteGraphicTarget, type SiteSectionId } from '@/lib/profile-site';
 import { SiteBackgroundSelect } from '@/components/SiteBackgroundSelect';
 import { SiteCreatorCanvas, type SitePreviewContent } from '@/components/SiteCreatorCanvas';
+import { checkSiteDraft, type SiteCheck } from '@/lib/site-preflight';
 import { compressSiteGraphic } from '@/lib/site-background-editor';
 import { profileMicrositeThemePalettes } from '@/lib/profile-design';
 
@@ -46,6 +47,9 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
   const [progress, setProgress] = useState(0);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [shareError, setShareError] = useState('');
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const reviewRef = useRef<HTMLElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const editingLocked = busy || uploadingBackground !== null;
   const hasUnsavedChanges = siteHasChanges(site, saved.site);
@@ -92,6 +96,15 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
     }
   }
 
+  function focusSetting(id: string) {
+    const element = document.getElementById(id);
+    if (!element) return;
+    const details = element.closest('details');
+    if (details) details.open = true;
+    (element instanceof HTMLDetailsElement ? element.querySelector('summary') : element)?.focus({ preventScroll: true });
+    element.scrollIntoView({ block: 'center' });
+  }
+
   async function saveSite(action: SiteAction, openPreview = false) {
     if (!profile || editingLocked || uploading) return;
     const editsContent = action === 'draft' || action === 'publish';
@@ -119,6 +132,7 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
       const json = await response.json() as SavedSite & { error?: string; warning?: string };
       if (!response.ok) throw new Error(json.error || t('siteBuilder.saveSiteFailed', 'Could not save website.'));
       setSaved(json);
+      if (action === 'publish') setReviewOpen(false);
       setSite(current => action === 'unpublish' ? { ...current, published: false } : json.site);
       if (json.warning) setError(json.warning);
       if (openPreview) setPreviewUrl(previewPath(json.revision));
@@ -282,6 +296,44 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
   if (loading) return <div className="ih-builder" role="status">{t("siteBuilder.loadingYourWebsiteBuilder", "Loading your website builder…")}</div>;
   if (!profile) return <div className="ih-builder" role="alert">{error || 'Artist or venue not found.'}</div>;
 
+  const checks = checkSiteDraft(site, profile, content);
+  const shareCard = profileSiteShareCard(site, profile);
+  const checkLabels: Record<SiteCheck['code'], string> = {
+    'shows-empty': t('siteBuilder.checkShowsEmpty', 'Upcoming shows is enabled but has no upcoming dates.'),
+    'show-unavailable': t('siteBuilder.checkShowUnavailable', 'The featured show has ended, been canceled, or is no longer available.'),
+    'release-empty': t('siteBuilder.checkReleaseEmpty', 'New release is enabled but there is no published track.'),
+    'release-unavailable': t('siteBuilder.checkReleaseUnavailable', 'The pinned track is unavailable. The latest published track will be used if one exists.'),
+    contact: t('siteBuilder.checkContact', 'Contact us needs a valid external address and a visible section.'),
+    primary: t('siteBuilder.checkPrimaryFallback', 'The selected primary action is unavailable. The site will use another action if one is available.'),
+    contrast: t('siteBuilder.checkArtworkContrast', 'Text over this background may be hard to read. Review the preview or change the background.'),
+  };
+  const textStyles = {
+    typography: { theme: t('siteBuilder.styleTheme', 'Theme default'), serif: t('siteBuilder.styleSerif', 'Serif'), condensed: t('siteBuilder.styleDisplay', 'Bold display') },
+    textAlign: { theme: t('siteBuilder.styleTheme', 'Theme default'), start: t('siteBuilder.styleStart', 'Start aligned'), center: t('siteBuilder.styleCenter', 'Centered') },
+    spacing: { theme: t('siteBuilder.styleTheme', 'Theme default'), compact: t('siteBuilder.styleCompact', 'Compact'), roomy: t('siteBuilder.styleRoomy', 'Roomy') },
+  };
+
+  function styleControl<K extends keyof typeof textStyles>(key: K, label: string) {
+    return (
+      <label className="ih-builder-background">
+        {label}
+        <select value={site[key]} disabled={editingLocked} onChange={event => setSite(current => ({
+          ...current, [key]: event.target.value as SiteConfig[K],
+        }))}>
+          {Object.entries(textStyles[key]).map(([value, name]) => <option key={value} value={value}>{name as string}</option>)}
+        </select>
+      </label>
+    );
+  }
+
+  function openReview() {
+    setReviewOpen(true);
+    requestAnimationFrame(() => {
+      reviewRef.current?.focus({ preventScroll: true });
+      reviewRef.current?.scrollIntoView({ block: 'center' });
+    });
+  }
+
   const heroLayoutLabels: Record<SiteConfig['heroLayout'], string> = {
     banner: t('siteBuilder.layoutBanner', 'Banner'),
     centered: t('siteBuilder.layoutCentered', 'Centered'),
@@ -327,11 +379,36 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
           <button disabled={editingLocked || uploading} type="button" onClick={() => void saveSite('draft', true)}>{t('siteBuilder.previewWebsite', 'Preview')}</button>
           <button disabled={editingLocked || uploading || !hasUnsavedChanges} type="button" onClick={() => void saveSite('draft')}>{t('siteBuilder.savePrivateDraft', 'Save draft')}</button>
           <button disabled={editingLocked || uploading || profile.verificationStatus !== 'VERIFIED' || !profile.discoverable}
-            className="ih-builder-primary" type="button" onClick={() => void saveSite('publish')}>
+            className="ih-builder-primary" type="button" onClick={openReview}>
             {t('siteBuilder.publishChanges', 'Publish changes')}
           </button>
         </div>
       </div>
+      {reviewOpen && (
+        <section className="ih-builder-editor ih-builder-review" tabIndex={-1} ref={reviewRef}
+          aria-labelledby="ih-builder-review-title">
+          <h2 id="ih-builder-review-title">{t('siteBuilder.prePublishCheck', 'Pre-publish check')}</h2>
+          {checks.length ? (
+            <ul className="ih-builder-review-list">
+              {checks.map(check => (
+                <li key={`${check.code}-${check.target}`}>
+                  <span>{checkLabels[check.code]}</span>
+                  <button type="button" onClick={() => focusSetting(check.target)}>
+                    {t('siteBuilder.reviewSetting', 'Review setting')}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : <p>{t('siteBuilder.reviewReady', 'No missing or unavailable content found.')}</p>}
+          <div className="ih-builder-publish-buttons">
+            <button type="button" onClick={() => setReviewOpen(false)}>{t('siteBuilder.backToEditing', 'Back to editing')}</button>
+            <button type="button" className="ih-builder-primary" disabled={editingLocked || uploading}
+              onClick={() => void saveSite('publish')}>
+              {checks.length ? t('siteBuilder.publishWithFindings', 'Publish anyway') : t('siteBuilder.confirmPublishSite', 'Publish website')}
+            </button>
+          </div>
+        </section>
+      )}
       {previewUrl && (
         <section className="ih-builder-visitor-preview" aria-label={t('siteBuilder.visitorPreview', 'Signed-out visitor preview')}>
           <div className="ih-builder-publish-buttons">
@@ -352,7 +429,7 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
         </div>
       )}
       <div className="ih-builder-grid">
-        <details className="ih-builder-editor ih-builder-appearance">
+        <details className="ih-builder-editor ih-builder-appearance" id="ih-builder-appearance">
           <summary>{t('siteBuilder.appearancePanel', 'Appearance')}</summary>
           <div className="ih-builder-step"><h2>{t("siteBuilder.chooseYourLook", "Choose your look")}</h2></div>
           <div className="ih-builder-themes">
@@ -366,6 +443,10 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
               >{themeId === 'spotlight' ? 'Spotlight' : themeId === 'paper' ? 'Paper' : 'Electric'}</button>
             ))}
           </div>
+
+          {styleControl('typography', t('siteBuilder.headingStyle', 'Heading style'))}
+          {styleControl('textAlign', t('siteBuilder.textAlignment', 'Text alignment'))}
+          {styleControl('spacing', t('siteBuilder.pageSpacing', 'Page spacing'))}
 
           <SiteBackgroundSelect
             label={t('siteBuilder.pageBackground', 'Page background')}
@@ -424,6 +505,46 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
           onLinksChange={(links) => setSite(current => ({ ...current, links }))}
         />
       </div>
+
+      <details className="ih-builder-editor ih-builder-publication-options">
+        <summary>{t('siteBuilder.sharePreview', 'Shared link preview')}</summary>
+        <label className="ih-builder-background">
+          {t('siteBuilder.shareTitle', 'Share title')}
+          <input type="text" maxLength={70} value={site.shareTitle} disabled={editingLocked}
+            onChange={event => setSite(current => ({ ...current, shareTitle: event.target.value }))} />
+        </label>
+        <label className="ih-builder-background">
+          {t('siteBuilder.shareDescription', 'Share description')}
+          <textarea maxLength={160} rows={3} value={site.shareDescription} disabled={editingLocked}
+            onChange={event => setSite(current => ({ ...current, shareDescription: event.target.value }))} />
+        </label>
+        <label className="ih-builder-background">
+          {t('siteBuilder.uploadShareImage', 'Upload share image')}
+          <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" disabled={editingLocked || uploading}
+            onChange={event => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = '';
+              if (!file) return;
+              setShareError('');
+              void uploadBackground('share', file).catch(cause => setShareError(
+                cause instanceof Error ? cause.message : t('siteBuilder.shareImageFailed', 'Could not upload the share image.'),
+              ));
+            }} />
+        </label>
+        {uploadingBackground === 'share' && <small role="status">{t('siteBuilder.uploadingShareImage', 'Uploading share image…')}</small>}
+        {shareError && <small role="alert">{shareError}</small>}
+        {site.backgroundImages.share && <button type="button" disabled={editingLocked} onClick={() => removeBackground('share')}>
+          {t('siteBuilder.removeShareImage', 'Use profile header artwork')}
+        </button>}
+        <article className="ih-builder-share-card">
+          {shareCard.image && <img src={shareCard.image} alt="" loading="lazy" />}
+          <div>
+            <small>{publicUrl}</small>
+            <strong>{shareCard.title}</strong>
+            <p>{shareCard.description}</p>
+          </div>
+        </article>
+      </details>
 
       <details className="ih-builder-editor ih-builder-publication-options">
         <summary>{t('siteBuilder.publicationOptions', 'Publication options')}</summary>

@@ -17,7 +17,7 @@ export const siteBackgrounds = ['theme', 'solid', 'gradient', 'artwork', 'image'
 export type SiteBackground = typeof siteBackgrounds[number];
 export const MAX_SITE_LINKS = 12;
 export type SiteSectionId = typeof siteSectionIds[number];
-const siteGraphicTargets = ['page', ...siteSectionIds] as const;
+const siteGraphicTargets = ['page', 'share', ...siteSectionIds] as const;
 export type SiteGraphicTarget = typeof siteGraphicTargets[number];
 const siteFrameSchema = z.object({
   x: z.number().int().min(0).max(100),
@@ -51,6 +51,11 @@ export const siteConfigSchema = z.object({
   contactUrl: z.string().trim().max(2048).refine(value => !value || isSafeSiteContactUrl(value)).default(''),
   heroLayout: z.enum(siteHeroLayouts).default('banner'),
   primaryAction: z.enum(sitePrimaryActions).default('automatic'),
+  typography: z.enum(['theme', 'serif', 'condensed']).default('theme'),
+  textAlign: z.enum(['theme', 'start', 'center']).default('theme'),
+  spacing: z.enum(['theme', 'compact', 'roomy']).default('theme'),
+  shareTitle: z.string().trim().max(70).default(''),
+  shareDescription: z.string().trim().max(160).default(''),
   featuredShowId: z.string().max(120).regex(/^[a-z0-9_-]*$/i).default(''),
   featuredReleaseId: z.string().max(120).regex(/^[a-z0-9_-]*$/i).default(''),
   moduleLayouts: z.object({
@@ -88,6 +93,11 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   contactUrl: '',
   heroLayout: 'banner',
   primaryAction: 'automatic',
+  typography: 'theme',
+  textAlign: 'theme',
+  spacing: 'theme',
+  shareTitle: '',
+  shareDescription: '',
   featuredShowId: '',
   featuredReleaseId: '',
   moduleLayouts: { shows: 'list', release: 'artwork', links: 'cards' },
@@ -156,10 +166,22 @@ export function siteBackgroundImage(
   profile: { id: string; heroImage: string | null },
   target: SiteGraphicTarget,
 ) {
+  if (target === 'share') return null;
   const mode = target === 'page' ? site.pageBackground : site.moduleBackgrounds[target];
   if (mode === 'artwork') return profile.heroImage;
   const file = site.backgroundImages[target];
   return mode === 'image' && file ? `/cdn/${siteGraphicKey(profile.id, file)}` : null;
+}
+
+export function profileSiteShareCard(site: SiteConfig, profile: {
+  id: string; name: string; headline: string | null; bio?: string | null; heroImage: string | null;
+}) {
+  const image = site.backgroundImages.share;
+  return {
+    title: site.shareTitle.trim() || profile.name,
+    description: (site.shareDescription.trim() || site.tagline || profile.headline || profile.bio || `Find ${profile.name} on iHYPE.`).slice(0, 160),
+    image: image ? `/cdn/${siteGraphicKey(profile.id, image)}` : profile.heroImage,
+  };
 }
 
 export function resolveSitePrimaryAction(
