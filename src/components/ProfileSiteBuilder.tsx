@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useI18n } from '@/components/I18nProvider';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DEFAULT_SITE_CONFIG, DEFAULT_SITE_FRAME, SITE_GRAPHIC_FIELD, isSafeSiteContactUrl, isSafeSiteUrl, orderedSiteSections, moveSiteSection, siteBackgroundImage, siteHasChanges, profileSiteShareCard, siteHeroLayouts, sitePrimaryActions, siteThemes, type SiteAction, type SiteConfig, type SiteFrame, type SiteGraphicTarget, type SiteSectionId } from '@/lib/profile-site';
+import { DEFAULT_SITE_CONFIG, DEFAULT_SITE_FRAME, SITE_GRAPHIC_FIELD, isSafeSiteContactUrl, isSafeSiteUrl, orderedSiteSections, moveSiteSection, siteBackgroundImage, siteHasChanges, profileSiteShareCard, publishSiteSection, sitePreviewAudiences, siteSectionLabels, siteHeroLayouts, sitePrimaryActions, siteThemes, type SiteAction, type SiteConfig, type SiteFrame, type SiteGraphicTarget, type SiteSectionId } from '@/lib/profile-site';
 import { SiteBackgroundSelect } from '@/components/SiteBackgroundSelect';
 import { SiteCreatorCanvas, type SitePreviewContent } from '@/components/SiteCreatorCanvas';
 import { checkSiteDraft, type SiteCheck } from '@/lib/site-preflight';
@@ -18,7 +18,7 @@ type OwnerVideo = {
   id: string; title: string; quality: string; status: string; isPublished: boolean;
   durationSecs: number | null; muxPlaybackId: string | null;
 };
-type SavedSite = { site: SiteConfig; revision: string | null; hasPublished: boolean; draftDiffers: boolean };
+type SavedSite = { site: SiteConfig; revision: string | null; hasPublished: boolean; canUndo?: boolean; draftDiffers: boolean };
 type SitePayload = SavedSite & { profile: OwnerProfile; content: SitePreviewContent | null };
 type VideoPayload = { videos: OwnerVideo[]; enabled: boolean };
 export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
@@ -28,6 +28,9 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
     site: DEFAULT_SITE_CONFIG, revision: null, hasPublished: false, draftDiffers: false,
   });
   const [previewUrl, setPreviewUrl] = useState('');
+  const [audience, setAudience] = useState<typeof sitePreviewAudiences[number]>('visitor');
+  const [goal, setGoal] = useState<'release' | 'shows' | 'contact'>('shows');
+  const [publishSection, setPublishSection] = useState<SiteSectionId>('shows');
   const [previewWidth, setPreviewWidth] = useState<390 | 1080>(390);
   const [content, setContent] = useState<SitePreviewContent | null>(null);
   const [profile, setProfile] = useState<OwnerProfile | null>(null);
@@ -105,14 +108,15 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
     element.scrollIntoView({ block: 'center' });
   }
 
-  async function saveSite(action: SiteAction, openPreview = false) {
+  async function saveSite(action: SiteAction, openPreview = false, section?: SiteSectionId) {
     if (!profile || editingLocked || uploading) return;
-    const editsContent = action === 'draft' || action === 'publish';
-    if (editsContent && site.contactUrl.trim() && !isSafeSiteContactUrl(site.contactUrl.trim())) {
+    const editsContent = action === 'draft' || action === 'publish' || action === 'publish-section';
+    const submittedSite = action === 'publish-section' && section ? publishSiteSection(saved.site, site, section) : site;
+    if (editsContent && submittedSite.contactUrl.trim() && !isSafeSiteContactUrl(submittedSite.contactUrl.trim())) {
       setError(t('siteBuilder.invalidSiteContact', 'Use an HTTPS address, a valid email link, or a phone link for Contact us.'));
       return;
     }
-    if (editsContent && site.links.some(link => !link.label.trim() || !isSafeSiteUrl(link.url.trim()))) {
+    if (editsContent && submittedSite.links.some(link => !link.label.trim() || !isSafeSiteUrl(link.url.trim()))) {
       setError(t('siteBuilder.invalidExternalLink', 'Give each link a label and a full HTTPS address, or remove the unfinished link.'));
       return;
     }
@@ -127,13 +131,14 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
       const response = await fetch('/api/site-builder', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ profileId, action, revision: saved.revision, ...(editsContent ? { site } : {}) }),
+        body: JSON.stringify({ profileId, action, revision: saved.revision, section, ...(editsContent ? { site: submittedSite } : {}) }),
       });
       const json = await response.json() as SavedSite & { error?: string; warning?: string };
       if (!response.ok) throw new Error(json.error || t('siteBuilder.saveSiteFailed', 'Could not save website.'));
       setSaved(json);
       if (action === 'publish') setReviewOpen(false);
-      setSite(current => action === 'unpublish' ? { ...current, published: false } : json.site);
+      setSite(current => action === 'unpublish' || action === 'undo' || action === 'publish-section'
+        ? { ...current, published: json.site.published } : json.site);
       if (json.warning) setError(json.warning);
       if (openPreview) setPreviewUrl(previewPath(json.revision));
       else setPreviewUrl('');
@@ -141,9 +146,11 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
         draft: t('siteBuilder.privateDraftSaved', 'Private draft saved.'),
         publish: t('siteBuilder.changesPublished', 'Website changes published.'),
         unpublish: t('siteBuilder.websiteUnpublished', 'Website unpublished. Your draft is still available.'),
+        'publish-section': 'Section published. Other edits are still in the creator.',
+        undo: 'Previous publication restored. Your draft is still available.',
         restore: t('siteBuilder.publishedLayoutRestored', 'The last published layout was restored to your draft.'),
       }[action]);
-      if (action === 'unpublish') await loadVideos();
+      if (action === 'unpublish' || (action === 'undo' && !json.site.published)) await loadVideos();
     } catch (err) {
       setError(err instanceof Error ? err.message : t('siteBuilder.saveSiteFailed', 'Could not save website.'));
     } finally {
@@ -410,15 +417,24 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
         </section>
       )}
       {previewUrl && (
-        <section className="ih-builder-visitor-preview" aria-label={t('siteBuilder.visitorPreview', 'Signed-out visitor preview')}>
+        <section className="ih-builder-visitor-preview" aria-label={t('siteBuilder.visitorPreview', 'Visitor preview')}>
           <div className="ih-builder-publish-buttons">
             <button type="button" aria-pressed={previewWidth === 390} onClick={() => setPreviewWidth(390)}>{t('siteBuilder.phonePreview', 'Phone')}</button>
             <button type="button" aria-pressed={previewWidth === 1080} onClick={() => setPreviewWidth(1080)}>{t('siteBuilder.desktopPreview', 'Desktop')}</button>
             <button type="button" onClick={() => setPreviewUrl('')}>{t('siteBuilder.closeVisitorPreview', 'Close preview')}</button>
           </div>
-          <p className="ih-builder-note">{t('siteBuilder.visitorPreviewHint', 'Private preview of the draft as a signed-out visitor sees it.')}</p>
+          <label className="ih-builder-background">
+            View as
+            <select value={audience} onChange={event => setAudience(event.target.value as typeof audience)}>
+              <option value="visitor">First-time visitor</option>
+              <option value="follower">Signed-in follower</option>
+              <option value="creator">Artist or venue</option>
+            </select>
+          </label>
+          <p className="ih-builder-note">Private draft preview. Simulated Hype and recommendation actions are disabled.</p>
+          {checks.some(check => check.code === 'contrast') && <p role="status">{checkLabels.contrast}</p>}
           <div className="ih-builder-preview-scroll">
-            <iframe src={previewUrl} data-preview-size={previewWidth === 390 ? 'phone' : 'desktop'} width={previewWidth} title={t('siteBuilder.visitorPreview', 'Signed-out visitor preview')} />
+            <iframe src={`${previewUrl}&audience=${audience}`} data-preview-size={previewWidth === 390 ? 'phone' : 'desktop'} width={previewWidth} title={t('siteBuilder.visitorPreview', 'Visitor preview')} />
           </div>
         </section>
       )}
@@ -481,6 +497,27 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
           </select>
           <small>{t('siteBuilder.primaryActionHint', 'If the selected section is hidden or empty, the site uses the first available action.')}</small>
         </details>
+        <details className="ih-builder-editor">
+          <summary>Page goal</summary>
+          <label className="ih-builder-background">
+            What should visitors do first?
+            <select value={goal} disabled={editingLocked} onChange={event => setGoal(event.target.value as typeof goal)}>
+              {profile.type === 'ARTIST' && <option value="release">Promote a release</option>}
+              <option value="shows">Fill a show</option>
+              <option value="contact">Get booking inquiries</option>
+            </select>
+          </label>
+          <div className="ih-builder-publish-buttons">
+            <button type="button" disabled={editingLocked} onClick={() => setSite(current => ({
+              ...current, sectionOrder: [goal, ...current.sectionOrder.filter(id => id !== goal)],
+            }))}>Move {siteSectionLabels[goal]} to the top</button>
+            <button type="button" disabled={editingLocked} onClick={() => setSite(current => ({
+              ...current, primaryAction: goal,
+            }))}>Set button to “{primaryLabels[goal]}”</button>
+            {!site.sections[goal] && <button type="button" disabled={editingLocked}
+              onClick={() => updateSection(goal, true)}>Show {siteSectionLabels[goal]}</button>}
+          </div>
+        </details>
         <SiteCreatorCanvas
           profile={profile}
           site={site}
@@ -489,6 +526,16 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
           disabled={editingLocked || uploading}
           onReorder={reorderSection}
           onVisibility={updateSection}
+          featureSettings={section => (
+            <FeatureSchedule key={`${section}-${saved.revision}`} section={section} disabled={editingLocked || uploading}
+              pinned={Boolean(section === 'shows' ? site.featuredShowId : site.featuredReleaseId)}
+              schedule={site.featureSchedules[section]} onChange={schedule => setSite(current => {
+                const featureSchedules = { ...current.featureSchedules };
+                if (schedule) featureSchedules[section] = schedule;
+                else delete featureSchedules[section];
+                return { ...current, featureSchedules };
+              })} />
+          )}
           onFeaturedShow={featuredShowId => setSite(current => ({ ...current, featuredShowId }))}
           onFeaturedRelease={featuredReleaseId => setSite(current => ({ ...current, featuredReleaseId }))}
           onModuleLayout={(module, layout) => setSite(current => ({
@@ -536,6 +583,11 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
         {site.backgroundImages.share && <button type="button" disabled={editingLocked} onClick={() => removeBackground('share')}>
           {t('siteBuilder.removeShareImage', 'Use profile header artwork')}
         </button>}
+        {site.backgroundImages.page && site.backgroundImages.share !== site.backgroundImages.page && (
+          <button type="button" disabled={editingLocked} onClick={() => setSite(current => ({
+            ...current, backgroundImages: { ...current.backgroundImages, share: current.backgroundImages.page },
+          }))}>Use uploaded page background for sharing</button>
+        )}
         <article className="ih-builder-share-card">
           {shareCard.image && <img src={shareCard.image} alt="" loading="lazy" />}
           <div>
@@ -548,6 +600,24 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
 
       <details className="ih-builder-editor ih-builder-publication-options">
         <summary>{t('siteBuilder.publicationOptions', 'Publication options')}</summary>
+        {profile.verificationStatus === 'VERIFIED' && profile.discoverable && site.published && (
+          <>
+            <label className="ih-builder-background">
+              Publish one section
+              <select value={publishSection} disabled={editingLocked}
+                onChange={event => setPublishSection(event.target.value as SiteSectionId)}>
+                {orderedSiteSections(site.sectionOrder, profile.type).map(id =>
+                  <option key={id} value={id}>{siteSectionLabels[id]}</option>)}
+              </select>
+            </label>
+            <div className="ih-builder-publish-buttons">
+              <button type="button" disabled={editingLocked || uploading || (!hasUnsavedChanges && !saved.draftDiffers)}
+                onClick={() => void saveSite('publish-section', false, publishSection)}>Publish {siteSectionLabels[publishSection]}</button>
+              {saved.canUndo && <button type="button" disabled={editingLocked || uploading}
+                onClick={() => void saveSite('undo')}>Undo last publish</button>}
+            </div>
+          </>
+        )}
         {profile.verificationStatus !== 'VERIFIED' || !profile.discoverable ? (
           <p className="ih-builder-note">{t('siteBuilder.publishEligibility', 'Publishing requires a verified profile with public discovery enabled.')}</p>
         ) : null}
@@ -638,5 +708,52 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
         )}
       </div>
     </section>
+  );
+}
+
+function localScheduleTime(value?: string) {
+  if (!value) return '';
+  const date = new Date(value);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+function FeatureSchedule({ section, pinned, disabled, schedule, onChange }: {
+  section: 'shows' | 'release';
+  pinned: boolean;
+  disabled: boolean;
+  schedule: SiteConfig['featureSchedules']['shows'];
+  onChange: (schedule: SiteConfig['featureSchedules']['shows']) => void;
+}) {
+  const [start, setStart] = useState(localScheduleTime(schedule?.startsAt));
+  const [end, setEnd] = useState(localScheduleTime(schedule?.endsAt));
+  const [error, setError] = useState('');
+  if (!pinned) return null;
+  return (
+    <form className="ih-builder-background" onSubmit={event => {
+      event.preventDefault();
+      const startsAt = new Date(start);
+      const endsAt = new Date(end);
+      if (!(startsAt.getTime() < endsAt.getTime())) {
+        setError('Choose an end time after the start time.');
+        return;
+      }
+      setError('');
+      onChange({ startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() });
+    }}>
+      <label>Start featuring<input type="datetime-local" required value={start} disabled={disabled} onChange={event => setStart(event.target.value)} /></label>
+      <label>Stop featuring<input type="datetime-local" required value={end} disabled={disabled} onChange={event => setEnd(event.target.value)} /></label>
+      <small>Times use your device’s time zone. Outside this window, the page shows the {section === 'shows' ? 'next upcoming show' : 'latest available release'}.</small>
+      {error && <small role="alert">{error}</small>}
+      <div className="ih-builder-publish-buttons">
+        <button type="submit" disabled={disabled}>Set feature window</button>
+        {schedule && <button type="button" disabled={disabled} onClick={() => {
+          setStart('');
+          setEnd('');
+          setError('');
+          onChange(undefined);
+        }}>Remove feature window</button>}
+      </div>
+      {schedule && <small role="status">Feature window set for {new Date(schedule.startsAt).toLocaleString()} to {new Date(schedule.endsAt).toLocaleString()}.</small>}
+    </form>
   );
 }

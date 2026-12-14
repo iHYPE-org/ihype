@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { formatDoorTime } from '@/lib/format-locale';
-import { DEFAULT_SITE_CONFIG, isPublicSiteEligible, isSafeSiteUrl, moveSiteSection, newProfileSite, orderedSiteSections, resolveSitePrimaryAction, readProfileSiteConfig, siteBackgroundImage, siteConfigSchema } from '@/lib/profile-site';
+import { activeSiteFeatures, DEFAULT_SITE_CONFIG, isPublicSiteEligible, isSafeSiteUrl, moveSiteSection, newProfileSite, orderedSiteSections, resolveSitePrimaryAction, readProfileSiteConfig, siteBackgroundImage, siteConfigSchema } from '@/lib/profile-site';
 
 describe('artist and venue public sites', () => {
   it('starts unpublished with contact hidden', () => {
@@ -117,4 +117,17 @@ describe('artist and venue public sites', () => {
     expect(isSafeSiteUrl('javascript:alert(1)')).toBe(false);
     expect(isSafeSiteUrl('http://example.com')).toBe(false);
   });
+});
+
+
+it('uses independent feature windows with an inclusive start and exclusive end', () => {
+  const startsAt = '2026-12-14T18:00:00.000Z';
+  const endsAt = '2026-12-14T21:00:00.000Z';
+  const site = siteConfigSchema.parse({
+    ...DEFAULT_SITE_CONFIG, featuredShowId: 'show', featuredReleaseId: 'track',
+    featureSchedules: { shows: { startsAt, endsAt } },
+  });
+  expect(activeSiteFeatures(site, Date.parse(startsAt) - 1)).toEqual({ featuredShowId: '', featuredReleaseId: 'track' });
+  expect(activeSiteFeatures(site, Date.parse(startsAt)).featuredShowId).toBe('show');
+  expect(activeSiteFeatures(site, Date.parse(endsAt)).featuredShowId).toBe('');
 });

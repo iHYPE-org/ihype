@@ -14,7 +14,7 @@ import { getLocale } from '@/lib/i18n/server';
 import { formatCalendarDay, formatDate, formatDoorTime, formatNumber } from '@/lib/format-locale';
 import { notFound } from 'next/navigation';
 import { db } from '@/lib/db';
-import { readProfileSiteConfig, readSiteWorkspace, isSafeSiteContactUrl, isSafeSiteUrl, isPublicSiteEligible, orderedSiteSections, resolveSitePrimaryAction, profileSiteShareCard, siteSectionLabels, type SiteSectionId } from '@/lib/profile-site';
+import { activeSiteFeatures, readProfileSiteConfig, readSiteWorkspace, isSafeSiteContactUrl, isSafeSiteUrl, isPublicSiteEligible, orderedSiteSections, resolveSitePrimaryAction, profileSiteShareCard, siteSectionLabels, type SiteSectionId } from '@/lib/profile-site';
 import { shouldHideDemoContent, isDemoUser } from '@/lib/runtime-flags';
 import { SiteVideoPlayer } from './SiteVideoPlayer';
 import './site.css';
@@ -55,7 +55,7 @@ async function getDraftPreview(slug: string) {
 
 type SitePageProps = {
   params: Promise<{ slug: string }>;
-  searchParams?: Promise<{ preview?: string }>;
+  searchParams?: Promise<{ preview?: string; audience?: string }>;
 };
 
 export async function generateMetadata({ params, searchParams }: SitePageProps): Promise<Metadata> {
@@ -84,13 +84,17 @@ export async function generateMetadata({ params, searchParams }: SitePageProps):
 
 export default async function ProfileSite({ params, searchParams }: SitePageProps) {
   const { slug } = await params;
-  const preview = (await searchParams)?.preview === 'draft';
+  const query = await searchParams;
+  const preview = query?.preview === 'draft';
+  const audience = preview ? query?.audience : undefined;
+  const signedInPreview = audience === 'follower' || audience === 'creator';
   const result = preview ? await getDraftPreview(slug) : await getPublishedSite(slug);
   if (!result) notFound();
   const { profile, site } = result;
+  const features = activeSiteFeatures(site);
   const [locale, { events, tracks, videos, release, featuredShowId }, session] = await Promise.all([
     getLocale(),
-    readProfileSiteContent(profile, site.sections, { featuredShowId: site.featuredShowId, featuredReleaseId: site.featuredReleaseId }),
+    readProfileSiteContent(profile, site.sections, features),
     !preview && (site.sections.hype || site.sections.request) ? auth() : Promise.resolve(null),
   ]);
 
@@ -165,6 +169,14 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
           </div>
         </header>
 
+        {audience === 'creator' && visible.request && <p className="ih-site-copy">Use Recommend to suggest a booking.</p>}
+        {preview && orderedSiteSections(site.sectionOrder, profile.type).some(id => site.sections[id] && !visible[id]) && (
+          <details>
+            <summary>Hidden empty sections</summary>
+            <ul>{orderedSiteSections(site.sectionOrder, profile.type).filter(id => site.sections[id] && !visible[id])
+              .map(id => <li key={id}>{siteSectionLabels[id]}</li>)}</ul>
+          </details>
+        )}
         {order.map((id) => {
           return (
             <section key={id} id={id} data-site-background={site.moduleBackgrounds[id] ?? 'theme'} className={id === 'merch' || id === 'contact' ? 'ih-site-section ih-site-contact' : 'ih-site-section'}>
@@ -175,7 +187,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
               </>)}
 
               {id === 'shows' && (
-                <details className="ih-site-tour" open={profile.type === 'VENUE' || primary === 'shows' || Boolean(site.featuredShowId && featuredShowId === site.featuredShowId)}>
+                <details className="ih-site-tour" open={profile.type === 'VENUE' || primary === 'shows' || Boolean(features.featuredShowId && featuredShowId === features.featuredShowId)}>
                   <summary><h2>{profile.type === 'ARTIST' ? 'Upcoming tour' : siteSectionLabels.shows}</h2></summary>
                   <div className="ih-site-show-list" data-layout={site.moduleLayouts.shows}>
                     {events.map(show => {
@@ -190,7 +202,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
                         const venue = [show.venueProfile?.name, venueLocation].filter(Boolean).join(' · ');
                         return (
                           <SiteFeaturedShow key={`show-${show.id}`} title={show.title}
-                            marker={show.id === site.featuredShowId ? 'Featured show' : 'Next show'}
+                            marker={show.id === features.featuredShowId ? 'Featured show' : 'Next show'}
                             startsAt={show.startsAt.toISOString()}
                             doorTime={formatDoorTime(locale, show.startsAt, show.timeZone, {
                               weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
@@ -260,7 +272,11 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
                 <details className="ih-site-tour">
                   <summary><h2>{profile.type === 'VENUE' ? 'Recommend an artist' : 'Recommend a venue'}</h2></summary>
                   <p className="ih-site-copy">Adds to the artist and venue’s stats and sends a notification. Only your saved city, state or province, and country may be shared.</p>
-                  {viewerId ? <SiteRecommend profileId={profile.id} kind={profile.type === 'VENUE' ? 'venue' : 'artist'} /> : (
+                  {signedInPreview ? (
+                    <button className="ih-site-button" type="button" disabled>
+                      {profile.type === 'VENUE' ? 'Find an artist' : 'Find a venue'}
+                    </button>
+                  ) : viewerId ? <SiteRecommend profileId={profile.id} kind={profile.type === 'VENUE' ? 'venue' : 'artist'} /> : (
                     <Link className="ih-site-button" target={preview ? '_blank' : undefined} rel="noopener noreferrer" href={`/login?callbackUrl=${encodeURIComponent(`/site/${profile.slug}#request`)}`}>
                       Sign in to recommend
                     </Link>
@@ -277,7 +293,8 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
                   ) : (
                     <>
                       <p className="ih-site-copy">{formatNumber(locale, profile.hypeCount)} Hypes</p>
-                      {!viewerId && (
+                      {signedInPreview && <button className="ih-site-button" type="button" disabled>Hype</button>}
+                      {!viewerId && !signedInPreview && (
                         <Link className="ih-site-button" target={preview ? '_blank' : undefined} rel="noopener noreferrer" href={`/login?callbackUrl=${encodeURIComponent(`/site/${profile.slug}#hype`)}`}>
                           Sign in to Hype
                         </Link>

@@ -19,11 +19,20 @@ export const MAX_SITE_LINKS = 12;
 export type SiteSectionId = typeof siteSectionIds[number];
 const siteGraphicTargets = ['page', 'share', ...siteSectionIds] as const;
 export type SiteGraphicTarget = typeof siteGraphicTargets[number];
-const siteFrameSchema = z.object({
+const siteCropSchema = z.object({
   x: z.number().int().min(0).max(100),
   y: z.number().int().min(0).max(100),
   zoom: z.number().int().min(100).max(200),
 }).strict();
+const siteFrameSchema = siteCropSchema.extend({
+  mobile: siteCropSchema.optional(),
+  overlay: z.number().int().min(50).max(100).optional(),
+});
+const featureScheduleSchema = z.object({
+  startsAt: z.iso.datetime(),
+  endsAt: z.iso.datetime(),
+}).strict().refine(({ startsAt, endsAt }) => Date.parse(startsAt) < Date.parse(endsAt));
+export const sitePreviewAudiences = ['visitor', 'follower', 'creator'] as const;
 export type SiteFrame = z.infer<typeof siteFrameSchema>;
 export const DEFAULT_SITE_FRAME: SiteFrame = { x: 50, y: 50, zoom: 100 };
 export const SITE_GRAPHIC_FIELD = 'siteBackgroundImage';
@@ -58,6 +67,7 @@ export const siteConfigSchema = z.object({
   shareDescription: z.string().trim().max(160).default(''),
   featuredShowId: z.string().max(120).regex(/^[a-z0-9_-]*$/i).default(''),
   featuredReleaseId: z.string().max(120).regex(/^[a-z0-9_-]*$/i).default(''),
+  featureSchedules: z.partialRecord(z.enum(['shows', 'release']), featureScheduleSchema).default({}),
   moduleLayouts: z.object({
     shows: z.enum(siteModuleLayouts.shows).default('list'),
     release: z.enum(siteModuleLayouts.release).default('artwork'),
@@ -100,6 +110,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   shareDescription: '',
   featuredShowId: '',
   featuredReleaseId: '',
+  featureSchedules: {},
   moduleLayouts: { shows: 'list', release: 'artwork', links: 'cards' },
   pageBackground: 'theme',
   moduleBackgrounds: {},
@@ -123,11 +134,12 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
 
 const storedSiteSchema = siteConfigSchema.extend({
   draft: siteConfigSchema.optional(),
+  previousLive: siteConfigSchema.optional(),
   revision: z.string().uuid().optional(),
   hasPublished: z.boolean().optional(),
 });
 
-export type SiteAction = 'draft' | 'publish' | 'unpublish' | 'restore';
+export type SiteAction = 'draft' | 'publish' | 'unpublish' | 'restore' | 'publish-section' | 'undo';
 
 export function newProfileSite(type?: string): SiteConfig {
   const leading: SiteSectionId[] = type === 'VENUE' ? ['shows', 'contact']
@@ -147,10 +159,10 @@ export function readSiteWorkspace(raw: unknown, type?: string) {
   const result = storedSiteSchema.safeParse(raw);
   if (!result.success) {
     const live = newProfileSite(type);
-    return { live, draft: live, revision: null, hasPublished: false };
+    return { live, draft: live, revision: null, hasPublished: false, previousLive: undefined };
   }
-  const { draft, revision, hasPublished, ...live } = result.data;
-  return { live, draft: { ...(draft ?? live), published: live.published }, revision: revision ?? null, hasPublished: hasPublished ?? live.published };
+  const { draft, revision, hasPublished, previousLive, ...live } = result.data;
+  return { live, draft: { ...(draft ?? live), published: live.published }, revision: revision ?? null, previousLive, hasPublished: hasPublished ?? live.published };
 }
 
 export function readProfileSiteConfig(raw: unknown): SiteConfig {
@@ -159,6 +171,48 @@ export function readProfileSiteConfig(raw: unknown): SiteConfig {
 
 export function siteHasChanges(site: SiteConfig, baseline: SiteConfig) {
   return JSON.stringify({ ...site, published: false }) !== JSON.stringify({ ...baseline, published: false });
+}
+
+export function publishSiteSection(live: SiteConfig, draft: SiteConfig, section: SiteSectionId): SiteConfig {
+  const next = {
+    ...live,
+    sections: { ...live.sections, [section]: draft.sections[section] },
+    moduleBackgrounds: { ...live.moduleBackgrounds },
+    backgroundImages: { ...live.backgroundImages },
+    backgroundFrames: { ...live.backgroundFrames },
+    moduleLayouts: { ...live.moduleLayouts },
+    featureSchedules: { ...live.featureSchedules },
+  };
+  for (const key of ['moduleBackgrounds', 'backgroundImages', 'backgroundFrames'] as const) {
+    delete next[key][section];
+    const value = draft[key][section];
+    if (value !== undefined) Object.assign(next[key], { [section]: value });
+  }
+  if (section === 'contact') next.contactUrl = draft.contactUrl;
+  if (section === 'links') {
+    next.links = draft.links;
+    next.moduleLayouts.links = draft.moduleLayouts.links;
+  }
+  if (section === 'shows' || section === 'release') {
+    next.moduleLayouts = { ...next.moduleLayouts, [section]: draft.moduleLayouts[section] };
+    delete next.featureSchedules[section];
+    const schedule = draft.featureSchedules[section];
+    if (schedule) next.featureSchedules[section] = schedule;
+    if (section === 'shows') next.featuredShowId = draft.featuredShowId;
+    else next.featuredReleaseId = draft.featuredReleaseId;
+  }
+  return next;
+}
+
+export function activeSiteFeatures(site: SiteConfig, now = Date.now()) {
+  function active(section: 'shows' | 'release') {
+    const schedule = site.featureSchedules[section];
+    return !schedule || (Date.parse(schedule.startsAt) <= now && now < Date.parse(schedule.endsAt));
+  }
+  return {
+    featuredShowId: active('shows') ? site.featuredShowId : '',
+    featuredReleaseId: active('release') ? site.featuredReleaseId : '',
+  };
 }
 
 export function siteBackgroundImage(

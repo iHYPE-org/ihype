@@ -10,13 +10,13 @@ function lum(channels: number[]) {
   }, 0);
 }
 
-export function siteArtworkContrast(theme: SiteConfig['theme']) {
+export function siteArtworkContrast(theme: SiteConfig['theme'], overlay = 87) {
   const palette = profileMicrositeThemePalettes[theme];
   const base = rgb(palette.background);
   // Match the background image opacity in site.css. Black and white bound
   // the luminance of any pixel, including after cropping.
   return Math.min(...[0, 1].flatMap(pixel => {
-    const backdrop = lum(base.map(channel => channel * .87 + pixel * .13));
+    const backdrop = lum(base.map(channel => (channel * overlay + pixel * (100 - overlay)) / 100));
     return [palette.ink, palette.muted].map(color => {
       const text = lum(rgb(color));
       return (Math.max(backdrop, text) + .05) / (Math.min(backdrop, text) + .05);

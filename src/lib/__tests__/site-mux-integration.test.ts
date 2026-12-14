@@ -70,10 +70,10 @@ const requestForSite = (published: boolean) => new Request('https://ihype.org/ap
   }),
 });
 
-const editSite = (action: string, site?: typeof DEFAULT_SITE_CONFIG, revision: string | null = null) =>
+const editSite = (action: string, site?: typeof DEFAULT_SITE_CONFIG, revision: string | null = null, section?: 'links') =>
   new Request('https://ihype.org/api/site-builder', {
     method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ profileId: profile.id, action, site, revision }),
+    body: JSON.stringify({ profileId: profile.id, action, site, revision, section }),
   });
 
 const requestForVideo = (overrides: Record<string, unknown> = {}, headers: Record<string, string> = {}) =>
@@ -139,6 +139,24 @@ describe('Artist/venue site and video integration boundaries', () => {
       data: { siteConfig: expect.objectContaining({ published: true, tagline: 'Live headline', draft: expect.objectContaining({ tagline: 'Private headline' }) }) },
     }));
     expect(videoList).not.toHaveBeenCalled();
+  });
+
+  it('publishes only the selected section and can restore the prior public snapshot', async () => {
+    const live = { ...DEFAULT_SITE_CONFIG, published: true, tagline: 'Public headline' };
+    const draft = { ...live, tagline: 'Draft headline', links: [{ label: 'Tickets', url: 'https://example.com/tickets' }] };
+    profileFind.mockResolvedValueOnce({ ...profile, siteConfig: { ...live, draft } });
+
+    const response = await saveSite(editSite('publish-section', draft, null, 'links'));
+    expect(response.status).toBe(200);
+    const publication = await response.json();
+    const stored = profileUpdate.mock.lastCall?.[0].data.siteConfig;
+    expect(publication).toMatchObject({ canUndo: true, draftDiffers: true });
+    expect(stored).toMatchObject({ tagline: live.tagline, links: draft.links, draft, previousLive: live });
+
+    profileFind.mockResolvedValueOnce({ ...profile, siteConfig: stored });
+    const restored = await saveSite(editSite('undo', undefined, publication.revision));
+    expect(await restored.json()).toMatchObject({ canUndo: false, site: draft });
+    expect(profileUpdate.mock.lastCall?.[0].data.siteConfig).toMatchObject({ ...live, draft });
   });
 
   it('restores the previous public layout to a draft without republishing a hidden site', async () => {

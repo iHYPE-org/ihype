@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { auth } from '@/lib/auth';
 import { db, withDbRetry } from '@/lib/db';
 import { canManageOwnedResource } from '@/lib/permissions';
-import { isPublicSiteEligible, readSiteWorkspace, siteConfigSchema, siteHasChanges } from '@/lib/profile-site';
+import { isPublicSiteEligible, publishSiteSection, readSiteWorkspace, siteConfigSchema, siteHasChanges, siteSectionIds } from '@/lib/profile-site';
 import { readProfileSiteContent } from '@/lib/profile-site-content';
 import { consumeRateLimit } from '@/lib/rate-limit';
 import { revokeProfileVideoPlayback, VIDEO_REVOKE_WARNING } from '@/lib/revoke-profile-videos';
@@ -36,6 +36,7 @@ export async function GET(request: Request) {
     site: workspace.draft,
     revision: workspace.revision,
     hasPublished: workspace.hasPublished,
+    canUndo: Boolean(workspace.live.published && workspace.previousLive),
     draftDiffers: siteHasChanges(workspace.draft, workspace.live),
     content,
   }, { headers: { 'Cache-Control': 'private, no-store' } });
@@ -44,9 +45,11 @@ export async function GET(request: Request) {
 const patchSchema = z.object({
   profileId: z.string().min(1),
   site: siteConfigSchema.optional(),
-  action: z.enum(['draft', 'publish', 'unpublish', 'restore']).optional(),
+  action: z.enum(['draft', 'publish', 'unpublish', 'restore', 'publish-section', 'undo']).optional(),
+  section: z.enum(siteSectionIds).optional(),
   revision: z.string().uuid().nullable().optional(),
-}).strict().refine(body => body.site || body.action === 'unpublish' || body.action === 'restore');
+}).strict().refine(body => body.action === 'publish-section' ? Boolean(body.site && body.section)
+  : Boolean(body.site || body.action === 'unpublish' || body.action === 'restore' || body.action === 'undo'));
 
 export async function PATCH(request: Request) {
   const session = await auth();
@@ -73,7 +76,7 @@ export async function PATCH(request: Request) {
 
   // Keep compatibility with clients that previously sent only a publication flag.
   const action = body.action ?? (body.site?.published ? 'publish' : 'unpublish');
-  const publishing = action === 'publish';
+  const publishing = action === 'publish' || action === 'publish-section' || action === 'undo';
   if (publishing && !isPublicSiteEligible(profile)) {
     return NextResponse.json({
       error: 'Publishing requires a verified, discoverable artist or venue profile.',
@@ -83,8 +86,22 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: 'There is no published version to restore.' }, { status: 409 });
   }
 
-  const live = publishing && body.site ? { ...body.site, published: true }
-    : { ...workspace.live, published: action !== 'unpublish' && workspace.live.published };
+  if ((action === 'undo' || action === 'publish-section') && !workspace.live.published) {
+    return NextResponse.json({ error: 'Publish the website first.' }, { status: 409 });
+  }
+  if (action === 'undo' && !workspace.previousLive) {
+    return NextResponse.json({ error: 'There is no earlier publication to restore.' }, { status: 409 });
+  }
+
+  let live = { ...workspace.live, published: action !== 'unpublish' && workspace.live.published };
+  if (action === 'publish' && body.site) live = { ...body.site, published: true };
+  if (action === 'publish-section' && body.site && body.section) {
+    live = publishSiteSection(workspace.live, body.site, body.section);
+  }
+  if (action === 'undo' && workspace.previousLive) live = workspace.previousLive;
+  const previousLive = action === 'undo' || action === 'unpublish' ? undefined
+    : publishing && (live.published !== workspace.live.published || siteHasChanges(live, workspace.live))
+      ? workspace.live : workspace.previousLive;
   const draft = {
     ...(action === 'restore' ? workspace.live : body.site ?? workspace.draft),
     published: live.published,
@@ -100,12 +117,12 @@ export async function PATCH(request: Request) {
       siteConfig: { equals: profile.siteConfig ?? Prisma.DbNull },
       ...(publishing ? { discoverable: true, verificationStatus: 'VERIFIED' } : {}),
     },
-    data: { siteConfig: { ...live, draft, revision, hasPublished } },
+    data: { siteConfig: { ...live, draft, revision, hasPublished, ...(previousLive ? { previousLive } : {}) } },
   }));
   if (!result.count) return conflict();
 
   let warning: string | null = null;
-  if (action === 'unpublish') {
+  if (action === 'unpublish' || (action === 'undo' && !live.published)) {
     try {
       const revoked = await revokeProfileVideoPlayback(profile.id);
       if (revoked.failed) warning = VIDEO_REVOKE_WARNING;
@@ -119,6 +136,7 @@ export async function PATCH(request: Request) {
     site: draft,
     revision,
     hasPublished,
+    canUndo: Boolean(live.published && previousLive),
     draftDiffers: siteHasChanges(draft, live),
     ...(warning ? { warning } : {}),
   }, { headers: { 'Cache-Control': 'private, no-store' } });
