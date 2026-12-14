@@ -6,6 +6,7 @@ import { vetImageUpload } from '@/lib/image-vetting';
 import { consumeRateLimit, rateLimitKey } from '@/lib/rate-limit';
 import { readClientAddress } from '@/lib/request-meta';
 import { areUploadsEnabledRuntime } from '@/lib/runtime-flags';
+import { SITE_GRAPHIC_FIELD, siteGraphicKey } from '@/lib/profile-site';
 import { exceedsDeclaredRequestSize } from '@/lib/request-size';
 
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -65,9 +66,13 @@ export async function POST(request: Request) {
   }
 
   const formData = await request.formData();
-  const file = formData.get('file') as File | null;
+  const file = formData.get('file');
   const field = formData.get('field') as string | null;
   const requestedProfileId = String(formData.get('profileId') ?? '').trim();
+  const isBackground = field === SITE_GRAPHIC_FIELD;
+  if (isBackground && !requestedProfileId) {
+    return NextResponse.json({ error: 'Select an artist or venue.' }, { status: 400 });
+  }
 
   /* The page the member is actually editing. This used to be `findFirst` over
      their profiles with the caller's choice ignored entirely, which meant a
@@ -80,24 +85,30 @@ export async function POST(request: Request) {
   let profile = ownsAny;
   if (requestedProfileId) {
     const requested = await db.profile.findFirst({
-      where: { id: requestedProfileId, ownerId: session.user.id },
+      where: { id: requestedProfileId, ownerId: session.user.id, ...(isBackground ? { type: { in: ['ARTIST', 'VENUE'] } } : {}) },
       select: { id: true },
     });
     if (!requested) return NextResponse.json({ error: 'Profile not found' }, { status: 404 });
     profile = requested;
   }
 
-  if (!file) return NextResponse.json({ error: 'No file provided' }, { status: 400 });
+  if (!file || typeof file === 'string') return NextResponse.json({ error: 'No file provided' }, { status: 400 });
   if (file.size > MAX_BYTES) return NextResponse.json({ error: 'File must be under 8 MB' }, { status: 400 });
   if (!ALLOWED_TYPES.includes(file.type)) return NextResponse.json({ error: 'Must be JPEG, PNG, GIF, or WebP' }, { status: 400 });
 
+  if (isBackground && !isObjectStorageConfigured()) {
+    return NextResponse.json({ error: 'Background uploads are temporarily unavailable.' }, { status: 503 });
+  }
   const buffer = Buffer.from(await file.arrayBuffer());
   if (!validateMagicBytes(buffer, file.type)) {
     return NextResponse.json({ error: 'File content does not match declared type' }, { status: 400 });
   }
 
   const knownField = field && ALLOWED_FIELDS.has(field) ? field : null;
-  const vetting = await vetImageUpload(new Uint8Array(buffer), knownField ?? 'profile image');
+  const vetting = await vetImageUpload(new Uint8Array(buffer), isBackground ? 'website background' : knownField ?? 'profile image');
+  if (!vetting.cleared && isBackground) {
+    return NextResponse.json({ error: 'This image did not pass review. Choose another image.' }, { status: 422 });
+  }
   if (!vetting.cleared) {
     // Field name is folded into `reason` (rather than a schema change) so the
     // moderation "approve" action knows exactly which Profile column to
@@ -114,6 +125,15 @@ export async function POST(request: Request) {
 
   const base64 = buffer.toString('base64');
   const dataUrl = `data:${file.type};base64,${base64}`;
+
+  if (isBackground) {
+    const filename = `${crypto.randomUUID()}.${file.type.split('/')[1]}`;
+    const stored = await storeMediaFile(siteGraphicKey(profile.id, filename), dataUrl, file.type).catch(() => null);
+    if (stored?.storageType !== 'r2') {
+      return NextResponse.json({ error: 'Background uploads are temporarily unavailable.' }, { status: 503 });
+    }
+    return NextResponse.json({ filename });
+  }
 
   let url: string;
   if (isObjectStorageConfigured()) {

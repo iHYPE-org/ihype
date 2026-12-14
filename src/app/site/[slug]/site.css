@@ -80,14 +80,6 @@
 .ih-site-external-links small { color: var(--site-muted); grid-column: 1; }
 .ih-site-external-links span { grid-column: 2; grid-row: 1 / 3; align-self: center; }
 .ih-site-external-links a:hover, .ih-site-external-links a:focus-visible { outline: 2px solid var(--site-accent); }
-.ih-site #request .arf-form {
-  --ink: var(--site-ink);
-  --ink-3: var(--site-muted);
-  --bg-surface: var(--site-card);
-  --accent: var(--site-accent);
-  --ink-on-accent: var(--site-accent-ink);
-  max-width: 680px;
-}
 
 .ih-site[data-site-background="solid"],
 .ih-site [data-site-background="solid"] {
@@ -97,8 +89,8 @@
 .ih-site [data-site-background="gradient"] {
   background: linear-gradient(145deg, color-mix(in srgb, var(--site-bg) 84%, var(--site-accent)), var(--site-bg) 72%);
 }
-.ih-site[data-site-background="artwork"],
-.ih-site [data-site-background="artwork"] {
+.ih-site:is([data-site-background="artwork"], [data-site-background="image"]),
+.ih-site :is([data-site-background="artwork"], [data-site-background="image"]) {
   position: relative;
   isolation: isolate;
   background: var(--site-bg);
@@ -123,3 +115,12 @@
   padding-inline: clamp(16px, 4vw, 40px);
   border-radius: 16px;
 }
+
+.ih-site-recommend { display: grid; justify-items: start; gap: 12px; max-width: 32rem; }
+.ih-site-recommend label { width: 100%; }
+.ih-site-recommend input, .ih-site-recommend select {
+  display: block; width: 100%; min-height: 44px; margin-block-start: 4px; padding: 8px 12px;
+  background: var(--site-card); color: var(--site-ink); border: 1px solid var(--site-muted);
+  border-radius: 8px; font: inherit;
+}
+.ih-site-recommend button:disabled { opacity: .55; }

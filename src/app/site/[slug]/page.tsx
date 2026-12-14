@@ -4,12 +4,13 @@ import { cache, type CSSProperties } from 'react';
 import { micrositeThemeVars } from '@/lib/profile-design';
 import { readProfileSiteContent } from '@/lib/profile-site-content';
 import { auth } from '@/lib/auth';
-import { ArtistRequestForm } from '@/components/ArtistRequestForm';
+import { SiteRecommend } from '@/components/SiteRecommend';
+import { HypeButton } from '@/components/HypeButton';
 import { getLocale } from '@/lib/i18n/server';
-import { formatCalendarDay, formatDate, formatDoorTime } from '@/lib/format-locale';
+import { formatCalendarDay, formatDate, formatDoorTime, formatNumber } from '@/lib/format-locale';
 import { notFound } from 'next/navigation';
 import { db } from '@/lib/db';
-import { readProfileSiteConfig, isSafeSiteUrl, isPublicSiteEligible, orderedSiteSections, siteSectionLabels, type SiteSectionId } from '@/lib/profile-site';
+import { readProfileSiteConfig, isSafeSiteContactUrl, isSafeSiteUrl, isPublicSiteEligible, orderedSiteSections, siteBackgroundImage, siteSectionLabels, type SiteSectionId } from '@/lib/profile-site';
 import { shouldHideDemoContent, isDemoUser } from '@/lib/runtime-flags';
 import { SiteVideoPlayer } from './SiteVideoPlayer';
 import './site.css';
@@ -23,7 +24,7 @@ const getPublishedSite = cache(async (slug: string) => {
     select: {
       id: true, slug: true, name: true, type: true, headline: true, bio: true,
       aboutContent: true, city: true, stateRegion: true, heroImage: true,
-      contactInfo: true, merchUrl: true, merchContent: true,
+      hypeCount: true, merchUrl: true, merchContent: true,
       ownerId: true, siteConfig: true, verificationStatus: true, discoverable: true,
       owner: { select: { email: true, username: true } },
     },
@@ -63,9 +64,17 @@ export default async function ProfileSite({
   const [locale, { events, tracks, videos, release }, session] = await Promise.all([
     getLocale(),
     readProfileSiteContent(profile, site.sections),
-    site.sections.request && profile.type === 'ARTIST' ? auth() : Promise.resolve(null),
+    site.sections.hype || site.sections.request ? auth() : Promise.resolve(null),
   ]);
 
+  const viewerId = session?.user?.id;
+  const canHype = Boolean(viewerId && viewerId !== profile.ownerId);
+  const viewerHype = viewerId && canHype ? await db.profileHypeEvent.findUnique({
+    where: { userId_profileId: { userId: viewerId, profileId: profile.id } },
+    select: { createdAt: true },
+  }).catch(() => null) : null;
+  const pageArt = siteBackgroundImage(site, profile, 'page');
+  const contactUrl = site.sections.contact && isSafeSiteContactUrl(site.contactUrl) ? site.contactUrl : '';
   const about = site.sections.about ? profile.aboutContent || profile.bio : null;
   const tagline = site.tagline || profile.headline;
   const location = [profile.city, profile.stateRegion].filter(Boolean).join(', ');
@@ -77,17 +86,18 @@ export default async function ProfileSite({
     music: tracks.length > 0,
     videos: videos.length > 0,
     merch: site.sections.merch && Boolean(merchUrl),
-    contact: site.sections.contact && Boolean(profile.contactInfo),
+    contact: Boolean(contactUrl),
     links: site.sections.links && site.links.length > 0,
     release: Boolean(release),
-    request: site.sections.request && profile.type === 'ARTIST',
+    request: site.sections.request,
+    hype: site.sections.hype,
   };
   const order = orderedSiteSections(site.sectionOrder, profile.type).filter((id) => visible[id]);
 
   return (
     <main className={`ih-site ih-site--${site.theme}`} data-site-background={site.pageBackground} style={micrositeThemeVars(site.theme) as CSSProperties}>
-      {site.pageBackground === 'artwork' && profile.heroImage && (
-        <img className="ih-site-background-art" src={profile.heroImage} alt="" />
+      {pageArt && (
+        <img className="ih-site-background-art" src={pageArt} alt="" />
       )}
       <div className="ih-site-inner">
         <nav className="ih-site-nav" aria-label="Website navigation">
@@ -107,124 +117,145 @@ export default async function ProfileSite({
             <div className="ih-site-hero-actions">
               {visible.shows && <a className="ih-site-button" href="#shows">{profile.type === 'ARTIST' ? 'See upcoming tour' : 'See upcoming shows'}</a>}
               {tracks.length > 0 && <a className="ih-site-button" href="#music">Listen to music</a>}
+              {contactUrl && <a className="ih-site-button ih-site-button--outline" href={contactUrl} rel="noopener noreferrer">Contact us</a>}
               {merchUrl && site.sections.merch && <a className="ih-site-button ih-site-button--outline" href={merchUrl} target="_blank" rel="noopener noreferrer">Shop merch</a>}
             </div>
           </div>
         </header>
 
-        {order.map((id) => (
-          <section key={id} id={id} data-site-background={site.moduleBackgrounds[id] ?? 'theme'} className={id === 'merch' || id === 'contact' ? 'ih-site-section ih-site-contact' : 'ih-site-section'}>
-            {site.moduleBackgrounds[id] === 'artwork' && profile.heroImage && (
-              <img className="ih-site-background-art" src={profile.heroImage} alt="" loading="lazy" />
-            )}
-            {id === 'about' && (<>
-                <h2>About {profile.name}</h2>
-                <p className="ih-site-copy">{about}</p>
-            </>)}
+        {order.map((id) => {
+          const moduleArt = siteBackgroundImage(site, profile, id);
+          return (
+            <section key={id} id={id} data-site-background={site.moduleBackgrounds[id] ?? 'theme'} className={id === 'merch' || id === 'contact' ? 'ih-site-section ih-site-contact' : 'ih-site-section'}>
+              {moduleArt && (
+                <img className="ih-site-background-art" src={moduleArt} alt="" loading="lazy" />
+              )}
+              {id === 'about' && (<>
+                  <h2>About {profile.name}</h2>
+                  <p className="ih-site-copy">{about}</p>
+              </>)}
 
-            {id === 'shows' && (
-              <details className="ih-site-tour" open={profile.type === 'VENUE'}>
-                <summary><h2>{profile.type === 'ARTIST' ? 'Upcoming tour' : siteSectionLabels.shows}</h2></summary>
-                <div className="ih-site-show-list">
-                  {events.map(show => show.kind === 'show' ? (
-                    <Link prefetch={false} href={`/shows/${show.slug}`} className="ih-site-show" key={`show-${show.id}`}>
-                      <span className="ih-site-show-date">{formatDoorTime(locale, show.startsAt, show.timeZone, { month: 'short', day: 'numeric', year: 'numeric' })}</span>
-                      <span>{show.title}</span>
-                      <span aria-hidden="true">↗</span>
-                    </Link>
-                  ) : (
-                    <div className="ih-site-show" key={`tour-${show.id}`}>
-                      <span className="ih-site-show-date">{formatCalendarDay(locale, show.date, { month: 'short', day: 'numeric', year: 'numeric' })}</span>
-                      <span>{show.title || 'Tour date'}</span>
-                    </div>
-                  ))}
-                </div>
-              </details>
-            )}
-
-            {id === 'music' && (<>
-                <h2>Music</h2>
-                <div className="ih-site-track-list">
-                  {tracks.map(track => (
-                    <div key={track.hexId} className="ih-site-track">
-                      <div className="ih-site-track-heading">
-                        {track.artworkUrl && <img src={track.artworkUrl} alt="" loading="lazy" />}
-                        <strong>{track.title}</strong>
-                      </div>
-                      <audio controls preload="none" src={`/api/public-media/${track.hexId}`} aria-label={`Play ${track.title}`} />
-                    </div>
-                  ))}
-                </div>
-            </>)}
-
-            {id === 'videos' && (<>
-                <h2>Videos</h2>
-                <div className="ih-site-video-grid">
-                  {videos.map(video => (
-                    <figure className="ih-site-video" key={video.id}>
-                      {video.muxPlaybackId && <SiteVideoPlayer title={video.title} playbackId={video.muxPlaybackId} />}
-                      <figcaption>{video.title}</figcaption>
-                    </figure>
-                  ))}
-                </div>
-            </>)}
-
-            {id === 'merch' && (<>
-                <h2>Merchandise</h2>
-                {profile.merchContent && <p className="ih-site-copy">{profile.merchContent}</p>}
-                <a className="ih-site-button" href={merchUrl ?? undefined} rel="noopener noreferrer" target="_blank">Visit merch store ↗</a>
-            </>)}
-
-            {id === 'contact' && (<>
-                <h2>Contact & booking</h2>
-                <p className="ih-site-copy">{profile.contactInfo}</p>
-            </>)}
-            {id === 'release' && release && (
-              <>
-                <h2>{siteSectionLabels.release}</h2>
-                <div className="ih-site-release">
-                  {release.artworkUrl && <img src={release.artworkUrl} alt="" loading="lazy" />}
-                  <div className="ih-site-track">
-                    <strong>{release.title}</strong>
-                    <small>{formatDate(locale, release.publishAt ?? release.createdAt, { dateStyle: 'long' })}</small>
-                    <audio controls preload="none" src={`/api/public-media/${release.hexId}`} aria-label={`Play ${release.title}`} />
-                  </div>
-                </div>
-              </>
-            )}
-            {id === 'request' && (
-              <>
-                <h2>{siteSectionLabels.request}</h2>
-                <p className="ih-site-copy">Recommend {profile.name} to a venue you follow on iHYPE.</p>
-                {session?.user?.id === profile.ownerId ? (
-                  <p className="ih-site-copy">Requests from listeners appear in your artist analytics.</p>
-                ) : session?.user?.id ? (
-                  <ArtistRequestForm artistName={profile.name} artistProfileId={profile.id} followedOnly />
-                ) : (
-                  <Link className="ih-site-button" href={`/login?callbackUrl=${encodeURIComponent(`/site/${profile.slug}#request`)}`}>
-                    Sign in to request
-                  </Link>
-                )}
-              </>
-            )}
-            {id === 'links' && (
-              <>
-                <h2>{siteSectionLabels.links}</h2>
-                <ul className="ih-site-external-links">
-                  {site.links.map((link, index) => (
-                    <li key={index}>
-                      <a href={link.url} target="_blank" rel="noopener noreferrer">
-                        <strong>{link.label}</strong>
-                        <small>{new URL(link.url).hostname}</small>
+              {id === 'shows' && (
+                <details className="ih-site-tour" open={profile.type === 'VENUE'}>
+                  <summary><h2>{profile.type === 'ARTIST' ? 'Upcoming tour' : siteSectionLabels.shows}</h2></summary>
+                  <div className="ih-site-show-list">
+                    {events.map(show => show.kind === 'show' ? (
+                      <Link prefetch={false} href={`/shows/${show.slug}`} className="ih-site-show" key={`show-${show.id}`}>
+                        <span className="ih-site-show-date">{formatDoorTime(locale, show.startsAt, show.timeZone, { month: 'short', day: 'numeric', year: 'numeric' })}</span>
+                        <span>{show.title}</span>
                         <span aria-hidden="true">↗</span>
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-          </section>
-        ))}
+                      </Link>
+                    ) : (
+                      <div className="ih-site-show" key={`tour-${show.id}`}>
+                        <span className="ih-site-show-date">{formatCalendarDay(locale, show.date, { month: 'short', day: 'numeric', year: 'numeric' })}</span>
+                        <span>{show.title || 'Tour date'}</span>
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              )}
+
+              {id === 'music' && (<>
+                  <h2>Music</h2>
+                  <div className="ih-site-track-list">
+                    {tracks.map(track => (
+                      <div key={track.hexId} className="ih-site-track">
+                        <div className="ih-site-track-heading">
+                          {track.artworkUrl && <img src={track.artworkUrl} alt="" loading="lazy" />}
+                          <strong>{track.title}</strong>
+                        </div>
+                        <audio controls preload="none" src={`/api/public-media/${track.hexId}`} aria-label={`Play ${track.title}`} />
+                      </div>
+                    ))}
+                  </div>
+              </>)}
+
+              {id === 'videos' && (<>
+                  <h2>Videos</h2>
+                  <div className="ih-site-video-grid">
+                    {videos.map(video => (
+                      <figure className="ih-site-video" key={video.id}>
+                        {video.muxPlaybackId && <SiteVideoPlayer title={video.title} playbackId={video.muxPlaybackId} />}
+                        <figcaption>{video.title}</figcaption>
+                      </figure>
+                    ))}
+                  </div>
+              </>)}
+
+              {id === 'merch' && (<>
+                  <h2>Merchandise</h2>
+                  {profile.merchContent && <p className="ih-site-copy">{profile.merchContent}</p>}
+                  <a className="ih-site-button" href={merchUrl ?? undefined} rel="noopener noreferrer" target="_blank">Visit merch store ↗</a>
+              </>)}
+
+              {id === 'contact' && (
+                <>
+                  <h2>{siteSectionLabels.contact}</h2>
+                  <a className="ih-site-button" href={contactUrl} rel="noopener noreferrer">Contact {profile.name} ↗</a>
+                </>
+              )}
+              {id === 'release' && release && (
+                <>
+                  <h2>{siteSectionLabels.release}</h2>
+                  <div className="ih-site-release">
+                    {release.artworkUrl && <img src={release.artworkUrl} alt="" loading="lazy" />}
+                    <div className="ih-site-track">
+                      <strong>{release.title}</strong>
+                      <small>{formatDate(locale, release.publishAt ?? release.createdAt, { dateStyle: 'long' })}</small>
+                      <audio controls preload="none" src={`/api/public-media/${release.hexId}`} aria-label={`Play ${release.title}`} />
+                    </div>
+                  </div>
+                </>
+              )}
+              {id === 'request' && (
+                <details className="ih-site-tour">
+                  <summary><h2>{profile.type === 'VENUE' ? 'Recommend an artist' : 'Recommend a venue'}</h2></summary>
+                  <p className="ih-site-copy">Adds to the artist and venue’s stats and sends a notification. Only your saved city, state or province, and country may be shared.</p>
+                  {viewerId ? <SiteRecommend profileId={profile.id} kind={profile.type === 'VENUE' ? 'venue' : 'artist'} /> : (
+                    <Link className="ih-site-button" href={`/login?callbackUrl=${encodeURIComponent(`/site/${profile.slug}#request`)}`}>
+                      Sign in to recommend
+                    </Link>
+                  )}
+                </details>
+              )}
+              {id === 'hype' && (
+                <>
+                  <h2>{siteSectionLabels.hype}</h2>
+                  {canHype ? (
+                    <HypeButton targetType="profile" targetId={profile.id} initialCount={profile.hypeCount}
+                      lastHypedAt={viewerHype?.createdAt.toISOString() ?? null}
+                      entityLabel={profile.type === 'VENUE' ? 'venue' : 'artist'} />
+                  ) : (
+                    <>
+                      <p className="ih-site-copy">{formatNumber(locale, profile.hypeCount)} Hypes</p>
+                      {!viewerId && (
+                        <Link className="ih-site-button" href={`/login?callbackUrl=${encodeURIComponent(`/site/${profile.slug}#hype`)}`}>
+                          Sign in to Hype
+                        </Link>
+                      )}
+                    </>
+                  )}
+                </>
+              )}
+              {id === 'links' && (
+                <>
+                  <h2>{siteSectionLabels.links}</h2>
+                  <ul className="ih-site-external-links">
+                    {site.links.map((link, index) => (
+                      <li key={index}>
+                        <a href={link.url} target="_blank" rel="noopener noreferrer">
+                          <strong>{link.label}</strong>
+                          <small>{new URL(link.url).hostname}</small>
+                          <span aria-hidden="true">↗</span>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </section>
+          );
+        })}
         <footer className="ih-site-footer">
           <span>Made with iHYPE</span>
           <Link prefetch={false} href="/">Discover iHYPE</Link>

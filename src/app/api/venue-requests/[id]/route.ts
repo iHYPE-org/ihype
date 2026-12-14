@@ -62,6 +62,7 @@ export async function PATCH(
       const updated = await tx.venueConnectionRequest.update({
         where: { id },
         data: { status: body.status, respondedAt },
+        select: { id: true, status: true, respondedAt: true },
       });
       if (body.status === 'BOOKED') {
         await tx.venueConnectionRequest.updateMany({

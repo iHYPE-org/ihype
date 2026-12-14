@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { formatDoorTime } from '@/lib/format-locale';
-import { DEFAULT_SITE_CONFIG, isPublicSiteEligible, isSafeSiteUrl, moveSiteSection, orderedSiteSections, readProfileSiteConfig, siteConfigSchema } from '@/lib/profile-site';
+import { DEFAULT_SITE_CONFIG, isPublicSiteEligible, isSafeSiteUrl, moveSiteSection, orderedSiteSections, readProfileSiteConfig, siteBackgroundImage, siteConfigSchema } from '@/lib/profile-site';
 
 describe('artist and venue public sites', () => {
   it('starts unpublished with contact hidden', () => {
@@ -31,7 +31,7 @@ describe('artist and venue public sites', () => {
     expect(order.slice(0, 3)).toEqual(['links', 'about', 'shows']);
     expect(moveSiteSection(order, 'links', 'shows').slice(0, 3)).toEqual(['about', 'shows', 'links']);
     expect(orderedSiteSections(['release', 'request', 'music', 'links'], 'VENUE'))
-      .toEqual(['links', 'about', 'shows', 'videos', 'merch', 'contact']);
+      .toEqual(['request', 'links', 'about', 'shows', 'videos', 'merch', 'contact', 'hype']);
     expect(siteConfigSchema.safeParse({ ...DEFAULT_SITE_CONFIG, sectionOrder: ['links', 'links'] }).success).toBe(false);
   });
   it('accepts labeled HTTPS links and rejects unsafe destinations', () => {
@@ -48,6 +48,23 @@ describe('artist and venue public sites', () => {
     expect(readProfileSiteConfig(config)).toEqual(config);
     expect(siteConfigSchema.safeParse({ ...config, pageBackground: 'url(https://example.com/bg.png)' }).success).toBe(false);
     expect(siteConfigSchema.safeParse({ ...config, moduleBackgrounds: { hero: 'gradient' } }).success).toBe(false);
+  });
+  it('resolves uploaded graphics only within the current profile namespace', () => {
+    const file = 'a0b124de-abc1-4d0f-8a2b-66ada30f9001.png';
+    const config = siteConfigSchema.parse({ ...DEFAULT_SITE_CONFIG, pageBackground: 'image',
+      backgroundImages: { page: file, shows: file }, moduleBackgrounds: { shows: 'artwork' } });
+    const profile = { id: 'artist-1', heroImage: '/cdn/hero.png' };
+    expect(siteBackgroundImage(config, profile, 'page')).toBe(`/cdn/profile/artist-1/site-backgrounds/${file}`);
+    expect(siteBackgroundImage(config, profile, 'shows')).toBe(profile.heroImage);
+    expect(siteConfigSchema.safeParse({ ...config, backgroundImages: { page: 'https://example.com/image.png' } }).success).toBe(false);
+  });
+  it('accepts external contact links and rejects executable URLs or mail headers', () => {
+    for (const contactUrl of ['https://example.com/booking', 'mailto:booking@example.com', 'tel:+12075550123']) {
+      expect(siteConfigSchema.safeParse({ ...DEFAULT_SITE_CONFIG, contactUrl }).success).toBe(true);
+    }
+    for (const contactUrl of ['javascript:alert(1)', 'mailto:booking@example.com?bcc=another@example.com', 'tel:abc']) {
+      expect(siteConfigSchema.safeParse({ ...DEFAULT_SITE_CONFIG, contactUrl }).success).toBe(false);
+    }
   });
   it('never publishes an undiscoverable or unverified identity', () => {
     expect(isPublicSiteEligible({

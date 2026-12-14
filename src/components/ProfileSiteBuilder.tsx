@@ -3,14 +3,14 @@
 import Link from 'next/link';
 import { useI18n } from '@/components/I18nProvider';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DEFAULT_SITE_CONFIG, isSafeSiteUrl, orderedSiteSections, moveSiteSection, siteHeroLayouts, siteThemes, type SiteConfig, type SiteSectionId } from '@/lib/profile-site';
+import { DEFAULT_SITE_CONFIG, SITE_GRAPHIC_FIELD, isSafeSiteContactUrl, isSafeSiteUrl, orderedSiteSections, moveSiteSection, siteHeroLayouts, siteThemes, type SiteConfig, type SiteGraphicTarget, type SiteSectionId } from '@/lib/profile-site';
 import { SiteBackgroundSelect } from '@/components/SiteBackgroundSelect';
 import { SiteCreatorCanvas, type SitePreviewContent } from '@/components/SiteCreatorCanvas';
 import { profileMicrositeThemePalettes } from '@/lib/profile-design';
 
 type OwnerProfile = {
   id: string; slug: string; name: string; type: string; headline: string | null;
-  bio: string | null; aboutContent: string | null; contactInfo: string | null; merchUrl: string | null; merchContent: string | null; heroImage: string | null; verificationStatus: string; discoverable: boolean;
+  bio: string | null; aboutContent: string | null; merchUrl: string | null; merchContent: string | null; heroImage: string | null; verificationStatus: string; discoverable: boolean;
 };
 type OwnerVideo = {
   id: string; title: string; quality: string; status: string; isPublished: boolean;
@@ -27,6 +27,7 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
   const [enabled, setEnabled] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [uploadingBackground, setUploadingBackground] = useState<SiteGraphicTarget | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadPhase, setUploadPhase] = useState<'idle' | 'preparing' | 'transferring'>('idle');
   const xhrRef = useRef<XMLHttpRequest | null>(null);
@@ -39,6 +40,7 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
+  const editingLocked = busy || uploadingBackground !== null;
   const publicUrl = profile ? `/site/${profile.slug}` : '';
 
 
@@ -81,7 +83,11 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
   }
 
   async function saveSite(published: boolean) {
-    if (!profile) return;
+    if (!profile || editingLocked) return;
+    if (site.contactUrl.trim() && !isSafeSiteContactUrl(site.contactUrl.trim())) {
+      setError(t('siteBuilder.invalidSiteContact', 'Use an HTTPS address, a valid email link, or a phone link for Contact us.'));
+      return;
+    }
     if (site.links.some((link) => !link.label.trim() || !isSafeSiteUrl(link.url.trim()))) {
       setError(t('siteBuilder.invalidExternalLink', 'Give each link a label and a full HTTPS address, or remove the unfinished link.'));
       return;
@@ -105,6 +111,34 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
     finally { setBusy(false); }
   }
 
+  async function uploadBackground(target: SiteGraphicTarget, file: File) {
+    if (editingLocked || uploading) return;
+    setUploadingBackground(target);
+    try {
+      const data = new FormData();
+      data.set('profileId', profileId);
+      data.set('field', SITE_GRAPHIC_FIELD);
+      data.set('file', file);
+      const response = await fetch('/api/profile/upload-graphic', { method: 'POST', body: data });
+      const result: { filename?: string; error?: string } = await response.json();
+      if (!response.ok || !result.filename) {
+        throw new Error(result.error || t('siteBuilder.backgroundUploadFailed', 'Could not upload the background image.'));
+      }
+      const filename = result.filename;
+      setSite(current => ({ ...current, backgroundImages: { ...current.backgroundImages, [target]: filename } }));
+    } finally {
+      setUploadingBackground(null);
+    }
+  }
+
+  function removeBackground(target: SiteGraphicTarget) {
+    setSite(current => {
+      const backgroundImages = { ...current.backgroundImages };
+      delete backgroundImages[target];
+      return { ...current, backgroundImages };
+    });
+  }
+
   function updateSection(id: SiteSectionId, checked: boolean) {
     setSite(current => ({ ...current, sections: { ...current.sections, [id]: checked } }));
   }
@@ -118,7 +152,7 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
   }
 
   async function uploadVideo() {
-    if (!selectedFile || !profile || !enabled || !rightsConfirmed) return;
+    if (!selectedFile || !profile || !enabled || !rightsConfirmed || editingLocked) return;
     if (selectedFile.size > 2 * 1024 * 1024 * 1024) { setError('Maximum video size is 2 GiB during beta.'); return; }
     if (!selectedFile.type.startsWith('video/')) { setError('Choose a video file.'); return; }
     setError(''); setMessage('Preparing secure direct upload…'); setProgress(0);
@@ -197,6 +231,7 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
   }
 
   async function videoAction(video: OwnerVideo, action: 'publish' | 'unpublish' | 'delete') {
+    if (editingLocked || uploading) return;
     if (action === 'delete' && !window.confirm('Delete this video from Mux?')) return;
     setBusy(true); setError(''); setMessage('');
     try {
@@ -216,13 +251,13 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
   if (!profile) return <div className="ih-builder" role="alert">{error || 'Artist or venue not found.'}</div>;
 
   return (
-    <section className="ih-builder" aria-busy={busy || uploading} aria-label={t("siteBuilder.onepageWebsiteAndVideoCreator", "One-page website and video creator")}>
+    <section className="ih-builder" aria-busy={editingLocked || uploading} aria-label={t("siteBuilder.onepageWebsiteAndVideoCreator", "One-page website and video creator")}>
       <div className="ih-builder-head">
         <div>
           <h1>{profile.name}: Website + Video</h1>
           <p>{t("siteBuilder.buildAFreeMobilefriendlyOnepage", "Build a free, mobile-friendly one-page website. Everything stays linked to your iHYPE profile.")}</p>
         </div>
-        {busy || uploading ? (
+        {editingLocked || uploading ? (
           <span className="ih-builder-secondary" aria-disabled="true">
             {t("siteBuilder.finishActionBeforeLeaving", "Finish or cancel your current action before leaving")}
           </span>
@@ -233,7 +268,7 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
       {error && <p role="alert" className="ih-builder-alert">{error}</p>}
       {message && <p role="status" className="ih-builder-success">{message}</p>}
       {busy && <p className="ih-builder-note" role="status">{t('siteBuilder.savingChanges', 'Saving changes…')}</p>}
-      {site.published && publicUrl && !busy && !uploading && (
+      {site.published && publicUrl && !editingLocked && !uploading && (
         <div className="ih-builder-live">
           <a href={publicUrl} rel="noopener noreferrer" target="_blank">{publicUrl}</a>
           <button type="button" onClick={copyPublicLink}>{t('siteBuilder.copyLink', 'Copy link')}</button>
@@ -245,7 +280,7 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
           <div className="ih-builder-themes">
             {siteThemes.map(themeId => (
               <button
-                key={themeId} type="button" disabled={busy}
+                key={themeId} type="button" disabled={editingLocked}
                 className={`ih-builder-theme ih-builder-theme--${themeId} ${site.theme === themeId ? 'is-selected' : ''}`}
                 style={{ background: profileMicrositeThemePalettes[themeId].background, color: profileMicrositeThemePalettes[themeId].ink, borderColor: profileMicrositeThemePalettes[themeId].accent }}
                 aria-pressed={site.theme === themeId}
@@ -257,26 +292,30 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
           <SiteBackgroundSelect
             label={t('siteBuilder.pageBackground', 'Page background')}
             value={site.pageBackground}
-            disabled={busy}
+            disabled={editingLocked || uploading}
+            hasImage={Boolean(site.backgroundImages.page)}
+            uploading={uploadingBackground === 'page'}
+            onUpload={file => uploadBackground('page', file)}
+            onRemove={() => removeBackground('page')}
             onChange={pageBackground => setSite(current => ({ ...current, pageBackground }))}
           />
           <div className="ih-builder-step"><h2>{t("siteBuilder.writeAShortIntroduction", "Write a short introduction")}</h2></div>
           <label className="ih-builder-field" htmlFor="ih-builder-tagline">{t("siteBuilder.headlineOrTagline", "Headline or tagline")}</label>
-          <input id="ih-builder-tagline" disabled={busy} maxLength={180} value={site.tagline}
+          <input id="ih-builder-tagline" disabled={editingLocked} maxLength={180} value={site.tagline}
             onChange={e => setSite(current => ({ ...current, tagline: e.target.value }))}
             placeholder={t("siteBuilder.aNewSoundForThe", "A new sound for the next generation…")} />
           <small>{t("siteBuilder.leaveBlankToUseYour", "Leave blank to use your iHYPE profile headline.")}</small>
 
           <label className="ih-builder-field" htmlFor="ih-builder-layout">{t('siteBuilder.heroLayout', 'Header layout')}</label>
-          <select id="ih-builder-layout" disabled={busy} value={site.heroLayout}
+          <select id="ih-builder-layout" disabled={editingLocked} value={site.heroLayout}
             onChange={e => setSite(current => ({ ...current, heroLayout: e.target.value as SiteConfig['heroLayout'] }))}>
             {siteHeroLayouts.map(layout => (
               <option key={layout} value={layout}>{layout === 'banner' ? t('siteBuilder.layoutBanner', 'Banner') : layout === 'centered' ? t('siteBuilder.layoutCentered', 'Centered') : t('siteBuilder.layoutPoster', 'Poster')}</option>
             ))}
           </select>
           <div className="ih-builder-save">
-            <button disabled={busy || uploading} type="button" onClick={() => saveSite(false)}>{t("siteBuilder.saveDraftUnpublish", "Save draft / Unpublish")}</button>
-            <button disabled={busy || uploading || profile.verificationStatus !== 'VERIFIED' || !profile.discoverable} type="button"
+            <button disabled={editingLocked || uploading} type="button" onClick={() => saveSite(false)}>{t("siteBuilder.saveDraftUnpublish", "Save draft / Unpublish")}</button>
+            <button disabled={editingLocked || uploading || profile.verificationStatus !== 'VERIFIED' || !profile.discoverable} type="button"
               className="ih-builder-primary" onClick={() => saveSite(true)}>
               {site.published ? 'Save & keep published' : 'Publish website'}
             </button>
@@ -295,12 +334,16 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
           site={site}
           content={content}
           videos={videos}
-          disabled={busy}
+          disabled={editingLocked || uploading}
           onReorder={reorderSection}
           onVisibility={updateSection}
           onModuleBackground={(id, background) => setSite(current => ({
             ...current, moduleBackgrounds: { ...current.moduleBackgrounds, [id]: background },
           }))}
+          uploadingBackground={uploadingBackground}
+          onUploadBackground={uploadBackground}
+          onRemoveBackground={removeBackground}
+          onContactChange={contactUrl => setSite(current => ({ ...current, contactUrl }))}
           onLinksChange={(links) => setSite(current => ({ ...current, links }))}
         />
       </div>
@@ -329,7 +372,7 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
                 <small>{t("siteBuilder.onlyUploadContentYouOwn", "Only upload content you own or are licensed to use; publish after review.")}</small></span>
             </label>
             <div className="ih-builder-save">
-              <button type="button" className="ih-builder-primary" disabled={!selectedFile || !rightsConfirmed || uploading || busy}
+              <button type="button" className="ih-builder-primary" disabled={!selectedFile || !rightsConfirmed || uploading || editingLocked}
                 onClick={uploadVideo}>{uploading
                   ? `Uploading… ${progress}%`
                   : 'Upload video'}</button>
@@ -362,15 +405,15 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
                   {(video.isPublished || video.muxPlaybackId) ? (
                     // Keep the emergency revoke control visible even after a
                     // Mux processing error or when new uploads are disabled.
-                    <button type="button" disabled={busy || uploading}
+                    <button type="button" disabled={editingLocked || uploading}
                       onClick={() => videoAction(video, 'unpublish')}>{t('siteBuilder.unpublishVideo', 'Unpublish')}</button>
                   ) : video.status === 'READY' && (
                     <button type="button"
-                      disabled={busy || uploading || !enabled || !site.published
+                      disabled={editingLocked || uploading || !enabled || !site.published
                         || profile.verificationStatus !== 'VERIFIED' || !profile.discoverable}
                       onClick={() => videoAction(video, 'publish')}>{t('siteBuilder.publishVideo', 'Publish')}</button>
                   )}
-                  <button type="button" disabled={busy} onClick={() => videoAction(video, 'delete')}>{t("siteBuilder.delete", "Delete")}</button>
+                  <button type="button" disabled={editingLocked} onClick={() => videoAction(video, 'delete')}>{t("siteBuilder.delete", "Delete")}</button>
                 </div>
               </div>
             ))}
