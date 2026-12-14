@@ -95,7 +95,7 @@ test.describe('One-page site navigation and privacy', () => {
     await page.getByRole('button', { name: 'Preview', exact: true }).click();
     const preview = page.frameLocator('iframe[title="Visitor preview"]');
     await expect(preview.getByRole('heading', { level: 1 })).toHaveText(artist.name);
-    await expect(preview.locator('.ih-site')).toContainText('A new sound. Every night.');
+    await expect(preview.locator('.ih-site:visible')).toContainText('A new sound. Every night.');
     await expect(preview.locator('#contact')).toHaveCount(0);
     await publishWebsite(page);
     await expect(page.locator(`.ih-builder-live a[href="/site/${artist.slug}"]:visible`)).toBeVisible();
@@ -110,7 +110,7 @@ test.describe('One-page site navigation and privacy', () => {
         offline: false, latency: 150, downloadThroughput: 200_000, uploadThroughput: 90_000,
       });
       await phone.goto(sharedUrl, { waitUntil: 'domcontentloaded' });
-      await expect(phone.locator('.ih-site h1')).toHaveText(artist.name);
+      await expect(phone.locator('.ih-site h1:visible')).toHaveText(artist.name);
       await expect(phone.locator('#contact')).toHaveCount(0);
       await phone.waitForFunction(() => performance.getEntriesByName('first-contentful-paint').length > 0);
     } finally {
