@@ -7,6 +7,7 @@ import { DEFAULT_SITE_CONFIG, DEFAULT_SITE_FRAME, SITE_GRAPHIC_FIELD, isSafeSite
 import { SiteBackgroundSelect } from '@/components/SiteBackgroundSelect';
 import { SiteCreatorCanvas, type SitePreviewContent } from '@/components/SiteCreatorCanvas';
 import { checkSiteDraft, type SiteCheck } from '@/lib/site-preflight';
+import { formatDate } from '@/lib/format-locale';
 import { compressSiteGraphic } from '@/lib/site-background-editor';
 import { profileMicrositeThemePalettes } from '@/lib/profile-design';
 
@@ -146,8 +147,8 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
         draft: t('siteBuilder.privateDraftSaved', 'Private draft saved.'),
         publish: t('siteBuilder.changesPublished', 'Website changes published.'),
         unpublish: t('siteBuilder.websiteUnpublished', 'Website unpublished. Your draft is still available.'),
-        'publish-section': 'Section published. Other edits are still in the creator.',
-        undo: 'Previous publication restored. Your draft is still available.',
+        'publish-section': t('siteBuilder.sectionPublished', 'Section published. Other edits are still in the creator.'),
+        undo: t('siteBuilder.publishUndone', 'Previous publication restored. Your draft is still available.'),
         restore: t('siteBuilder.publishedLayoutRestored', 'The last published layout was restored to your draft.'),
       }[action]);
       if (action === 'unpublish' || (action === 'undo' && !json.site.published)) await loadVideos();
@@ -424,14 +425,14 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
             <button type="button" onClick={() => setPreviewUrl('')}>{t('siteBuilder.closeVisitorPreview', 'Close preview')}</button>
           </div>
           <label className="ih-builder-background">
-            View as
+            {t('siteBuilder.previewAudience', 'View as')}
             <select value={audience} onChange={event => setAudience(event.target.value as typeof audience)}>
-              <option value="visitor">First-time visitor</option>
-              <option value="follower">Signed-in follower</option>
-              <option value="creator">Artist or venue</option>
+              <option value="visitor">{t('siteBuilder.previewFirstVisitor', 'First-time visitor')}</option>
+              <option value="follower">{t('siteBuilder.previewFollower', 'Signed-in follower')}</option>
+              <option value="creator">{t('siteBuilder.previewCreator', 'Artist or venue')}</option>
             </select>
           </label>
-          <p className="ih-builder-note">Private draft preview. Simulated Hype and recommendation actions are disabled.</p>
+          <p className="ih-builder-note">{t('siteBuilder.simulatedPreviewHint', 'Private draft preview. Simulated Hype and recommendation actions are disabled.')}</p>
           {checks.some(check => check.code === 'contrast') && <p role="status">{checkLabels.contrast}</p>}
           <div className="ih-builder-preview-scroll">
             <iframe src={`${previewUrl}&audience=${audience}`} data-preview-size={previewWidth === 390 ? 'phone' : 'desktop'} width={previewWidth} title={t('siteBuilder.visitorPreview', 'Visitor preview')} />
@@ -498,24 +499,24 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
           <small>{t('siteBuilder.primaryActionHint', 'If the selected section is hidden or empty, the site uses the first available action.')}</small>
         </details>
         <details className="ih-builder-editor">
-          <summary>Page goal</summary>
+          <summary>{t('siteBuilder.pageGoal', 'Page goal')}</summary>
           <label className="ih-builder-background">
-            What should visitors do first?
+            {t('siteBuilder.choosePageGoal', 'What should visitors do first?')}
             <select value={goal} disabled={editingLocked} onChange={event => setGoal(event.target.value as typeof goal)}>
-              {profile.type === 'ARTIST' && <option value="release">Promote a release</option>}
-              <option value="shows">Fill a show</option>
-              <option value="contact">Get booking inquiries</option>
+              {profile.type === 'ARTIST' && <option value="release">{t('siteBuilder.goalRelease', 'Promote a release')}</option>}
+              <option value="shows">{t('siteBuilder.goalShow', 'Fill a show')}</option>
+              <option value="contact">{t('siteBuilder.goalBooking', 'Get booking inquiries')}</option>
             </select>
           </label>
           <div className="ih-builder-publish-buttons">
             <button type="button" disabled={editingLocked} onClick={() => setSite(current => ({
               ...current, sectionOrder: [goal, ...current.sectionOrder.filter(id => id !== goal)],
-            }))}>Move {siteSectionLabels[goal]} to the top</button>
+            }))}>{t('siteBuilder.moveGoalSection', 'Move {section} to the top').replace('{section}', siteSectionLabels[goal])}</button>
             <button type="button" disabled={editingLocked} onClick={() => setSite(current => ({
               ...current, primaryAction: goal,
-            }))}>Set button to “{primaryLabels[goal]}”</button>
+            }))}>{t('siteBuilder.setGoalButton', 'Set button to “{action}”').replace('{action}', primaryLabels[goal])}</button>
             {!site.sections[goal] && <button type="button" disabled={editingLocked}
-              onClick={() => updateSection(goal, true)}>Show {siteSectionLabels[goal]}</button>}
+              onClick={() => updateSection(goal, true)}>{t('siteBuilder.showGoalSection', 'Show {section}').replace('{section}', siteSectionLabels[goal])}</button>}
           </div>
         </details>
         <SiteCreatorCanvas
@@ -586,7 +587,7 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
         {site.backgroundImages.page && site.backgroundImages.share !== site.backgroundImages.page && (
           <button type="button" disabled={editingLocked} onClick={() => setSite(current => ({
             ...current, backgroundImages: { ...current.backgroundImages, share: current.backgroundImages.page },
-          }))}>Use uploaded page background for sharing</button>
+          }))}>{t('siteBuilder.sharePageArtwork', 'Use uploaded page background for sharing')}</button>
         )}
         <article className="ih-builder-share-card">
           {shareCard.image && <img src={shareCard.image} alt="" loading="lazy" />}
@@ -612,9 +613,9 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
             </label>
             <div className="ih-builder-publish-buttons">
               <button type="button" disabled={editingLocked || uploading || (!hasUnsavedChanges && !saved.draftDiffers)}
-                onClick={() => void saveSite('publish-section', false, publishSection)}>Publish {siteSectionLabels[publishSection]}</button>
+                onClick={() => void saveSite('publish-section', false, publishSection)}>{t('siteBuilder.publishNamedSection', 'Publish {section}').replace('{section}', siteSectionLabels[publishSection])}</button>
               {saved.canUndo && <button type="button" disabled={editingLocked || uploading}
-                onClick={() => void saveSite('undo')}>Undo last publish</button>}
+                onClick={() => void saveSite('undo')}>{t('siteBuilder.undoPublish', 'Undo last publish')}</button>}
             </div>
           </>
         )}
@@ -724,36 +725,47 @@ function FeatureSchedule({ section, pinned, disabled, schedule, onChange }: {
   schedule: SiteConfig['featureSchedules']['shows'];
   onChange: (schedule: SiteConfig['featureSchedules']['shows']) => void;
 }) {
+  const { locale, t } = useI18n();
   const [start, setStart] = useState(localScheduleTime(schedule?.startsAt));
   const [end, setEnd] = useState(localScheduleTime(schedule?.endsAt));
   const [error, setError] = useState('');
   if (!pinned) return null;
+  const windowLabel = (() => {
+    if (!schedule) return '';
+    const { startsAt: from, endsAt: until } = schedule;
+    const options = { dateStyle: 'medium', timeStyle: 'short' } as const;
+    return t('siteBuilder.featureWindowRange', 'Feature window set for {start} to {end}.')
+      .replace('{start}', formatDate(locale, from, options))
+      .replace('{end}', formatDate(locale, until, options));
+  })();
   return (
     <form className="ih-builder-background" onSubmit={event => {
       event.preventDefault();
       const startsAt = new Date(start);
       const endsAt = new Date(end);
       if (!(startsAt.getTime() < endsAt.getTime())) {
-        setError('Choose an end time after the start time.');
+        setError(t('siteBuilder.invalidFeatureWindow', 'Choose an end time after the start time.'));
         return;
       }
       setError('');
       onChange({ startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() });
     }}>
-      <label>Start featuring<input type="datetime-local" required value={start} disabled={disabled} onChange={event => setStart(event.target.value)} /></label>
-      <label>Stop featuring<input type="datetime-local" required value={end} disabled={disabled} onChange={event => setEnd(event.target.value)} /></label>
-      <small>Times use your device’s time zone. Outside this window, the page shows the {section === 'shows' ? 'next upcoming show' : 'latest available release'}.</small>
+      <label>{t('siteBuilder.featureStarts', 'Start featuring')}<input type="datetime-local" required value={start} disabled={disabled} onChange={event => setStart(event.target.value)} /></label>
+      <label>{t('siteBuilder.featureEnds', 'Stop featuring')}<input type="datetime-local" required value={end} disabled={disabled} onChange={event => setEnd(event.target.value)} /></label>
+      <small>{section === 'shows'
+        ? t('siteBuilder.showWindowHint', 'Times use your device’s time zone. Outside this window, the page shows the next upcoming show.')
+        : t('siteBuilder.releaseWindowHint', 'Times use your device’s time zone. Outside this window, the page shows the latest available release.')}</small>
       {error && <small role="alert">{error}</small>}
       <div className="ih-builder-publish-buttons">
-        <button type="submit" disabled={disabled}>Set feature window</button>
+        <button type="submit" disabled={disabled}>{t('siteBuilder.setFeatureWindow', 'Set feature window')}</button>
         {schedule && <button type="button" disabled={disabled} onClick={() => {
           setStart('');
           setEnd('');
           setError('');
           onChange(undefined);
-        }}>Remove feature window</button>}
+        }}>{t('siteBuilder.removeFeatureWindow', 'Remove feature window')}</button>}
       </div>
-      {schedule && <small role="status">Feature window set for {new Date(schedule.startsAt).toLocaleString()} to {new Date(schedule.endsAt).toLocaleString()}.</small>}
+      {schedule && <small role="status">{windowLabel}</small>}
     </form>
   );
 }
