@@ -40,7 +40,7 @@ export function TrackLyrics({ mediaId, currentTime, onSeek, cover }: {
   const lines = parsed.cues.length ? (
     <ol className="track-lyrics-lines" ref={list}>
       {parsed.cues.map((cue, index) => (
-        <li key={cue.seconds}>
+        <li key={cue.seconds} data-played={index < active ? true : undefined}>
           <button aria-current={index === active ? 'true' : undefined} onClick={() => onSeek(cue.seconds)} type="button">
             {cue.text}
           </button>

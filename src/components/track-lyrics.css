@@ -28,6 +28,9 @@
   font: inherit;
   text-align: start;
 }
+.track-lyrics-lines [data-played] > button {
+  color: var(--ink-on-walnut-3);
+}
 .track-lyrics-lines button[aria-current="true"] {
   border-inline-start-color: var(--accent);
   font-weight: 800;
