@@ -93,7 +93,9 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
 
   async function copyPublicLink() {
     try {
-      await navigator.clipboard.writeText(new URL(publicUrl, window.location.origin).href);
+      const shareUrl = new URL(publicUrl, window.location.origin);
+      shareUrl.searchParams.set('via', 'share-card');
+      await navigator.clipboard.writeText(shareUrl.href);
       setMessage(t('siteBuilder.linkCopied', 'Website link copied.'));
     } catch {
       setMessage(t('siteBuilder.copyLinkManually', 'Open your website and copy the address from your browser.'));
