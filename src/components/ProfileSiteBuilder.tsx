@@ -57,7 +57,7 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const editingLocked = busy || uploadingBackground !== null;
   const hasUnsavedChanges = siteHasChanges(site, saved.site);
-  const publicUrl = profile ? `/site/${profile.slug}` : '';
+  const publicUrl = profile ? `/site/${encodeURIComponent(profile.slug)}` : '';
 
 
   const loadVideos = useCallback(async () => {
@@ -123,8 +123,11 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
       setError(t('siteBuilder.invalidExternalLink', 'Give each link a label and a full HTTPS address, or remove the unfinished link.'));
       return;
     }
-    const previewPath = (revision: string | null) =>
-      `${publicUrl}?preview=draft${revision ? `&version=${revision}` : ''}`;
+    const previewPath = (revision: string | null) => {
+      const query = new URLSearchParams({ preview: 'draft' });
+      if (revision) query.set('version', revision);
+      return `${publicUrl}?${query}`;
+    };
     if (openPreview && !hasUnsavedChanges) {
       setPreviewUrl(previewPath(saved.revision));
       return;
@@ -428,7 +431,13 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
           </div>
           <label className="ih-builder-background">
             {t('siteBuilder.previewAudience', 'View as')}
-            <select value={audience} onChange={event => setAudience(event.target.value as typeof audience)}>
+            <select value={audience} onChange={event => {
+              switch (event.currentTarget.value) {
+                case 'follower': setAudience('follower'); break;
+                case 'creator': setAudience('creator'); break;
+                default: setAudience('visitor');
+              }
+            }}>
               <option value="visitor">{t('siteBuilder.previewFirstVisitor', 'First-time visitor')}</option>
               <option value="follower">{t('siteBuilder.previewFollower', 'Signed-in follower')}</option>
               <option value="creator">{t('siteBuilder.previewCreator', 'Artist or venue')}</option>
@@ -437,7 +446,7 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
           <p className="ih-builder-note">{t('siteBuilder.simulatedPreviewHint', 'Private draft preview. Simulated Hype and recommendation actions are disabled.')}</p>
           {checks.some(check => check.code === 'contrast') && <p role="status">{checkLabels.contrast}</p>}
           <div className="ih-builder-preview-scroll">
-            <iframe src={`${previewUrl}&audience=${audience}`} data-preview-size={previewWidth === 390 ? 'phone' : 'desktop'} width={previewWidth} title={t('siteBuilder.visitorPreview', 'Visitor preview')} />
+            <iframe src={`${previewUrl}&${new URLSearchParams({ audience })}`} data-preview-size={previewWidth === 390 ? 'phone' : 'desktop'} width={previewWidth} title={t('siteBuilder.visitorPreview', 'Visitor preview')} />
           </div>
         </section>
       )}
