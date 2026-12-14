@@ -6,6 +6,8 @@ import { z } from 'zod';
 export const siteThemes = ['spotlight', 'paper', 'electric'] as const;
 export const siteSectionIds = ['about', 'shows', 'music', 'videos', 'merch', 'contact', 'links', 'release', 'request'] as const;
 export const siteHeroLayouts = ['banner', 'centered', 'poster'] as const;
+export const siteBackgrounds = ['theme', 'solid', 'gradient', 'artwork'] as const;
+export type SiteBackground = typeof siteBackgrounds[number];
 export const MAX_SITE_LINKS = 12;
 export type SiteSectionId = typeof siteSectionIds[number];
 
@@ -25,6 +27,8 @@ export const siteConfigSchema = z.object({
   theme: z.enum(siteThemes),
   tagline: z.string().trim().max(180),
   heroLayout: z.enum(siteHeroLayouts).default('banner'),
+  pageBackground: z.enum(siteBackgrounds).default('theme'),
+  moduleBackgrounds: z.partialRecord(z.enum(siteSectionIds), z.enum(siteBackgrounds)).default({}),
   sectionOrder: z.array(z.enum(siteSectionIds)).max(siteSectionIds.length)
     .refine((ids) => new Set(ids).size === ids.length).default([...siteSectionIds]),
   links: z.array(siteLinkSchema).max(MAX_SITE_LINKS).default([]),
@@ -48,6 +52,8 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   theme: 'spotlight',
   tagline: '',
   heroLayout: 'banner',
+  pageBackground: 'theme',
+  moduleBackgrounds: {},
   sectionOrder: [...siteSectionIds],
   links: [],
   sections: {
@@ -67,6 +73,7 @@ export function readProfileSiteConfig(raw: unknown): SiteConfig {
   const result = siteConfigSchema.safeParse(raw);
   return result.success ? result.data : {
     ...DEFAULT_SITE_CONFIG,
+    moduleBackgrounds: {},
     sections: { ...DEFAULT_SITE_CONFIG.sections },
     sectionOrder: [...siteSectionIds],
     links: [],

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useI18n } from '@/components/I18nProvider';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DEFAULT_SITE_CONFIG, isSafeSiteUrl, orderedSiteSections, moveSiteSection, siteHeroLayouts, siteThemes, type SiteConfig, type SiteSectionId } from '@/lib/profile-site';
+import { SiteBackgroundSelect } from '@/components/SiteBackgroundSelect';
 import { SiteCreatorCanvas, type SitePreviewContent } from '@/components/SiteCreatorCanvas';
 import { profileMicrositeThemePalettes } from '@/lib/profile-design';
 
@@ -253,6 +254,12 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
             ))}
           </div>
 
+          <SiteBackgroundSelect
+            label={t('siteBuilder.pageBackground', 'Page background')}
+            value={site.pageBackground}
+            disabled={busy}
+            onChange={pageBackground => setSite(current => ({ ...current, pageBackground }))}
+          />
           <div className="ih-builder-step"><h2>{t("siteBuilder.writeAShortIntroduction", "Write a short introduction")}</h2></div>
           <label className="ih-builder-field" htmlFor="ih-builder-tagline">{t("siteBuilder.headlineOrTagline", "Headline or tagline")}</label>
           <input id="ih-builder-tagline" disabled={busy} maxLength={180} value={site.tagline}
@@ -291,6 +298,9 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
           disabled={busy}
           onReorder={reorderSection}
           onVisibility={updateSection}
+          onModuleBackground={(id, background) => setSite(current => ({
+            ...current, moduleBackgrounds: { ...current.moduleBackgrounds, [id]: background },
+          }))}
           onLinksChange={(links) => setSite(current => ({ ...current, links }))}
         />
       </div>

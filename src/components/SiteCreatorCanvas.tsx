@@ -2,10 +2,11 @@
 
 import Link from 'next/link';
 import { useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
+import { SiteBackgroundSelect } from '@/components/SiteBackgroundSelect';
 import { useI18n } from '@/components/I18nProvider';
 import { formatCalendarDay, formatDoorTime } from '@/lib/format-locale';
 import { micrositeThemeVars } from '@/lib/profile-design';
-import { MAX_SITE_LINKS, isSafeSiteUrl, orderedSiteSections, siteSectionLabels, type SiteConfig, type SiteSectionId } from '@/lib/profile-site';
+import { MAX_SITE_LINKS, isSafeSiteUrl, orderedSiteSections, siteSectionLabels, type SiteBackground, type SiteConfig, type SiteSectionId } from '@/lib/profile-site';
 
 type PreviewTrack = { hexId: string; title: string; artworkUrl: string | null };
 export type SitePreviewContent = {
@@ -28,7 +29,7 @@ function TrackCard({ track }: { track: PreviewTrack }) {
   );
 }
 
-export function SiteCreatorCanvas({ profile, site, content, videos, disabled, onReorder, onVisibility, onLinksChange }: {
+export function SiteCreatorCanvas({ profile, site, content, videos, disabled, onReorder, onVisibility, onModuleBackground, onLinksChange }: {
   profile: {
     id: string; name: string; type: string; heroImage: string | null; headline: string | null;
     bio: string | null; aboutContent: string | null; contactInfo: string | null;
@@ -40,6 +41,7 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
   disabled: boolean;
   onReorder: (from: SiteSectionId, to: SiteSectionId) => void;
   onVisibility: (id: SiteSectionId, checked: boolean) => void;
+  onModuleBackground: (id: SiteSectionId, background: SiteBackground) => void;
   onLinksChange: (links: SiteConfig['links']) => void;
 }) {
   const { locale, t } = useI18n();
@@ -120,7 +122,10 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
       <p className="ih-builder-note">{t('siteBuilder.reorderModules', 'Drag a section by its handle or use the arrows. Hidden sections stay visible here while you edit.')}</p>
       <Link href={editProfile}>{t('siteBuilder.editProfileContent', 'Edit profile content and artwork')}</Link>
       {!content && <p role="status">{t('siteBuilder.previewContentUnavailable', 'Music and tour content could not be loaded. Reload to try again.')}</p>}
-      <div className="ih-site ih-builder-canvas" ref={canvas} style={micrositeThemeVars(site.theme) as CSSProperties}>
+      <div className="ih-site ih-builder-canvas" data-site-background={site.pageBackground} ref={canvas} style={micrositeThemeVars(site.theme) as CSSProperties}>
+        {site.pageBackground === 'artwork' && profile.heroImage && (
+          <img className="ih-site-background-art" src={profile.heroImage} alt="" />
+        )}
         <header className="ih-site-hero" data-layout={site.heroLayout}>
           {profile.heroImage && <img className="ih-site-hero-image" src={profile.heroImage} alt="" />}
           <div className="ih-site-hero-shade" />
@@ -130,7 +135,11 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
           </div>
         </header>
         {order.map((id, index) => (
-          <section key={id} data-site-module={id} data-drop-target={target === id || undefined} className="ih-builder-module">
+          <section key={id} data-site-module={id} data-drop-target={target === id || undefined}
+            data-site-background={site.moduleBackgrounds[id] ?? 'theme'} className="ih-builder-module">
+            {site.moduleBackgrounds[id] === 'artwork' && profile.heroImage && (
+              <img className="ih-site-background-art" src={profile.heroImage} alt="" loading="lazy" />
+            )}
             <div className="ih-builder-module-toolbar">
               <button
                 type="button" disabled={disabled} className="ih-builder-drag"
@@ -153,6 +162,13 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
               <button type="button" disabled={disabled || index === 0} aria-label={`${t('siteBuilder.moveUp', 'Move up')}: ${label(id)}`} onClick={() => onReorder(id, order[index - 1])}>↑</button>
               <button type="button" disabled={disabled || index === order.length - 1} aria-label={`${t('siteBuilder.moveDown', 'Move down')}: ${label(id)}`} onClick={() => onReorder(id, order[index + 1])}>↓</button>
             </div>
+            <SiteBackgroundSelect
+              label={t('siteBuilder.moduleBackground', 'Module background')}
+              context={label(id)}
+              value={site.moduleBackgrounds[id] ?? 'theme'}
+              disabled={disabled}
+              onChange={background => onModuleBackground(id, background)}
+            />
             {modules[id] ?? <p className="ih-site-copy">{t('siteBuilder.sectionEmpty', 'No content in this section yet.')}</p>}
           </section>
         ))}

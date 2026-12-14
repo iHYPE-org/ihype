@@ -22,6 +22,7 @@ describe('artist and venue public sites', () => {
     } };
     expect(readProfileSiteConfig(old)).toMatchObject({
       ...old, heroLayout: 'banner', sectionOrder: DEFAULT_SITE_CONFIG.sectionOrder, links: [],
+      pageBackground: 'theme', moduleBackgrounds: {},
       sections: { ...old.sections, release: false, request: false },
     });
   });
@@ -40,6 +41,13 @@ describe('artist and venue public sites', () => {
     for (const url of ['javascript:alert(1)', 'http://example.com', '//example.com', 'https://user:password@example.com']) {
       expect(siteConfigSchema.safeParse({ ...base, links: [{ ...link, url }] }).success).toBe(false);
     }
+  });
+  it('saves independent background choices and refuses arbitrary styles or modules', () => {
+    const config = { ...DEFAULT_SITE_CONFIG, published: true, pageBackground: 'gradient',
+      moduleBackgrounds: { shows: 'artwork', links: 'solid' } };
+    expect(readProfileSiteConfig(config)).toEqual(config);
+    expect(siteConfigSchema.safeParse({ ...config, pageBackground: 'url(https://example.com/bg.png)' }).success).toBe(false);
+    expect(siteConfigSchema.safeParse({ ...config, moduleBackgrounds: { hero: 'gradient' } }).success).toBe(false);
   });
   it('never publishes an undiscoverable or unverified identity', () => {
     expect(isPublicSiteEligible({

@@ -80,3 +80,10 @@
   width: 100%; padding: 12px; border: 1px solid var(--line); background: var(--bg);
   color: var(--ink); border-radius: 8px; min-height: 48px;
 }
+
+.ih-builder-background {
+  display: grid;
+  gap: 4px;
+  margin-block: 12px;
+  font-weight: 650;
+}

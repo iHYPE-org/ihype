@@ -85,7 +85,10 @@ export default async function ProfileSite({
   const order = orderedSiteSections(site.sectionOrder, profile.type).filter((id) => visible[id]);
 
   return (
-    <main className={`ih-site ih-site--${site.theme}`} style={micrositeThemeVars(site.theme) as CSSProperties}>
+    <main className={`ih-site ih-site--${site.theme}`} data-site-background={site.pageBackground} style={micrositeThemeVars(site.theme) as CSSProperties}>
+      {site.pageBackground === 'artwork' && profile.heroImage && (
+        <img className="ih-site-background-art" src={profile.heroImage} alt="" />
+      )}
       <div className="ih-site-inner">
         <nav className="ih-site-nav" aria-label="Website navigation">
           <Link prefetch={false} href="/" className="ih-site-brand">iHYPE<span> / Sites</span></Link>
@@ -110,7 +113,10 @@ export default async function ProfileSite({
         </header>
 
         {order.map((id) => (
-          <section key={id} id={id} className={id === 'merch' || id === 'contact' ? 'ih-site-section ih-site-contact' : 'ih-site-section'}>
+          <section key={id} id={id} data-site-background={site.moduleBackgrounds[id] ?? 'theme'} className={id === 'merch' || id === 'contact' ? 'ih-site-section ih-site-contact' : 'ih-site-section'}>
+            {site.moduleBackgrounds[id] === 'artwork' && profile.heroImage && (
+              <img className="ih-site-background-art" src={profile.heroImage} alt="" loading="lazy" />
+            )}
             {id === 'about' && (<>
                 <h2>About {profile.name}</h2>
                 <p className="ih-site-copy">{about}</p>
