@@ -118,7 +118,7 @@
 }
 .ih-site > .ih-site-background-art {
   max-height: 46rem;
-  mask-image: linear-gradient(#000 56%, transparent);
+  mask-image: linear-gradient(var(--site-ink) 56%, transparent);
 }
 .ih-site-section[data-site-background]:not([data-site-background="theme"]) {
   margin-block: 16px;
