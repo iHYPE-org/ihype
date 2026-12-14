@@ -10,7 +10,6 @@ import { MmmSheet } from '@/components/mmm/MmmSheet';
 import { MmmGettingStarted } from '@/components/mmm/MmmGettingStarted';
 import { MmmPlayIntentProvider } from '@/components/mmm/MmmPlayIntent';
 import { MmmStationsProvider } from '@/components/mmm/MmmStations';
-import { TrackLyrics } from '@/components/TrackLyrics';
 import { useMediaPlayer, useMediaPlayerClock } from '@/components/GlobalMediaPlayer';
 import { defaultStationSlug, toQueue, type PlayableRow } from '@/lib/mmm-play';
 import { isMmmDetailPath, moduleForPath } from '@/lib/mmm-nav';
@@ -83,15 +82,14 @@ type HypeTarget = { profileId: string; hyped: boolean; nextHypeAt: string | null
 function ClockedFullPlayer({
   seekTo,
   ...props
-}: Omit<ComponentProps<typeof MmmFullPlayer>, 'durationSeconds' | 'onSeek' | 'progress'> & {
-  seekTo: (seconds: number) => void;
-}) {
+}: Omit<ComponentProps<typeof MmmFullPlayer>, 'currentTime' | 'durationSeconds' | 'onSeek' | 'progress'>) {
   const { currentTime, duration } = useMediaPlayerClock();
   return (
     <MmmFullPlayer
       {...props}
+      currentTime={currentTime}
       durationSeconds={duration}
-      lyrics={props.addTarget ? <TrackLyrics key={props.addTarget.mediaId} mediaId={props.addTarget.mediaId} currentTime={currentTime} onSeek={seekTo} /> : null}
+      seekTo={seekTo}
       onSeek={(value) => { if (duration > 0) seekTo((value / 100) * duration); }}
       progress={duration > 0 ? (currentTime / duration) * 100 : 0}
     />
@@ -156,9 +154,7 @@ export function MmmShell({
     playTrack,
     queue,
     seekTo,
-    setVolume,
     togglePlayback,
-    volume,
   } = useMediaPlayer();
 
   /* The stick's LEFT throw, as a record deck behaves (owner, 2026-08-24:
@@ -482,7 +478,7 @@ export function MmmShell({
         <MmmGettingStarted />
 
         {/* Every control the retired pill and mini-player carried — seek,
-            volume, the heart, HYPE, the queue and the played list — lives here,
+            the heart, HYPE, the queue and the played list — lives here,
             wired to exactly the same endpoints as before. What changed is the
             way in: the joystick's ▲ opens it at EVERY width, where the phone
             was previously the only place it could be reached. */}
@@ -522,12 +518,10 @@ export function MmmShell({
           onToggleFav={() => void toggleFav()}
           onToggleHype={() => void toggleHype()}
           onTogglePlay={togglePlayback}
-          onVolume={(value) => setVolume(value / 100)}
           open={fullOpen}
           playing={Boolean(currentTrack) && isPlaying}
           queue={upNext}
           track={dockTrack}
-          volume={volume * 100}
         /> : null}
 
         {/* The whole of the shell's own chrome: a now-playing pill, only while
