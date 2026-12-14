@@ -1,16 +1,21 @@
 'use client';
 
 import { useState } from 'react';
+import { siteArtworkContrast } from '@/lib/site-background-editor';
+import type { SiteConfig } from '@/lib/profile-site';
 import { useI18n } from '@/components/I18nProvider';
-import { siteBackgrounds, type SiteBackground } from '@/lib/profile-site';
+import { siteBackgrounds, type SiteBackground, type SiteFrame } from '@/lib/profile-site';
 
-export function SiteBackgroundSelect({ label, context, value, disabled, uploading, hasImage, onChange, onUpload, onRemove }: {
+export function SiteBackgroundSelect({ label, context, value, disabled, uploading, hasImage, frame, theme, onFrame, onChange, onUpload, onRemove }: {
   label: string;
   context?: string;
   value: SiteBackground;
   disabled: boolean;
   uploading: boolean;
   hasImage: boolean;
+  frame?: SiteFrame;
+  theme: SiteConfig['theme'];
+  onFrame: (frame: SiteFrame) => void;
   onChange: (background: SiteBackground) => void;
   onUpload: (file: File) => Promise<void>;
   onRemove: () => void;
@@ -55,6 +60,24 @@ export function SiteBackgroundSelect({ label, context, value, disabled, uploadin
           {uploading && <small role="status">{t('siteBuilder.uploadingBackgroundImage', 'Uploading background image…')}</small>}
           {hasImage && <button type="button" disabled={disabled} onClick={onRemove}>{t('siteBuilder.removeBackgroundImage', 'Remove image')}</button>}
         </>
+      )}
+      {frame && (
+        <details>
+          <summary>{t('siteBuilder.cropAndContrast', 'Crop and text contrast')}</summary>
+          {([
+            ['x', t('siteBuilder.focalHorizontal', 'Horizontal focus'), 0, 100],
+            ['y', t('siteBuilder.focalVertical', 'Vertical focus'), 0, 100],
+            ['zoom', t('siteBuilder.artworkZoom', 'Zoom'), 100, 200],
+          ] as const).map(([axis, description, min, max]) => (
+            <label key={axis} className="ih-builder-crop">
+              <span>{description} · {frame[axis]}%</span>
+              <input type="range" min={min} max={max} value={frame[axis]} disabled={disabled}
+                onChange={event => onFrame({ ...frame, [axis]: Number(event.target.value) })} />
+            </label>
+          ))}
+          <small>{t('siteBuilder.artworkContrastEstimate', 'Estimated minimum text contrast over the image: {ratio}:1')
+            .replace('{ratio}', siteArtworkContrast(theme).toFixed(1))}</small>
+        </details>
       )}
     </div>
   );

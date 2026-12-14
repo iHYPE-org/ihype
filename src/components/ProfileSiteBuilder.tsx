@@ -3,9 +3,10 @@
 import Link from 'next/link';
 import { useI18n } from '@/components/I18nProvider';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DEFAULT_SITE_CONFIG, SITE_GRAPHIC_FIELD, isSafeSiteContactUrl, isSafeSiteUrl, orderedSiteSections, moveSiteSection, siteHeroLayouts, siteThemes, type SiteConfig, type SiteGraphicTarget, type SiteSectionId } from '@/lib/profile-site';
+import { DEFAULT_SITE_CONFIG, DEFAULT_SITE_FRAME, SITE_GRAPHIC_FIELD, isSafeSiteContactUrl, isSafeSiteUrl, orderedSiteSections, moveSiteSection, siteBackgroundImage, siteHasChanges, siteHeroLayouts, siteThemes, type SiteAction, type SiteConfig, type SiteFrame, type SiteGraphicTarget, type SiteSectionId } from '@/lib/profile-site';
 import { SiteBackgroundSelect } from '@/components/SiteBackgroundSelect';
 import { SiteCreatorCanvas, type SitePreviewContent } from '@/components/SiteCreatorCanvas';
+import { compressSiteGraphic } from '@/lib/site-background-editor';
 import { profileMicrositeThemePalettes } from '@/lib/profile-design';
 
 type OwnerProfile = {
@@ -16,11 +17,17 @@ type OwnerVideo = {
   id: string; title: string; quality: string; status: string; isPublished: boolean;
   durationSecs: number | null; muxPlaybackId: string | null;
 };
-type SitePayload = { profile: OwnerProfile; site: SiteConfig; content: SitePreviewContent | null };
+type SavedSite = { site: SiteConfig; revision: string | null; hasPublished: boolean; draftDiffers: boolean };
+type SitePayload = SavedSite & { profile: OwnerProfile; content: SitePreviewContent | null };
 type VideoPayload = { videos: OwnerVideo[]; enabled: boolean };
 export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
   const { t } = useI18n();
   const [site, setSite] = useState<SiteConfig>({ ...DEFAULT_SITE_CONFIG, sections: { ...DEFAULT_SITE_CONFIG.sections } });
+  const [saved, setSaved] = useState<SavedSite>({
+    site: DEFAULT_SITE_CONFIG, revision: null, hasPublished: false, draftDiffers: false,
+  });
+  const [previewUrl, setPreviewUrl] = useState('');
+  const [previewWidth, setPreviewWidth] = useState<390 | 1080>(390);
   const [content, setContent] = useState<SitePreviewContent | null>(null);
   const [profile, setProfile] = useState<OwnerProfile | null>(null);
   const [videos, setVideos] = useState<OwnerVideo[]>([]);
@@ -41,6 +48,7 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
   const [error, setError] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
   const editingLocked = busy || uploadingBackground !== null;
+  const hasUnsavedChanges = siteHasChanges(site, saved.site);
   const publicUrl = profile ? `/site/${profile.slug}` : '';
 
 
@@ -62,6 +70,8 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
         if (!active) return;
         setProfile(data.profile);
         setSite(data.site);
+        setSaved(data);
+        setPreviewUrl('');
         setContent(data.content ?? null);
         await loadVideos();
       } catch (err) {
@@ -82,14 +92,21 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
     }
   }
 
-  async function saveSite(published: boolean) {
-    if (!profile || editingLocked) return;
-    if (site.contactUrl.trim() && !isSafeSiteContactUrl(site.contactUrl.trim())) {
+  async function saveSite(action: SiteAction, openPreview = false) {
+    if (!profile || editingLocked || uploading) return;
+    const editsContent = action === 'draft' || action === 'publish';
+    if (editsContent && site.contactUrl.trim() && !isSafeSiteContactUrl(site.contactUrl.trim())) {
       setError(t('siteBuilder.invalidSiteContact', 'Use an HTTPS address, a valid email link, or a phone link for Contact us.'));
       return;
     }
-    if (site.links.some((link) => !link.label.trim() || !isSafeSiteUrl(link.url.trim()))) {
+    if (editsContent && site.links.some(link => !link.label.trim() || !isSafeSiteUrl(link.url.trim()))) {
       setError(t('siteBuilder.invalidExternalLink', 'Give each link a label and a full HTTPS address, or remove the unfinished link.'));
+      return;
+    }
+    const previewPath = (revision: string | null) =>
+      `${publicUrl}?preview=draft${revision ? `&version=${revision}` : ''}`;
+    if (openPreview && !hasUnsavedChanges) {
+      setPreviewUrl(previewPath(saved.revision));
       return;
     }
     setBusy(true); setError(''); setMessage('');
@@ -97,18 +114,31 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
       const response = await fetch('/api/site-builder', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ profileId, site: { ...site, published } }),
+        body: JSON.stringify({ profileId, action, revision: saved.revision, ...(editsContent ? { site } : {}) }),
       });
-      const json = await response.json() as { error?: string; warning?: string };
-      if (!response.ok) throw new Error(json.error || 'Could not save website.');
-      setSite(current => ({ ...current, published }));
-      setMessage(published
-        ? 'Website published! The public link is ready to share.'
-        : 'Draft saved. Your website is not publicly visible.');
+      const json = await response.json() as SavedSite & { error?: string; warning?: string };
+      if (!response.ok) throw new Error(json.error || t('siteBuilder.saveSiteFailed', 'Could not save website.'));
+      setSaved(json);
+      setSite(current => action === 'unpublish' ? { ...current, published: false } : json.site);
       if (json.warning) setError(json.warning);
-      if (!published) await loadVideos();
-    } catch (err) { setError(err instanceof Error ? err.message : 'Could not save website.'); }
-    finally { setBusy(false); }
+      if (openPreview) setPreviewUrl(previewPath(json.revision));
+      else setPreviewUrl('');
+      setMessage({
+        draft: t('siteBuilder.privateDraftSaved', 'Private draft saved.'),
+        publish: t('siteBuilder.changesPublished', 'Website changes published.'),
+        unpublish: t('siteBuilder.websiteUnpublished', 'Website unpublished. Your draft is still available.'),
+        restore: t('siteBuilder.publishedLayoutRestored', 'The last published layout was restored to your draft.'),
+      }[action]);
+      if (action === 'unpublish') await loadVideos();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('siteBuilder.saveSiteFailed', 'Could not save website.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function updateBackgroundFrame(target: SiteGraphicTarget, frame: SiteFrame) {
+    setSite(current => ({ ...current, backgroundFrames: { ...current.backgroundFrames, [target]: frame } }));
   }
 
   async function uploadBackground(target: SiteGraphicTarget, file: File) {
@@ -118,7 +148,7 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
       const data = new FormData();
       data.set('profileId', profileId);
       data.set('field', SITE_GRAPHIC_FIELD);
-      data.set('file', file);
+      data.set('file', await compressSiteGraphic(file));
       const response = await fetch('/api/profile/upload-graphic', { method: 'POST', body: data });
       const result: { filename?: string; error?: string } = await response.json();
       if (!response.ok || !result.filename) {
@@ -134,8 +164,10 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
   function removeBackground(target: SiteGraphicTarget) {
     setSite(current => {
       const backgroundImages = { ...current.backgroundImages };
+      const backgroundFrames = { ...current.backgroundFrames };
       delete backgroundImages[target];
-      return { ...current, backgroundImages };
+      delete backgroundFrames[target];
+      return { ...current, backgroundImages, backgroundFrames };
     });
   }
 
@@ -265,9 +297,38 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
           <Link href={`/app/me/profiles?profile=${profile.id}`} className="ih-builder-secondary">{t("siteBuilder.backToProfiles", "Back to profiles")}</Link>
         )}
       </div>
-      {error && <p role="alert" className="ih-builder-alert">{error}</p>}
-      {message && <p role="status" className="ih-builder-success">{message}</p>}
-      {busy && <p className="ih-builder-note" role="status">{t('siteBuilder.savingChanges', 'Saving changes…')}</p>}
+      <div className="ih-builder-publishing">
+        <p role="status" className="ih-builder-status">
+          {busy ? t('siteBuilder.savingChanges', 'Saving changes…') : site.published
+            ? saved.draftDiffers || hasUnsavedChanges
+              ? t('siteBuilder.liveWithDraft', 'Live · Private changes pending')
+              : t('siteBuilder.liveUpToDate', 'Live · Up to date')
+            : hasUnsavedChanges ? t('siteBuilder.draftUnsaved', 'Private draft · Unsaved changes') : t('siteBuilder.privateDraft', 'Private draft')}
+        </p>
+        {message && !hasUnsavedChanges && <p role="status" className="ih-builder-status">{message}</p>}
+        {error && <p role="alert" className="ih-builder-alert">{error}</p>}
+        <div className="ih-builder-publish-buttons">
+          <button disabled={editingLocked || uploading} type="button" onClick={() => void saveSite('draft', true)}>{t('siteBuilder.previewWebsite', 'Preview')}</button>
+          <button disabled={editingLocked || uploading || !hasUnsavedChanges} type="button" onClick={() => void saveSite('draft')}>{t('siteBuilder.savePrivateDraft', 'Save draft')}</button>
+          <button disabled={editingLocked || uploading || profile.verificationStatus !== 'VERIFIED' || !profile.discoverable}
+            className="ih-builder-primary" type="button" onClick={() => void saveSite('publish')}>
+            {t('siteBuilder.publishChanges', 'Publish changes')}
+          </button>
+        </div>
+      </div>
+      {previewUrl && (
+        <section className="ih-builder-visitor-preview" aria-label={t('siteBuilder.visitorPreview', 'Signed-out visitor preview')}>
+          <div className="ih-builder-publish-buttons">
+            <button type="button" aria-pressed={previewWidth === 390} onClick={() => setPreviewWidth(390)}>{t('siteBuilder.phonePreview', 'Phone')}</button>
+            <button type="button" aria-pressed={previewWidth === 1080} onClick={() => setPreviewWidth(1080)}>{t('siteBuilder.desktopPreview', 'Desktop')}</button>
+            <button type="button" onClick={() => setPreviewUrl('')}>{t('siteBuilder.closeVisitorPreview', 'Close preview')}</button>
+          </div>
+          <p className="ih-builder-note">{t('siteBuilder.visitorPreviewHint', 'Private preview of the draft as a signed-out visitor sees it.')}</p>
+          <div className="ih-builder-preview-scroll">
+            <iframe src={previewUrl} data-preview-size={previewWidth === 390 ? 'phone' : 'desktop'} width={previewWidth} title={t('siteBuilder.visitorPreview', 'Signed-out visitor preview')} />
+          </div>
+        </section>
+      )}
       {site.published && publicUrl && !editingLocked && !uploading && (
         <div className="ih-builder-live">
           <a href={publicUrl} rel="noopener noreferrer" target="_blank">{publicUrl}</a>
@@ -275,7 +336,8 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
         </div>
       )}
       <div className="ih-builder-grid">
-        <div className="ih-builder-editor">
+        <details className="ih-builder-editor ih-builder-appearance">
+          <summary>{t('siteBuilder.appearancePanel', 'Appearance')}</summary>
           <div className="ih-builder-step"><h2>{t("siteBuilder.chooseYourLook", "Choose your look")}</h2></div>
           <div className="ih-builder-themes">
             {siteThemes.map(themeId => (
@@ -294,6 +356,9 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
             value={site.pageBackground}
             disabled={editingLocked || uploading}
             hasImage={Boolean(site.backgroundImages.page)}
+            theme={site.theme}
+            frame={siteBackgroundImage(site, profile, 'page') ? site.backgroundFrames.page ?? DEFAULT_SITE_FRAME : undefined}
+            onFrame={frame => updateBackgroundFrame('page', frame)}
             uploading={uploadingBackground === 'page'}
             onUpload={file => uploadBackground('page', file)}
             onRemove={() => removeBackground('page')}
@@ -313,22 +378,7 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
               <option key={layout} value={layout}>{layout === 'banner' ? t('siteBuilder.layoutBanner', 'Banner') : layout === 'centered' ? t('siteBuilder.layoutCentered', 'Centered') : t('siteBuilder.layoutPoster', 'Poster')}</option>
             ))}
           </select>
-          <div className="ih-builder-save">
-            <button disabled={editingLocked || uploading} type="button" onClick={() => saveSite(false)}>{t("siteBuilder.saveDraftUnpublish", "Save draft / Unpublish")}</button>
-            <button disabled={editingLocked || uploading || profile.verificationStatus !== 'VERIFIED' || !profile.discoverable} type="button"
-              className="ih-builder-primary" onClick={() => saveSite(true)}>
-              {site.published ? 'Save & keep published' : 'Publish website'}
-            </button>
-          </div>
-          {!profile.discoverable && (
-            <p className="ih-builder-note" role="status">
-              Your profile is hidden from public discovery. Enable discoverability in profile settings before publishing this website.
-            </p>
-          )}
-          {profile.verificationStatus !== 'VERIFIED' && (
-            <p className="ih-builder-note">{t("siteBuilder.youCanSaveAndCustomize", "You can save and customize right now. Ownership verification must be approved before publishing a public website.")}</p>
-          )}
-        </div>
+        </details>
         <SiteCreatorCanvas
           profile={profile}
           site={site}
@@ -340,6 +390,7 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
           onModuleBackground={(id, background) => setSite(current => ({
             ...current, moduleBackgrounds: { ...current.moduleBackgrounds, [id]: background },
           }))}
+          onFrame={updateBackgroundFrame}
           uploadingBackground={uploadingBackground}
           onUploadBackground={uploadBackground}
           onRemoveBackground={removeBackground}
@@ -347,6 +398,25 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
           onLinksChange={(links) => setSite(current => ({ ...current, links }))}
         />
       </div>
+
+      <details className="ih-builder-editor ih-builder-publication-options">
+        <summary>{t('siteBuilder.publicationOptions', 'Publication options')}</summary>
+        {profile.verificationStatus !== 'VERIFIED' || !profile.discoverable ? (
+          <p className="ih-builder-note">{t('siteBuilder.publishEligibility', 'Publishing requires a verified profile with public discovery enabled.')}</p>
+        ) : null}
+        <div className="ih-builder-save">
+          {saved.hasPublished && (
+            <button type="button" disabled={editingLocked || uploading} onClick={() => {
+              if (window.confirm(t('siteBuilder.confirmRestore', 'Replace this draft with the last published layout?'))) void saveSite('restore');
+            }}>{t('siteBuilder.restorePublished', 'Restore last published layout')}</button>
+          )}
+          {saved.hasPublished && (
+            <button type="button" disabled={editingLocked || uploading} onClick={() => {
+              if (window.confirm(t('siteBuilder.confirmUnpublish', 'Hide this website from visitors?'))) void saveSite('unpublish');
+            }}>{t('siteBuilder.unpublishWebsite', 'Unpublish website')}</button>
+          )}
+        </div>
+      </details>
 
       <div className="ih-builder-video">
         <div className="ih-builder-step"><h2>{t("siteBuilder.uploadAndPublishVideos", "Upload and publish videos")}</h2></div>

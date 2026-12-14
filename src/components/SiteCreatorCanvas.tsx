@@ -2,11 +2,12 @@
 
 import Link from 'next/link';
 import { useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
+import { SiteBackgroundArt } from '@/components/SiteBackgroundArt';
 import { SiteBackgroundSelect } from '@/components/SiteBackgroundSelect';
 import { useI18n } from '@/components/I18nProvider';
 import { formatCalendarDay, formatDoorTime } from '@/lib/format-locale';
 import { micrositeThemeVars } from '@/lib/profile-design';
-import { MAX_SITE_LINKS, isSafeSiteUrl, orderedSiteSections, siteBackgroundImage, siteSectionLabels, type SiteBackground, type SiteConfig, type SiteGraphicTarget, type SiteSectionId } from '@/lib/profile-site';
+import { DEFAULT_SITE_FRAME, MAX_SITE_LINKS, isSafeSiteUrl, orderedSiteSections, siteBackgroundImage, siteSectionLabels, type SiteBackground, type SiteConfig, type SiteGraphicTarget, type SiteFrame, type SiteSectionId } from '@/lib/profile-site';
 
 type PreviewTrack = { hexId: string; title: string; artworkUrl: string | null };
 export type SitePreviewContent = {
@@ -29,7 +30,7 @@ function TrackCard({ track }: { track: PreviewTrack }) {
   );
 }
 
-export function SiteCreatorCanvas({ profile, site, content, videos, disabled, onReorder, onVisibility, onModuleBackground, uploadingBackground, onUploadBackground, onRemoveBackground, onContactChange, onLinksChange }: {
+export function SiteCreatorCanvas({ profile, site, content, videos, disabled, onReorder, onVisibility, onModuleBackground, onFrame, uploadingBackground, onUploadBackground, onRemoveBackground, onContactChange, onLinksChange }: {
   profile: {
     id: string; name: string; type: string; heroImage: string | null; headline: string | null;
     bio: string | null; aboutContent: string | null;
@@ -42,6 +43,7 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
   onReorder: (from: SiteSectionId, to: SiteSectionId) => void;
   onVisibility: (id: SiteSectionId, checked: boolean) => void;
   onModuleBackground: (id: SiteSectionId, background: SiteBackground) => void;
+  onFrame: (target: SiteGraphicTarget, frame: SiteFrame) => void;
   uploadingBackground: SiteGraphicTarget | null;
   onUploadBackground: (target: SiteGraphicTarget, file: File) => Promise<void>;
   onRemoveBackground: (target: SiteGraphicTarget) => void;
@@ -52,7 +54,6 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
   const canvas = useRef<HTMLDivElement>(null);
   const drag = useRef<SiteSectionId | null>(null);
   const [target, setTarget] = useState<SiteSectionId | null>(null);
-  const pageArt = siteBackgroundImage(site, profile, 'page');
   const order = orderedSiteSections(site.sectionOrder, profile.type);
   const label = (id: SiteSectionId) => id === 'shows' && profile.type === 'ARTIST'
     ? t('siteBuilder.upcomingTour', 'Upcoming tour') : siteSectionLabels[id];
@@ -136,9 +137,7 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
       <Link href={editProfile}>{t('siteBuilder.editProfileContent', 'Edit profile content and artwork')}</Link>
       {!content && <p role="status">{t('siteBuilder.previewContentUnavailable', 'Music and tour content could not be loaded. Reload to try again.')}</p>}
       <div className="ih-site ih-builder-canvas" data-site-background={site.pageBackground} ref={canvas} style={micrositeThemeVars(site.theme) as CSSProperties}>
-        {pageArt && (
-          <img className="ih-site-background-art" src={pageArt} alt="" />
-        )}
+        <SiteBackgroundArt site={site} profile={profile} target="page" />
         <header className="ih-site-hero" data-layout={site.heroLayout}>
           {profile.heroImage && <img className="ih-site-hero-image" src={profile.heroImage} alt="" />}
           <div className="ih-site-hero-shade" />
@@ -152,9 +151,7 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
           return (
             <section key={id} data-site-module={id} data-drop-target={target === id || undefined}
               data-site-background={site.moduleBackgrounds[id] ?? 'theme'} className="ih-builder-module">
-              {moduleArt && (
-                <img className="ih-site-background-art" src={moduleArt} alt="" loading="lazy" />
-              )}
+              <SiteBackgroundArt site={site} profile={profile} target={id} />
               <div className="ih-builder-module-toolbar">
                 <button
                   type="button" disabled={disabled} className="ih-builder-drag"
@@ -183,6 +180,9 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
                 value={site.moduleBackgrounds[id] ?? 'theme'}
                 disabled={disabled}
                 hasImage={Boolean(site.backgroundImages[id])}
+                theme={site.theme}
+                frame={moduleArt ? site.backgroundFrames[id] ?? DEFAULT_SITE_FRAME : undefined}
+                onFrame={frame => onFrame(id, frame)}
                 uploading={uploadingBackground === id}
                 onUpload={file => onUploadBackground(id, file)}
                 onRemove={() => onRemoveBackground(id)}

@@ -12,6 +12,13 @@ export const MAX_SITE_LINKS = 12;
 export type SiteSectionId = typeof siteSectionIds[number];
 const siteGraphicTargets = ['page', ...siteSectionIds] as const;
 export type SiteGraphicTarget = typeof siteGraphicTargets[number];
+const siteFrameSchema = z.object({
+  x: z.number().int().min(0).max(100),
+  y: z.number().int().min(0).max(100),
+  zoom: z.number().int().min(100).max(200),
+}).strict();
+export type SiteFrame = z.infer<typeof siteFrameSchema>;
+export const DEFAULT_SITE_FRAME: SiteFrame = { x: 50, y: 50, zoom: 100 };
 export const SITE_GRAPHIC_FIELD = 'siteBackgroundImage';
 const siteGraphicFile = z.string().regex(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.(jpeg|png|gif|webp)$/);
 
@@ -39,6 +46,7 @@ export const siteConfigSchema = z.object({
   pageBackground: z.enum(siteBackgrounds).default('theme'),
   moduleBackgrounds: z.partialRecord(z.enum(siteSectionIds), z.enum(siteBackgrounds)).default({}),
   backgroundImages: z.partialRecord(z.enum(siteGraphicTargets), siteGraphicFile).default({}),
+  backgroundFrames: z.partialRecord(z.enum(siteGraphicTargets), siteFrameSchema).default({}),
   sectionOrder: z.array(z.enum(siteSectionIds)).max(siteSectionIds.length)
     .refine((ids) => new Set(ids).size === ids.length).default([...siteSectionIds]),
   links: z.array(siteLinkSchema).max(MAX_SITE_LINKS).default([]),
@@ -67,6 +75,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   pageBackground: 'theme',
   moduleBackgrounds: {},
   backgroundImages: {},
+  backgroundFrames: {},
   sectionOrder: [...siteSectionIds],
   links: [],
   sections: {
@@ -83,16 +92,44 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   },
 };
 
-export function readProfileSiteConfig(raw: unknown): SiteConfig {
-  const result = siteConfigSchema.safeParse(raw);
-  return result.success ? result.data : {
+const storedSiteSchema = siteConfigSchema.extend({
+  draft: siteConfigSchema.optional(),
+  revision: z.string().uuid().optional(),
+  hasPublished: z.boolean().optional(),
+});
+
+export type SiteAction = 'draft' | 'publish' | 'unpublish' | 'restore';
+
+export function newProfileSite(type?: string): SiteConfig {
+  const leading: SiteSectionId[] = type === 'VENUE' ? ['shows', 'contact']
+    : type === 'ARTIST' ? ['release', 'shows'] : [];
+  return {
     ...DEFAULT_SITE_CONFIG,
     moduleBackgrounds: {},
     backgroundImages: {},
-    sections: { ...DEFAULT_SITE_CONFIG.sections },
-    sectionOrder: [...siteSectionIds],
+    backgroundFrames: {},
+    sections: { ...DEFAULT_SITE_CONFIG.sections, release: type === 'ARTIST', contact: type === 'VENUE' },
+    sectionOrder: [...new Set([...leading, ...siteSectionIds])],
     links: [],
   };
+}
+
+export function readSiteWorkspace(raw: unknown, type?: string) {
+  const result = storedSiteSchema.safeParse(raw);
+  if (!result.success) {
+    const live = newProfileSite(type);
+    return { live, draft: live, revision: null, hasPublished: false };
+  }
+  const { draft, revision, hasPublished, ...live } = result.data;
+  return { live, draft: { ...(draft ?? live), published: live.published }, revision: revision ?? null, hasPublished: hasPublished ?? live.published };
+}
+
+export function readProfileSiteConfig(raw: unknown): SiteConfig {
+  return readSiteWorkspace(raw).live;
+}
+
+export function siteHasChanges(site: SiteConfig, baseline: SiteConfig) {
+  return JSON.stringify({ ...site, published: false }) !== JSON.stringify({ ...baseline, published: false });
 }
 
 export function siteBackgroundImage(

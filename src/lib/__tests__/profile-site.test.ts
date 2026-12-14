@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { formatDoorTime } from '@/lib/format-locale';
-import { DEFAULT_SITE_CONFIG, isPublicSiteEligible, isSafeSiteUrl, moveSiteSection, orderedSiteSections, readProfileSiteConfig, siteBackgroundImage, siteConfigSchema } from '@/lib/profile-site';
+import { DEFAULT_SITE_CONFIG, isPublicSiteEligible, isSafeSiteUrl, moveSiteSection, newProfileSite, orderedSiteSections, readProfileSiteConfig, siteBackgroundImage, siteConfigSchema } from '@/lib/profile-site';
 
 describe('artist and venue public sites', () => {
   it('starts unpublished with contact hidden', () => {
@@ -33,6 +33,17 @@ describe('artist and venue public sites', () => {
     expect(orderedSiteSections(['release', 'request', 'music', 'links'], 'VENUE'))
       .toEqual(['request', 'links', 'about', 'shows', 'videos', 'merch', 'contact', 'hype']);
     expect(siteConfigSchema.safeParse({ ...DEFAULT_SITE_CONFIG, sectionOrder: ['links', 'links'] }).success).toBe(false);
+  });
+  it('starts new artists and venues with their own module order', () => {
+    expect(newProfileSite('ARTIST').sectionOrder.slice(0, 2)).toEqual(['release', 'shows']);
+    expect(newProfileSite('ARTIST').sections.release).toBe(true);
+    expect(newProfileSite('VENUE').sectionOrder.slice(0, 2)).toEqual(['shows', 'contact']);
+    expect(newProfileSite('VENUE').contactUrl).toBe('');
+  });
+  it('accepts bounded crop and focal point settings', () => {
+    const config = { ...DEFAULT_SITE_CONFIG, backgroundFrames: { shows: { x: 0, y: 100, zoom: 130 } } };
+    expect(siteConfigSchema.parse(config).backgroundFrames).toEqual(config.backgroundFrames);
+    expect(siteConfigSchema.safeParse({ ...config, backgroundFrames: { shows: { x: 101, y: 25, zoom: 100 } } }).success).toBe(false);
   });
   it('accepts labeled HTTPS links and rejects unsafe destinations', () => {
     const base = { ...DEFAULT_SITE_CONFIG, heroLayout: 'poster' };

@@ -4,13 +4,15 @@ import { cache, type CSSProperties } from 'react';
 import { micrositeThemeVars } from '@/lib/profile-design';
 import { readProfileSiteContent } from '@/lib/profile-site-content';
 import { auth } from '@/lib/auth';
+import { SiteBackgroundArt } from '@/components/SiteBackgroundArt';
+import { canManageOwnedResource } from '@/lib/permissions';
 import { SiteRecommend } from '@/components/SiteRecommend';
 import { HypeButton } from '@/components/HypeButton';
 import { getLocale } from '@/lib/i18n/server';
 import { formatCalendarDay, formatDate, formatDoorTime, formatNumber } from '@/lib/format-locale';
 import { notFound } from 'next/navigation';
 import { db } from '@/lib/db';
-import { readProfileSiteConfig, isSafeSiteContactUrl, isSafeSiteUrl, isPublicSiteEligible, orderedSiteSections, siteBackgroundImage, siteSectionLabels, type SiteSectionId } from '@/lib/profile-site';
+import { readProfileSiteConfig, readSiteWorkspace, isSafeSiteContactUrl, isSafeSiteUrl, isPublicSiteEligible, orderedSiteSections, siteSectionLabels, type SiteSectionId } from '@/lib/profile-site';
 import { shouldHideDemoContent, isDemoUser } from '@/lib/runtime-flags';
 import { SiteVideoPlayer } from './SiteVideoPlayer';
 import './site.css';
@@ -18,7 +20,7 @@ import './site.css';
 export const dynamic = 'force-dynamic';
 
 // Share the eligibility lookup between metadata and rendering within a request.
-const getPublishedSite = cache(async (slug: string) => {
+const getSiteProfile = cache(async (slug: string) => {
   const profile = await db.profile.findUnique({
     where: { slug },
     select: {
@@ -30,15 +32,32 @@ const getPublishedSite = cache(async (slug: string) => {
     },
   });
   if (!profile || !['ARTIST', 'VENUE'].includes(profile.type)) return null;
-  const site = readProfileSiteConfig(profile.siteConfig);
-  if (!site.published || !isPublicSiteEligible(profile)) return null;
   if (shouldHideDemoContent() && isDemoUser(profile.owner)) return null;
-  return { profile, site };
+  return profile;
 });
 
-export async function generateMetadata({
-  params,
-}: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+async function getPublishedSite(slug: string) {
+  const profile = await getSiteProfile(slug);
+  if (!profile || !isPublicSiteEligible(profile)) return null;
+  const site = readProfileSiteConfig(profile.siteConfig);
+  return site.published ? { profile, site } : null;
+}
+
+async function getDraftPreview(slug: string) {
+  const session = await auth();
+  if (!session?.user?.id) return null;
+  const profile = await getSiteProfile(slug);
+  if (!profile || !canManageOwnedResource(session, profile.ownerId)) return null;
+  return { profile, site: readSiteWorkspace(profile.siteConfig, profile.type).draft };
+}
+
+type SitePageProps = {
+  params: Promise<{ slug: string }>;
+  searchParams?: Promise<{ preview?: string }>;
+};
+
+export async function generateMetadata({ params, searchParams }: SitePageProps): Promise<Metadata> {
+  if ((await searchParams)?.preview === 'draft') return { title: 'Private website preview', robots: { index: false, follow: false } };
   const { slug } = await params;
   const page = await getPublishedSite(slug);
   if (!page) return { title: 'Page not found', robots: { index: false } };
@@ -54,17 +73,16 @@ export async function generateMetadata({
   };
 }
 
-export default async function ProfileSite({
-  params,
-}: { params: Promise<{ slug: string }> }) {
+export default async function ProfileSite({ params, searchParams }: SitePageProps) {
   const { slug } = await params;
-  const result = await getPublishedSite(slug);
+  const preview = (await searchParams)?.preview === 'draft';
+  const result = preview ? await getDraftPreview(slug) : await getPublishedSite(slug);
   if (!result) notFound();
   const { profile, site } = result;
   const [locale, { events, tracks, videos, release }, session] = await Promise.all([
     getLocale(),
     readProfileSiteContent(profile, site.sections),
-    site.sections.hype || site.sections.request ? auth() : Promise.resolve(null),
+    !preview && (site.sections.hype || site.sections.request) ? auth() : Promise.resolve(null),
   ]);
 
   const viewerId = session?.user?.id;
@@ -73,7 +91,6 @@ export default async function ProfileSite({
     where: { userId_profileId: { userId: viewerId, profileId: profile.id } },
     select: { createdAt: true },
   }).catch(() => null) : null;
-  const pageArt = siteBackgroundImage(site, profile, 'page');
   const contactUrl = site.sections.contact && isSafeSiteContactUrl(site.contactUrl) ? site.contactUrl : '';
   const about = site.sections.about ? profile.aboutContent || profile.bio : null;
   const tagline = site.tagline || profile.headline;
@@ -96,9 +113,7 @@ export default async function ProfileSite({
 
   return (
     <main className={`ih-site ih-site--${site.theme}`} data-site-background={site.pageBackground} style={micrositeThemeVars(site.theme) as CSSProperties}>
-      {pageArt && (
-        <img className="ih-site-background-art" src={pageArt} alt="" />
-      )}
+      <SiteBackgroundArt site={site} profile={profile} target="page" />
       <div className="ih-site-inner">
         <nav className="ih-site-nav" aria-label="Website navigation">
           <Link prefetch={false} href="/" className="ih-site-brand">iHYPE<span> / Sites</span></Link>
@@ -117,19 +132,16 @@ export default async function ProfileSite({
             <div className="ih-site-hero-actions">
               {visible.shows && <a className="ih-site-button" href="#shows">{profile.type === 'ARTIST' ? 'See upcoming tour' : 'See upcoming shows'}</a>}
               {tracks.length > 0 && <a className="ih-site-button" href="#music">Listen to music</a>}
-              {contactUrl && <a className="ih-site-button ih-site-button--outline" href={contactUrl} rel="noopener noreferrer">Contact us</a>}
+              {contactUrl && <a className="ih-site-button ih-site-button--outline" href={contactUrl} target={preview ? '_blank' : undefined} rel="noopener noreferrer">Contact us</a>}
               {merchUrl && site.sections.merch && <a className="ih-site-button ih-site-button--outline" href={merchUrl} target="_blank" rel="noopener noreferrer">Shop merch</a>}
             </div>
           </div>
         </header>
 
         {order.map((id) => {
-          const moduleArt = siteBackgroundImage(site, profile, id);
           return (
             <section key={id} id={id} data-site-background={site.moduleBackgrounds[id] ?? 'theme'} className={id === 'merch' || id === 'contact' ? 'ih-site-section ih-site-contact' : 'ih-site-section'}>
-              {moduleArt && (
-                <img className="ih-site-background-art" src={moduleArt} alt="" loading="lazy" />
-              )}
+              <SiteBackgroundArt site={site} profile={profile} target={id} />
               {id === 'about' && (<>
                   <h2>About {profile.name}</h2>
                   <p className="ih-site-copy">{about}</p>
@@ -191,7 +203,7 @@ export default async function ProfileSite({
               {id === 'contact' && (
                 <>
                   <h2>{siteSectionLabels.contact}</h2>
-                  <a className="ih-site-button" href={contactUrl} rel="noopener noreferrer">Contact {profile.name} ↗</a>
+                  <a className="ih-site-button" href={contactUrl} target={preview ? '_blank' : undefined} rel="noopener noreferrer">Contact {profile.name} ↗</a>
                 </>
               )}
               {id === 'release' && release && (
@@ -212,7 +224,7 @@ export default async function ProfileSite({
                   <summary><h2>{profile.type === 'VENUE' ? 'Recommend an artist' : 'Recommend a venue'}</h2></summary>
                   <p className="ih-site-copy">Adds to the artist and venue’s stats and sends a notification. Only your saved city, state or province, and country may be shared.</p>
                   {viewerId ? <SiteRecommend profileId={profile.id} kind={profile.type === 'VENUE' ? 'venue' : 'artist'} /> : (
-                    <Link className="ih-site-button" href={`/login?callbackUrl=${encodeURIComponent(`/site/${profile.slug}#request`)}`}>
+                    <Link className="ih-site-button" target={preview ? '_blank' : undefined} rel="noopener noreferrer" href={`/login?callbackUrl=${encodeURIComponent(`/site/${profile.slug}#request`)}`}>
                       Sign in to recommend
                     </Link>
                   )}
@@ -229,7 +241,7 @@ export default async function ProfileSite({
                     <>
                       <p className="ih-site-copy">{formatNumber(locale, profile.hypeCount)} Hypes</p>
                       {!viewerId && (
-                        <Link className="ih-site-button" href={`/login?callbackUrl=${encodeURIComponent(`/site/${profile.slug}#hype`)}`}>
+                        <Link className="ih-site-button" target={preview ? '_blank' : undefined} rel="noopener noreferrer" href={`/login?callbackUrl=${encodeURIComponent(`/site/${profile.slug}#hype`)}`}>
                           Sign in to Hype
                         </Link>
                       )}

@@ -8,7 +8,7 @@ vi.mock('@/lib/db', () => ({
     show: { findMany: vi.fn(async () => []) },
     artistMediaAsset: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
     availabilityDate: { findMany: vi.fn(async () => []) },
-    profile: { findUnique: vi.fn(), update: vi.fn() },
+    profile: { findUnique: vi.fn(), updateMany: vi.fn() },
     profileVideo: {
       count: vi.fn(), create: vi.fn(), update: vi.fn(),
       delete: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(),
@@ -41,7 +41,7 @@ import { DEFAULT_SITE_CONFIG } from '@/lib/profile-site';
 
 const stub = (fn: unknown) => fn as ReturnType<typeof vi.fn>;
 const profileFind = stub(db.profile.findUnique);
-const profileUpdate = stub(db.profile.update);
+const profileUpdate = stub(db.profile.updateMany);
 const videoCreate = stub(db.profileVideo.create);
 const videoCount = stub(db.profileVideo.count);
 const videoUpdate = stub(db.profileVideo.update);
@@ -70,6 +70,12 @@ const requestForSite = (published: boolean) => new Request('https://ihype.org/ap
   }),
 });
 
+const editSite = (action: string, site?: typeof DEFAULT_SITE_CONFIG, revision: string | null = null) =>
+  new Request('https://ihype.org/api/site-builder', {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ profileId: profile.id, action, site, revision }),
+  });
+
 const requestForVideo = (overrides: Record<string, unknown> = {}, headers: Record<string, string> = {}) =>
   new Request('https://ihype.org/api/site-videos', {
     method: 'POST',
@@ -90,7 +96,7 @@ beforeEach(() => {
   ownerAllowed.mockReturnValue(true);
   rateLimit.mockResolvedValue({ allowed: true });
   profileFind.mockResolvedValue(profile);
-  profileUpdate.mockResolvedValue({});
+  profileUpdate.mockResolvedValue({ count: 1 });
   videoCount.mockResolvedValue(0);
   videoCreate.mockResolvedValue({ id: 'video-1' });
   videoUpdate.mockResolvedValue({});
@@ -123,6 +129,36 @@ describe('Artist/venue site and video integration boundaries', () => {
     expect(profileUpdate).toHaveBeenCalledWith(expect.objectContaining({
       data: { siteConfig: expect.objectContaining({ published: false }) },
     }));
+  });
+
+  it('saves drafts without changing the live layout or revoking public video', async () => {
+    profileFind.mockResolvedValueOnce({ ...profile, siteConfig: { ...DEFAULT_SITE_CONFIG, published: true, tagline: 'Live headline' } });
+    const response = await saveSite(editSite('draft', { ...DEFAULT_SITE_CONFIG, tagline: 'Private headline' }));
+    expect(await response.json()).toMatchObject({ site: { tagline: 'Private headline', published: true }, draftDiffers: true });
+    expect(profileUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      data: { siteConfig: expect.objectContaining({ published: true, tagline: 'Live headline', draft: expect.objectContaining({ tagline: 'Private headline' }) }) },
+    }));
+    expect(videoList).not.toHaveBeenCalled();
+  });
+
+  it('restores the previous public layout to a draft without republishing a hidden site', async () => {
+    const revision = '19fca25a-670c-48bb-8add-032cc22f43d9';
+    profileFind.mockResolvedValueOnce({ ...profile, siteConfig: {
+      ...DEFAULT_SITE_CONFIG, tagline: 'Last public', hasPublished: true, revision,
+      draft: { ...DEFAULT_SITE_CONFIG, tagline: 'Private changes' },
+    } });
+    const response = await saveSite(editSite('restore', undefined, revision));
+    expect(await response.json()).toMatchObject({ site: { tagline: 'Last public', published: false }, hasPublished: true, url: null });
+    expect(videoList).not.toHaveBeenCalled();
+  });
+
+  it('refuses stale editor revisions and concurrent writes', async () => {
+    const stale = '19fca25a-670c-48bb-8add-032cc22f43d9';
+    expect((await saveSite(editSite('draft', DEFAULT_SITE_CONFIG, stale))).status).toBe(409);
+    expect(profileUpdate).not.toHaveBeenCalled();
+    profileUpdate.mockResolvedValueOnce({ count: 0 });
+    expect((await saveSite(editSite('publish', DEFAULT_SITE_CONFIG))).status).toBe(409);
+    expect(videoList).not.toHaveBeenCalled();
   });
 
   it('blocks publishing unverified or undiscoverable identities, while keeping drafts available', async () => {
