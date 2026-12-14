@@ -52,6 +52,19 @@ describe('private site preview', () => {
     expect(await generateMetadata(previewProps)).toMatchObject({ robots: { index: false, follow: false } });
   });
 
+  it('simulates a signed-in creator with disabled actions on the private preview only', async () => {
+    mocks.auth.mockResolvedValue({ user: { id: 'owner-1' } });
+    const props = { ...publicProps, searchParams: Promise.resolve({ preview: 'draft', audience: 'creator' }) };
+    const markup = renderToStaticMarkup(await ProfileSite(props));
+    expect(markup).toContain('Use Recommend to suggest a booking.');
+    expect(markup).toContain('disabled="">Find a venue');
+    expect(markup).not.toContain('Sign in to Hype');
+    const liveMarkup = renderToStaticMarkup(await ProfileSite({
+      ...publicProps, searchParams: Promise.resolve({ audience: 'creator' }),
+    }));
+    expect(liveMarkup).not.toContain('Use Recommend to suggest a booking.');
+  });
+
   it('renders a single primary action and the saved compact layout', async () => {
     mocks.auth.mockResolvedValue({ user: { id: 'owner-1' } });
     mocks.findUnique.mockResolvedValue({ ...profile, siteConfig: { ...profile.siteConfig, draft: {

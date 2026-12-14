@@ -34,7 +34,7 @@ function TrackCard({ track, artwork = true }: { track: PreviewTrack; artwork?: b
   );
 }
 
-export function SiteCreatorCanvas({ profile, site, content, videos, disabled, onReorder, onVisibility, onFeaturedShow, onFeaturedRelease, onModuleLayout, onModuleBackground, onFrame, uploadingBackground, onUploadBackground, onRemoveBackground, onContactChange, onLinksChange }: {
+export function SiteCreatorCanvas({ profile, site, content, videos, disabled, onReorder, onVisibility, featureSettings, onFeaturedShow, onFeaturedRelease, onModuleLayout, onModuleBackground, onFrame, uploadingBackground, onUploadBackground, onRemoveBackground, onContactChange, onLinksChange }: {
   profile: {
     id: string; name: string; type: string; heroImage: string | null; headline: string | null;
     bio: string | null; aboutContent: string | null;
@@ -46,6 +46,7 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
   disabled: boolean;
   onReorder: (from: SiteSectionId, to: SiteSectionId) => void;
   onVisibility: (id: SiteSectionId, checked: boolean) => void;
+  featureSettings?: (section: 'shows' | 'release') => ReactNode;
   onFeaturedShow: (id: string) => void;
   onFeaturedRelease: (id: string) => void;
   onModuleLayout: <M extends keyof SiteConfig['moduleLayouts']>(module: M, layout: SiteConfig['moduleLayouts'][M]) => void;
@@ -314,6 +315,7 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
               <details className="ih-builder-module-settings" id={`site-settings-${id}`}>
                 <summary>{t('siteBuilder.moduleSettings', 'Settings')}</summary>
                 {layoutSettings[id]}
+                {(id === 'shows' || id === 'release') && featureSettings?.(id)}
                 <SiteBackgroundSelect
                   label={t('siteBuilder.moduleBackground', 'Module background')}
                   context={label(id)}

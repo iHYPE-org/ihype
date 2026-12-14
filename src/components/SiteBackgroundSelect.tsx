@@ -75,8 +75,27 @@ export function SiteBackgroundSelect({ label, context, value, disabled, uploadin
                 onChange={event => onFrame({ ...frame, [axis]: Number(event.target.value) })} />
             </label>
           ))}
-          <small>{t('siteBuilder.artworkContrastEstimate', 'Estimated minimum text contrast over the image: {ratio}:1')
-            .replace('{ratio}', siteArtworkContrast(theme).toFixed(1))}</small>
+          <label className="ih-builder-crop">
+            <span>Text overlay · {frame.overlay ?? 87}%</span>
+            <input type="range" min={50} max={100} value={frame.overlay ?? 87} disabled={disabled}
+              onChange={event => onFrame({ ...frame, overlay: Number(event.target.value) })} />
+          </label>
+          <label>
+            <input type="checkbox" checked={Boolean(frame.mobile)} disabled={disabled}
+              onChange={event => onFrame({ ...frame, mobile: event.target.checked ? { x: frame.x, y: frame.y, zoom: frame.zoom } : undefined })} />
+            Separate phone crop
+          </label>
+          {frame.mobile && (['x', 'y', 'zoom'] as const).map(axis => (
+            <label key={axis} className="ih-builder-crop">
+              <span>Phone {axis === 'x' ? 'horizontal focus' : axis === 'y' ? 'vertical focus' : 'zoom'} · {frame.mobile![axis]}%</span>
+              <input type="range" min={axis === 'zoom' ? 100 : 0} max={axis === 'zoom' ? 200 : 100}
+                value={frame.mobile![axis]} disabled={disabled} onChange={event => {
+                  if (frame.mobile) onFrame({ ...frame, mobile: { ...frame.mobile, [axis]: Number(event.target.value) } });
+                }} />
+            </label>
+          ))}
+          <small role={siteArtworkContrast(theme, frame.overlay) < 4.5 ? 'status' : undefined}>{t('siteBuilder.artworkContrastEstimate', 'Estimated minimum text contrast over the image: {ratio}:1')
+            .replace('{ratio}', siteArtworkContrast(theme, frame.overlay).toFixed(1))}{siteArtworkContrast(theme, frame.overlay) < 4.5 && ' · Increase the text overlay for better readability.'}</small>
         </details>
       )}
     </div>

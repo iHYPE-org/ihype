@@ -45,10 +45,12 @@ export function checkSiteDraft(site: SiteConfig, profile: {
       checks.push({ code: 'primary', target: 'ih-builder-primary-action' });
     }
   }
-  if (siteArtworkContrast(site.theme) < 4.5) {
-    if (siteBackgroundImage(site, profile, 'page')) checks.push({ code: 'contrast', target: 'ih-builder-appearance' });
-    for (const id of orderedSiteSections(site.sectionOrder, profile.type)) {
-      if (site.sections[id] && siteBackgroundImage(site, profile, id)) checks.push({ code: 'contrast', target: `site-settings-${id}` });
+  if (siteBackgroundImage(site, profile, 'page') && siteArtworkContrast(site.theme, site.backgroundFrames.page?.overlay) < 4.5) {
+    checks.push({ code: 'contrast', target: 'ih-builder-appearance' });
+  }
+  for (const id of orderedSiteSections(site.sectionOrder, profile.type)) {
+    if (site.sections[id] && siteBackgroundImage(site, profile, id) && siteArtworkContrast(site.theme, site.backgroundFrames[id]?.overlay) < 4.5) {
+      checks.push({ code: 'contrast', target: `site-settings-${id}` });
     }
   }
   return checks;

@@ -47,7 +47,7 @@ describe('website recommendations', () => {
     expect(mocks.locate).not.toHaveBeenCalled();
     expect(mocks.create).toHaveBeenCalledWith({ data: expect.objectContaining({
       artistProfileId, venueProfileId, requesterCity: 'Portland', requesterStateRegion: 'Maine',
-      requesterLatitude: null, requesterLongitude: null, notifyOnBooking: false, note: undefined,
+      requesterLatitude: null, requesterLongitude: null, notifyOnBooking: false, note: undefined, fromWebsite: true,
     }) });
     expect(mocks.notify.mock.calls.map(call => call[0])).toEqual(['venue-owner', 'artist-owner']);
     expect(JSON.stringify(mocks.notify.mock.calls)).toContain('Portland, Maine, US');

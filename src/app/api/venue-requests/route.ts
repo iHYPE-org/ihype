@@ -207,6 +207,7 @@ export async function POST(request: Request) {
         artistName: artistProfileName || body.artistName || 'Unknown artist',
         note: body.note || undefined,
         notifyOnBooking: body.notifyOnBooking,
+        fromWebsite: body.recommendationOnly === true,
         ...requesterLocation,
       }
     });
