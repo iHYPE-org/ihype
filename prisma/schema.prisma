@@ -508,6 +508,7 @@ model ArtistMediaAsset {
   hexId            String    @unique
   title            String
   notes            String?
+  lyrics           String?
   originalFileName String
   mimeType         String
   fileSizeBytes    Int

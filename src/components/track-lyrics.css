@@ -1,0 +1,34 @@
+.track-lyrics {
+  margin-block: 16px;
+}
+.track-lyrics summary {
+  align-content: center;
+  cursor: pointer;
+  font-weight: 700;
+  min-height: 44px;
+}
+.track-lyrics-lines {
+  position: relative;
+  overflow: auto;
+  max-block-size: 15rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.track-lyrics-lines button {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px;
+  border: 0;
+  border-inline-start: 2px solid transparent;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+.track-lyrics-lines button[aria-current="true"] {
+  border-inline-start-color: var(--accent);
+  font-weight: 800;
+}

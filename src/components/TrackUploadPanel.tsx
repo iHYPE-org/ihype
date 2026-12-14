@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useI18n } from '@/components/I18nProvider';
+import { MAX_LYRICS_LENGTH, parseTrackLyrics } from '@/lib/track-lyrics';
 import { measureFileLoudness } from '@/lib/measure-upload-loudness';
 
 type ScanLayer = {
@@ -44,6 +45,7 @@ export function TrackUploadPanel({
   const router = useRouter();
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
+  const [lyrics, setLyrics] = useState('');
   const [freeUseEnabled, setFreeUseEnabled] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [artworkFile, setArtworkFile] = useState<File | null>(null);
@@ -95,6 +97,10 @@ export function TrackUploadPanel({
   }, [scanLayers]);
 
   async function submit() {
+    if (!parseTrackLyrics(lyrics)) {
+      setError(t('trackUploadPanel.invalidLyricTiming', 'Use plain lyrics or add an increasing timestamp to each lyric line.'));
+      return;
+    }
     if (!file) { setError(t('trackUploadPanel.chooseAudioFileError', 'Choose an audio file first.')); return; }
     if (!title.trim()) { setError(t('trackUploadPanel.giveTrackTitleError', 'Give the track a title.')); return; }
     if (releaseMode === 'schedule' && (!releaseAt || Number.isNaN(new Date(releaseAt).getTime()))) {
@@ -118,6 +124,7 @@ export function TrackUploadPanel({
       formData.set('profileId', profileId);
       formData.set('title', title.trim());
       formData.set('notes', notes.trim());
+      if (lyrics.trim()) formData.set('lyrics', lyrics);
       formData.set('freeUseEnabled', String(freeUseEnabled));
       formData.set('file', file);
       if (artworkFile) formData.set('artwork', artworkFile);
@@ -144,6 +151,7 @@ export function TrackUploadPanel({
       setScanLayers(data.scan ?? []);
       setTitle('');
       setNotes('');
+      setLyrics('');
       setFreeUseEnabled(false);
       setFile(null);
       setArtworkFile(null);
@@ -217,6 +225,18 @@ export function TrackUploadPanel({
           rows={2}
           value={notes}
         />
+        <label>
+          {t('trackUploadPanel.lyricsLabel', 'Lyrics (optional)')}
+          <textarea
+            className="field"
+            disabled={submitting}
+            maxLength={MAX_LYRICS_LENGTH}
+            onChange={(event) => setLyrics(event.target.value)}
+            rows={5}
+            value={lyrics}
+          />
+          <small>{t('trackUploadPanel.lyricsTimingHelp', 'Type or paste lyrics. To sync them, start each line with a timestamp like [00:12.500] in playback order.')}</small>
+        </label>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: '0.9375rem' }}>
           <span style={{ fontWeight: 600 }}>{t('trackUploadPanel.releaseLabel', 'Release')}</span>
           {(['now', 'schedule'] as const).map((mode) => (

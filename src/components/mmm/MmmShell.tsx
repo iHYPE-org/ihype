@@ -10,6 +10,7 @@ import { MmmSheet } from '@/components/mmm/MmmSheet';
 import { MmmGettingStarted } from '@/components/mmm/MmmGettingStarted';
 import { MmmPlayIntentProvider } from '@/components/mmm/MmmPlayIntent';
 import { MmmStationsProvider } from '@/components/mmm/MmmStations';
+import { TrackLyrics } from '@/components/TrackLyrics';
 import { useMediaPlayer, useMediaPlayerClock } from '@/components/GlobalMediaPlayer';
 import { defaultStationSlug, toQueue, type PlayableRow } from '@/lib/mmm-play';
 import { isMmmDetailPath, moduleForPath } from '@/lib/mmm-nav';
@@ -90,6 +91,7 @@ function ClockedFullPlayer({
     <MmmFullPlayer
       {...props}
       durationSeconds={duration}
+      lyrics={props.addTarget ? <TrackLyrics key={props.addTarget.mediaId} mediaId={props.addTarget.mediaId} currentTime={currentTime} onSeek={seekTo} /> : null}
       onSeek={(value) => { if (duration > 0) seekTo((value / 100) * duration); }}
       progress={duration > 0 ? (currentTime / duration) * 100 : 0}
     />

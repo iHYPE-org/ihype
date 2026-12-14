@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { MmmPlayerTrack } from '@/components/mmm/MmmShell';
 import { useI18n } from '@/components/I18nProvider';
 
@@ -198,6 +198,7 @@ export function MmmFullPlayer({
   durationSeconds,
   faved,
   history = [],
+  lyrics,
   hypeLabel,
   hypeLocked,
   hyped,
@@ -232,6 +233,7 @@ export function MmmFullPlayer({
   faved: boolean;
   /** Already played, most recent first. Same list as `queue`, cut at the index. */
   history?: MmmPlayerTrack[];
+  lyrics?: ReactNode;
   hypeLabel?: string;
   hypeLocked?: boolean;
   hyped: boolean;
@@ -478,6 +480,8 @@ export function MmmFullPlayer({
           />
           <span className="mmm-full-clock" data-right="">{Math.round(volume)}%</span>
         </div>
+
+        {lyrics}
 
         {onSearch ? (
           /* Search leaves for discovery rather than filtering in place: this

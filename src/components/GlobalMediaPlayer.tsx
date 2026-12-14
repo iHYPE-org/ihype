@@ -16,6 +16,7 @@ import dynamic from 'next/dynamic';
 import { usePlayerKeyboard } from '@/lib/usePlayerKeyboard';
 import { useI18n } from '@/components/I18nProvider';
 import { resolvePlaybackFailure } from '@/lib/player-recovery';
+import { TrackLyrics } from '@/components/TrackLyrics';
 import { resolvePlaybackGain } from '@/lib/track-gain';
 
 /* Loaded only when the public pages' player sheet opens (2026-09-24, DESIGN_SYNC
@@ -139,8 +140,8 @@ type PersistedPlayerState = {
 
 const STORAGE_KEY = 'ihype-global-media-player';
 
-function persistableTrack({ id, title, artistName, url, artistProfileSlug, loudnessLufs, truePeakDbtp }: MediaTrack): MediaTrack {
-  return { id, title, artistName, url, artistProfileSlug, loudnessLufs, truePeakDbtp };
+function persistableTrack({ id, title, artistName, url, mediaId, artistProfileSlug, loudnessLufs, truePeakDbtp }: MediaTrack): MediaTrack {
+  return { id, title, artistName, url, mediaId, artistProfileSlug, loudnessLufs, truePeakDbtp };
 }
 
 /** The absolute URL a media element reports back from `.src` for `url`. */
@@ -1052,6 +1053,8 @@ export function SitePlayerDock() {
             </button>
             <FanPlaylistManager currentTrack={currentTrack} playTrack={playTrack} />
           </div>
+
+          <TrackLyrics key={currentTrack.mediaId ?? currentTrack.id} mediaId={currentTrack.mediaId ?? currentTrack.id} currentTime={currentTime} onSeek={seekTo} />
 
           <PlayerQueuePanel
             panel={panel}
