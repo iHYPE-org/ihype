@@ -4,6 +4,7 @@ import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { canManageOwnedResource } from '@/lib/permissions';
 import { ProfileSiteBuilder } from '@/components/ProfileSiteBuilder';
+import '@/app/site/[slug]/site.css';
 import './site-builder.css';
 
 export const dynamic = 'force-dynamic';

@@ -16,7 +16,7 @@ type VenueLists = { loved: VenueOption[]; nearby: VenueOption[]; matches: VenueO
  * The venue lists come from /api/venue-requests/venues (follows, nearby by
  * the fan's location, and a name search); the submit is /api/venue-requests.
  */
-export function ArtistRequestForm({ artistProfileId, artistName }: { artistProfileId: string; artistName: string }) {
+export function ArtistRequestForm({ artistProfileId, artistName, followedOnly = false }: { artistProfileId: string; artistName: string; followedOnly?: boolean }) {
   const { t } = useI18n();
   const [lists, setLists] = useState<VenueLists | null>(null);
   const [query, setQuery] = useState('');
@@ -54,21 +54,27 @@ export function ArtistRequestForm({ artistProfileId, artistName }: { artistProfi
     setPending(true);
     setMessage(null);
     setFailed(false);
-    const res = await fetch('/api/venue-requests', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ venueProfileId: venueId, requesterType: 'LISTENER', artistProfileId, note: note.trim() || undefined, notifyOnBooking }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok) {
-      setNote('');
-      setVenueId(null);
-      setMessage(t('artistRequestForm.sent', 'Sent. The venue sees it on their demand radar, and the artist sees where fans want them.'));
-    } else {
+    try {
+      const res = await fetch('/api/venue-requests', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ venueProfileId: venueId, requesterType: 'LISTENER', artistProfileId, note: note.trim() || undefined, notifyOnBooking }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setNote('');
+        setVenueId(null);
+        setMessage(t('artistRequestForm.sent', 'Sent. The venue sees it on their demand radar, and the artist sees where fans want them.'));
+      } else {
+        setFailed(true);
+        setMessage(data.error ?? t('artistRequestForm.errorCouldNotSend', 'Could not send this request.'));
+      }
+    } catch {
       setFailed(true);
-      setMessage(data.error ?? t('artistRequestForm.errorCouldNotSend', 'Could not send this request.'));
+      setMessage(t('artistRequestForm.errorCouldNotSend', 'Could not send this request.'));
+    } finally {
+      setPending(false);
     }
-    setPending(false);
   }
 
   const groups: { id: string; label: string; venues: VenueOption[] }[] = lists
@@ -76,27 +82,31 @@ export function ArtistRequestForm({ artistProfileId, artistName }: { artistProfi
         { id: 'loved', label: t('artistRequestForm.lovedLabel', 'Venues you follow'), venues: lists.loved },
         { id: 'nearby', label: lists.location.city ? `${t('artistRequestForm.nearLabel', 'Near')} ${lists.location.city}` : t('artistRequestForm.nearYouLabel', 'Near you'), venues: lists.nearby },
         { id: 'matches', label: t('artistRequestForm.matchesLabel', 'Matches'), venues: lists.matches },
-      ].filter((group) => group.venues.length > 0)
+      ].filter((group) => group.venues.length > 0 && (!followedOnly || group.id === 'loved'))
     : [];
   const nothing = lists !== null && groups.length === 0;
 
   return (
     <form className="arf-form" onSubmit={submit}>
-      <label className="arf-label" htmlFor="arf-search">{t('artistRequestForm.searchLabel', 'Which venue?')}</label>
-      <input
-        id="arf-search"
-        className="arf-search"
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder={t('artistRequestForm.searchPlaceholder', 'Search venues by name, or pick one below')}
-        type="search"
-        value={query}
-      />
+      {!followedOnly && (
+        <>
+          <label className="arf-label" htmlFor="arf-search">{t('artistRequestForm.searchLabel', 'Which venue?')}</label>
+          <input
+            id="arf-search"
+            className="arf-search"
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t('artistRequestForm.searchPlaceholder', 'Search venues by name, or pick one below')}
+            type="search"
+            value={query}
+          />
+        </>
+      )}
       {lists === null && venuesFailed ? (
-        <p className="arf-hint" role="status">{t('artistRequestForm.venuesUnavailable', 'Venues could not be loaded just now. You can still search for one by name, or refresh to try again.')}</p>
+        <p className="arf-hint" role="status">{followedOnly ? t('artistRequestForm.followedVenuesUnavailable', 'The venues you follow could not be loaded. Refresh to try again.') : t('artistRequestForm.venuesUnavailable', 'Venues could not be loaded just now. You can still search for one by name, or refresh to try again.')}</p>
       ) : lists === null ? (
-        <p className="arf-hint">{t('artistRequestForm.loading', 'Finding venues near you…')}</p>
+        <p className="arf-hint">{followedOnly ? t('artistRequestForm.loadingFollowedVenues', 'Loading venues you follow…') : t('artistRequestForm.loading', 'Finding venues near you…')}</p>
       ) : nothing ? (
-        <p className="arf-hint">{t('artistRequestForm.noVenues', 'No venues found yet. Follow a venue, or search for one by name.')}</p>
+        <p className="arf-hint">{followedOnly ? t('artistRequestForm.followFirst', 'Follow a venue on iHYPE to request this artist there.') : t('artistRequestForm.noVenues', 'No venues found yet. Follow a venue, or search for one by name.')}</p>
       ) : (
         groups.map((group) => (
           <div className="arf-group" key={group.id}>

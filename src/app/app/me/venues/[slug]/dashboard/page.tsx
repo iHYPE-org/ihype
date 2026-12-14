@@ -1,3 +1,5 @@
+import { WebsiteEngagementStats } from '@/components/WebsiteEngagementStats';
+import { getSiteEngagement } from '@/lib/site-engagement';
 import { formatDoorTime, formatNumber } from '@/lib/format-locale';
 import type { Metadata } from 'next';
 import { FanMailButton } from '@/components/FanMailButton';
@@ -38,7 +40,10 @@ export default async function VenueDashboardPage({ params }: { params: Promise<{
   const isOwner = canManageOwnedResource(session, profile.ownerId);
   if (!isOwner) return notFound();
 
-  const data = await getVenueDashboardData(profile.id, locale);
+  const [data, engagement] = await Promise.all([
+    getVenueDashboardData(profile.id, locale),
+    getSiteEngagement(profile.id, 'VENUE').catch(() => null),
+  ]);
 
   return (
     <div className="vdash">
@@ -106,6 +111,8 @@ export default async function VenueDashboardPage({ params }: { params: Promise<{
         </div>
         )}
       </div>
+
+      <WebsiteEngagementStats stats={engagement} />
 
       <div className="vdash-grid">
         <div>

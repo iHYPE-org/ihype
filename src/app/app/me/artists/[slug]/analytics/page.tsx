@@ -292,7 +292,7 @@ export default async function ArtistAnalyticsPage({
           </div>
         </div>
         <div className="aa-stat-card">
-          <div className="aa-stat-label">{t('artistsSlugAnalyticsPage.hypeCastLabel', 'Hype Cast')}</div>
+          <div className="aa-stat-label">{t('artistsSlugAnalyticsPage.hypeCastLabel', 'Hypes Received')}</div>
           <div className="aa-stat-val">{formatNumber(locale, currentHypeCount)}</div>
           <div className="aa-stat-sub" style={hypeDelta != null ? { color: 'var(--role-venue)' } : undefined}>
             {hypeDelta != null ? `${hypeDelta >= 0 ? '+' : ''}${hypeDelta}% ${t('artistsSlugAnalyticsPage.thisPeriod', 'this period')}` : t('artistsSlugAnalyticsPage.totalHypes', 'Total hypes')}

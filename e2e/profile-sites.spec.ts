@@ -42,6 +42,20 @@ async function signedIn(
   return seeded.profiles[0];
 }
 
+async function publishWebsite(page: import('@playwright/test').Page) {
+  await page.getByRole('button', { name: 'Publish changes', exact: true }).click();
+  const review = page.getByRole('region', { name: 'Pre-publish check' });
+  await review.getByRole('button', { name: /^Publish (website|anyway)$/ }).click();
+  await expect(page.getByText('Website changes published.', { exact: true })).toBeVisible();
+}
+
+async function unpublishWebsite(page: import('@playwright/test').Page) {
+  await page.getByText('Publication options', { exact: true }).click();
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Unpublish website', exact: true }).click();
+  await expect(page.getByText(/^Website unpublished\./, { exact: true })).toBeVisible();
+}
+
 test.describe('One-page site navigation and privacy', () => {
   test('anonymous visitors cannot read a site draft, library or change video settings', async ({ request }) => {
     expect((await request.get('/api/site-builder?profileId=missing')).status()).toBe(401);
@@ -65,18 +79,25 @@ test.describe('One-page site navigation and privacy', () => {
     await expect(page.getByRole('link', { name: /Back to profiles/i })).toBeVisible();
     // The workspace backstop must not add a conflicting second back link.
     await expect(page.locator('.mmm-me-route-back')).toHaveCount(0);
-    await expect(page.getByRole('checkbox', { name: /Contact details/i })).not.toBeChecked();
+    const contactSection = page.locator('#edit-site-contact');
+    await expect(contactSection.getByRole('checkbox', { name: 'Show section: Contact us' })).not.toBeChecked();
 
+    await page.getByText('Appearance', { exact: true }).click();
     await page.getByRole('button', { name: 'Paper', exact: true }).click();
     await page.getByLabel('Headline or tagline').fill('A new sound. Every night.');
-    await page.getByRole('button', { name: /Save draft \/ Unpublish/i }).click();
-    await expect(page.locator('.ih-builder-success')).toContainText(/draft saved/i);
+    await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+    await expect(page.getByText('Private draft saved.', { exact: true })).toBeVisible();
     await page.reload();
+    await page.getByText('Appearance', { exact: true }).click();
     await expect(page.getByRole('button', { name: 'Paper', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByLabel('Headline or tagline')).toHaveValue('A new sound. Every night.');
 
-    await page.getByRole('button', { name: /Publish website/i }).click();
-    await expect(page.locator('.ih-builder-success')).toContainText(/website published/i);
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
+    const preview = page.frameLocator('iframe[title="Visitor preview"]');
+    await expect(preview.getByRole('heading', { level: 1 })).toHaveText(artist.name);
+    await expect(preview.locator('.ih-site:visible')).toContainText('A new sound. Every night.');
+    await expect(preview.locator('#contact')).toHaveCount(0);
+    await publishWebsite(page);
     await expect(page.locator(`.ih-builder-live a[href="/site/${artist.slug}"]:visible`)).toBeVisible();
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.getByRole('button', { name: 'Copy link' }).click();
@@ -89,7 +110,7 @@ test.describe('One-page site navigation and privacy', () => {
         offline: false, latency: 150, downloadThroughput: 200_000, uploadThroughput: 90_000,
       });
       await phone.goto(sharedUrl, { waitUntil: 'domcontentloaded' });
-      await expect(phone.locator('.ih-site h1')).toHaveText(artist.name);
+      await expect(phone.locator('.ih-site h1:visible')).toHaveText(artist.name);
       await expect(phone.locator('#contact')).toHaveCount(0);
       await phone.waitForFunction(() => performance.getEntriesByName('first-contentful-paint').length > 0);
     } finally {
@@ -108,14 +129,13 @@ test.describe('One-page site navigation and privacy', () => {
       .map(v => v.id)).toEqual([]);
 
     await page.goto(`/app/me/sites/${artist.id}`);
-    await page.getByRole('checkbox', { name: /Contact details/i }).check();
-    await page.getByRole('button', { name: /Save & keep published/i }).click();
-    await expect(page.locator('.ih-builder-success')).toContainText(/website published/i);
+    await contactSection.getByRole('checkbox', { name: 'Show section: Contact us' }).check();
+    await contactSection.getByLabel(/External contact address/).fill(`mailto:${privateEmail}`);
+    await publishWebsite(page);
     await page.goto(`/site/${artist.slug}`);
-    await expect(page.locator('#contact:visible')).toContainText(privateEmail);
+    await expect(page.locator('#contact:visible').getByRole('link')).toHaveAttribute('href', `mailto:${privateEmail}`);
     await page.goto(`/app/me/sites/${artist.id}`);
-    await page.getByRole('button', { name: /Save draft \/ Unpublish/i }).click();
-    await expect(page.locator('.ih-builder-success')).toContainText(/draft saved/i);
+    await unpublishWebsite(page);
     await page.goto(`/site/${artist.slug}`);
     await expect(page.locator('.ih-site:visible')).toHaveCount(0);
 
@@ -133,9 +153,11 @@ test.describe('One-page site navigation and privacy', () => {
       const page = await venueContext.newPage();
       await page.goto(`/app/me/sites/${venue.id}`);
       await expect(page.getByRole('heading', { name: /Website \+ Video/i })).toBeVisible();
-      await expect(page.getByRole('button', { name: /Publish website/i })).toBeDisabled();
-      await page.getByRole('button', { name: /Save draft \/ Unpublish/i }).click();
-      await expect(page.locator('.ih-builder-success')).toContainText(/draft saved/i);
+      await expect(page.getByRole('button', { name: 'Publish changes', exact: true })).toBeDisabled();
+      await page.getByText('Appearance', { exact: true }).click();
+      await page.getByLabel('Headline or tagline').fill('Private venue draft');
+      await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+      await expect(page.getByText('Private draft saved.', { exact: true })).toBeVisible();
 
       const visitorRead = await visitorContext.request.get(`/api/site-builder?profileId=${venue.id}`);
       expect(visitorRead.status()).toBe(403);
@@ -209,11 +231,12 @@ test.describe('One-page site navigation and privacy', () => {
       const visitor = await guest.newPage();
       for (const { ownerPage, profile } of [{ ownerPage: page, profile: artist }, { ownerPage: venuePage, profile: venue }]) {
         await ownerPage.goto(`/app/me/sites/${profile.id}`);
-        await ownerPage.getByRole('button', { name: /Publish website/i }).click();
-        await expect(ownerPage.locator('.ih-builder-success')).toContainText(/website published/i);
+        await publishWebsite(ownerPage);
         await visitor.goto(`/site/${profile.slug}`);
         const site = visitor.locator('.ih-site:visible');
         await expect(site.getByRole('heading', { level: 1, name: profile.name })).toBeVisible();
+        const tour = site.locator('#shows details');
+        if (await tour.getAttribute('open') === null) await tour.locator('summary').click();
         await expect(site.locator('#shows').getByRole('link', { name: new RegExp(showTitle) }))
           .toHaveAttribute('href', `/shows/${showSlug}`);
         await expect(site.locator('#contact')).toHaveCount(0);
@@ -228,8 +251,7 @@ test.describe('One-page site navigation and privacy', () => {
           await expect(site.locator('#music')).toHaveCount(0);
         }
 
-        await ownerPage.getByRole('button', { name: /Save draft \/ Unpublish/i }).click();
-        await expect(ownerPage.locator('.ih-builder-success')).toContainText(/draft saved/i);
+        await unpublishWebsite(ownerPage);
         await visitor.reload();
         await expect(visitor.locator('.ih-site:visible')).toHaveCount(0);
       }
@@ -242,17 +264,17 @@ test.describe('One-page site navigation and privacy', () => {
   test('hiding a previously published profile immediately hides its site', async ({ context, page }) => {
     const artist = await signedIn(context, 'private-artist', 'ARTIST', true);
     await page.goto(`/app/me/sites/${artist.id}`);
-    await expect(page.getByRole('button', { name: /Publish website/i })).toBeEnabled();
-    await page.getByRole('button', { name: /Publish website/i }).click();
-    await expect(page.locator('.ih-builder-success')).toContainText(/website published/i);
+    await expect(page.getByRole('button', { name: 'Publish changes', exact: true })).toBeEnabled();
+    await publishWebsite(page);
     await page.goto(`/site/${artist.slug}`);
     await expect(page.locator('.ih-site h1:visible')).toContainText(artist.name);
     await setProfileFields(artist.id, { discoverable: false });
     await page.reload();
     await expect(page.locator('.ih-site:visible')).toHaveCount(0);
     await page.goto(`/app/me/sites/${artist.id}`);
-    await expect(page.getByRole('button', { name: /Save & keep published/i })).toBeDisabled();
-    await expect(page.locator('.ih-builder-note').filter({ hasText: /hidden from public discovery/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Publish changes', exact: true })).toBeDisabled();
+    await page.getByText('Publication options', { exact: true }).click();
+    await expect(page.locator('.ih-builder-note').filter({ hasText: /requires a verified profile with public discovery enabled/i })).toBeVisible();
   });
 
   test('phone viewport keeps Website + video discoverable and actions on-screen', async ({ context, page }) => {
@@ -266,7 +288,7 @@ test.describe('One-page site navigation and privacy', () => {
     expect(bounds!.x).toBeGreaterThanOrEqual(0);
     expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(377);
     await link.click();
-    await expect(page.getByRole('button', { name: /Publish website/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Publish changes', exact: true })).toBeVisible();
     const overflowing = await page.locator('.ih-builder').evaluate(element =>
       element.getBoundingClientRect().right > window.innerWidth + 2);
     expect(overflowing).toBe(false);
