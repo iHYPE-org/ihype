@@ -3,32 +3,24 @@
 import Link from 'next/link';
 import { useI18n } from '@/components/I18nProvider';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DEFAULT_SITE_CONFIG, siteThemes, type SiteConfig } from '@/lib/profile-site';
+import { DEFAULT_SITE_CONFIG, isSafeSiteUrl, orderedSiteSections, moveSiteSection, siteHeroLayouts, siteThemes, type SiteConfig, type SiteSectionId } from '@/lib/profile-site';
+import { SiteCreatorCanvas, type SitePreviewContent } from '@/components/SiteCreatorCanvas';
 import { profileMicrositeThemePalettes } from '@/lib/profile-design';
 
 type OwnerProfile = {
   id: string; slug: string; name: string; type: string; headline: string | null;
-  bio: string | null; heroImage: string | null; verificationStatus: string; discoverable: boolean;
+  bio: string | null; aboutContent: string | null; contactInfo: string | null; merchUrl: string | null; merchContent: string | null; heroImage: string | null; verificationStatus: string; discoverable: boolean;
 };
 type OwnerVideo = {
   id: string; title: string; quality: string; status: string; isPublished: boolean;
   durationSecs: number | null; muxPlaybackId: string | null;
 };
-type SitePayload = { profile: OwnerProfile; site: SiteConfig };
+type SitePayload = { profile: OwnerProfile; site: SiteConfig; content: SitePreviewContent | null };
 type VideoPayload = { videos: OwnerVideo[]; enabled: boolean };
-type SectionId = keyof SiteConfig['sections'];
-const sections: Array<{ id: SectionId; label: string; help: string }> = [
-  { id: 'about', label: 'About', help: 'Your biography and story' },
-  { id: 'shows', label: 'Shows', help: 'Upcoming iHYPE performances and tickets' },
-  { id: 'music', label: 'Music', help: 'Your approved audio tracks' },
-  { id: 'videos', label: 'Videos', help: 'Videos published on iHYPE' },
-  { id: 'merch', label: 'Merchandise', help: 'Link to your existing shop' },
-  { id: 'contact', label: 'Contact details', help: 'Publicly show the contact info from your profile' },
-];
-
 export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
   const { t } = useI18n();
   const [site, setSite] = useState<SiteConfig>({ ...DEFAULT_SITE_CONFIG, sections: { ...DEFAULT_SITE_CONFIG.sections } });
+  const [content, setContent] = useState<SitePreviewContent | null>(null);
   const [profile, setProfile] = useState<OwnerProfile | null>(null);
   const [videos, setVideos] = useState<OwnerVideo[]>([]);
   const [enabled, setEnabled] = useState(false);
@@ -47,7 +39,7 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
   const [error, setError] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
   const publicUrl = profile ? `/site/${profile.slug}` : '';
-  const theme = profileMicrositeThemePalettes[site.theme];
+
 
   const loadVideos = useCallback(async () => {
     const response = await fetch(`/api/site-videos?profileId=${encodeURIComponent(profileId)}`, { cache: 'no-store' });
@@ -67,6 +59,7 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
         if (!active) return;
         setProfile(data.profile);
         setSite(data.site);
+        setContent(data.content ?? null);
         await loadVideos();
       } catch (err) {
         if (active) setError(err instanceof Error ? err.message : 'Could not load your website.');
@@ -88,6 +81,10 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
 
   async function saveSite(published: boolean) {
     if (!profile) return;
+    if (site.links.some((link) => !link.label.trim() || !isSafeSiteUrl(link.url.trim()))) {
+      setError(t('siteBuilder.invalidExternalLink', 'Give each link a label and a full HTTPS address, or remove the unfinished link.'));
+      return;
+    }
     setBusy(true); setError(''); setMessage('');
     try {
       const response = await fetch('/api/site-builder', {
@@ -107,8 +104,16 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
     finally { setBusy(false); }
   }
 
-  function updateSection(id: SectionId, checked: boolean) {
+  function updateSection(id: SiteSectionId, checked: boolean) {
     setSite(current => ({ ...current, sections: { ...current.sections, [id]: checked } }));
+  }
+
+  function reorderSection(from: SiteSectionId, to: SiteSectionId) {
+    if (!profile) return;
+    setSite(current => ({
+      ...current,
+      sectionOrder: moveSiteSection(orderedSiteSections(current.sectionOrder, profile.type), from, to),
+    }));
   }
 
   async function uploadVideo() {
@@ -213,7 +218,6 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
     <section className="ih-builder" aria-busy={busy || uploading} aria-label={t("siteBuilder.onepageWebsiteAndVideoCreator", "One-page website and video creator")}>
       <div className="ih-builder-head">
         <div>
-          <div className="ih-builder-eyebrow">MY PAGES / SITE CREATOR</div>
           <h1>{profile.name}: Website + Video</h1>
           <p>{t("siteBuilder.buildAFreeMobilefriendlyOnepage", "Build a free, mobile-friendly one-page website. Everything stays linked to your iHYPE profile.")}</p>
         </div>
@@ -236,11 +240,11 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
       )}
       <div className="ih-builder-grid">
         <div className="ih-builder-editor">
-          <div className="ih-builder-step"><span>01</span><h2>{t("siteBuilder.chooseYourLook", "Choose your look")}</h2></div>
+          <div className="ih-builder-step"><h2>{t("siteBuilder.chooseYourLook", "Choose your look")}</h2></div>
           <div className="ih-builder-themes">
             {siteThemes.map(themeId => (
               <button
-                key={themeId} type="button"
+                key={themeId} type="button" disabled={busy}
                 className={`ih-builder-theme ih-builder-theme--${themeId} ${site.theme === themeId ? 'is-selected' : ''}`}
                 style={{ background: profileMicrositeThemePalettes[themeId].background, color: profileMicrositeThemePalettes[themeId].ink, borderColor: profileMicrositeThemePalettes[themeId].accent }}
                 aria-pressed={site.theme === themeId}
@@ -249,24 +253,20 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
             ))}
           </div>
 
-          <div className="ih-builder-step"><span>02</span><h2>{t("siteBuilder.writeAShortIntroduction", "Write a short introduction")}</h2></div>
+          <div className="ih-builder-step"><h2>{t("siteBuilder.writeAShortIntroduction", "Write a short introduction")}</h2></div>
           <label className="ih-builder-field" htmlFor="ih-builder-tagline">{t("siteBuilder.headlineOrTagline", "Headline or tagline")}</label>
-          <input id="ih-builder-tagline" maxLength={180} value={site.tagline}
+          <input id="ih-builder-tagline" disabled={busy} maxLength={180} value={site.tagline}
             onChange={e => setSite(current => ({ ...current, tagline: e.target.value }))}
             placeholder={t("siteBuilder.aNewSoundForThe", "A new sound for the next generation…")} />
           <small>{t("siteBuilder.leaveBlankToUseYour", "Leave blank to use your iHYPE profile headline.")}</small>
 
-          <div className="ih-builder-step"><span>03</span><h2>{t("siteBuilder.chooseYourSections", "Choose your sections")}</h2></div>
-          <div className="ih-builder-section-list">
-            {sections.filter(s => !(profile.type === 'VENUE' && s.id === 'music')).map(section => (
-              <label key={section.id} className="ih-builder-section">
-                <input type="checkbox" checked={site.sections[section.id]}
-                  onChange={e => updateSection(section.id, e.target.checked)} />
-                <span><strong>{section.label}</strong><small>{section.help}</small></span>
-              </label>
+          <label className="ih-builder-field" htmlFor="ih-builder-layout">{t('siteBuilder.heroLayout', 'Header layout')}</label>
+          <select id="ih-builder-layout" disabled={busy} value={site.heroLayout}
+            onChange={e => setSite(current => ({ ...current, heroLayout: e.target.value as SiteConfig['heroLayout'] }))}>
+            {siteHeroLayouts.map(layout => (
+              <option key={layout} value={layout}>{layout === 'banner' ? t('siteBuilder.layoutBanner', 'Banner') : layout === 'centered' ? t('siteBuilder.layoutCentered', 'Centered') : t('siteBuilder.layoutPoster', 'Poster')}</option>
             ))}
-          </div>
-          <p className="ih-builder-note">{t("siteBuilder.photosMusicShowsAndMerchandise", "Photos, music, shows and merchandise reuse your iHYPE profile. Contact details stay hidden unless you explicitly turn them on.")}</p>
+          </select>
           <div className="ih-builder-save">
             <button disabled={busy || uploading} type="button" onClick={() => saveSite(false)}>{t("siteBuilder.saveDraftUnpublish", "Save draft / Unpublish")}</button>
             <button disabled={busy || uploading || profile.verificationStatus !== 'VERIFIED' || !profile.discoverable} type="button"
@@ -283,30 +283,20 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
             <p className="ih-builder-note">{t("siteBuilder.youCanSaveAndCustomize", "You can save and customize right now. Ownership verification must be approved before publishing a public website.")}</p>
           )}
         </div>
-        <aside className="ih-builder-preview" aria-label={t("siteBuilder.liveDesignPreview", "Live design preview")}>
-          <div className="ih-builder-step"><span>PREVIEW</span><h2>{t("siteBuilder.yourOnepageWebsite", "Your one-page website")}</h2></div>
-          <div className="ih-builder-preview-page" style={{ background: theme.background, color: theme.ink }}>
-            <div className="ih-builder-preview-hero" style={profile.heroImage ? { backgroundImage: `${theme.previewShade},url("${profile.heroImage}")` } : {}}>
-              <strong className="ih-builder-preview-brand">iHYPE / {profile.type === 'ARTIST' ? 'Artist' : 'Venue'}</strong>
-              <h3>{profile.name}</h3>
-              <p>{site.tagline || profile.headline || 'Your music. Your story. Your stage.'}</p>
-              <span className="ih-builder-preview-cta" style={{ background: theme.accent }}>{t("siteBuilder.explore", "Explore")}</span>
-            </div>
-            {sections.filter(s => site.sections[s.id] && !(profile.type === 'VENUE' && s.id === 'music')).map(s => (
-              <div className="ih-builder-preview-section" key={s.id}>
-                <strong>{s.label}</strong>
-                <small>{s.id === 'about' ? (profile.bio || 'Your story and biography from iHYPE.') : s.help}</small>
-              </div>
-            ))}
-            <div className="ih-builder-preview-foot">{t("siteBuilder.madeWithIHYPE", "Made with iHYPE")}</div>
-          </div>
-          <small>{t("siteBuilder.previewUpdatesImmediatelyPressSave", "Preview updates immediately. Press Save to keep changes.")}</small>
-
-        </aside>
+        <SiteCreatorCanvas
+          profile={profile}
+          site={site}
+          content={content}
+          videos={videos}
+          disabled={busy}
+          onReorder={reorderSection}
+          onVisibility={updateSection}
+          onLinksChange={(links) => setSite(current => ({ ...current, links }))}
+        />
       </div>
 
       <div className="ih-builder-video">
-        <div className="ih-builder-step"><span>04</span><h2>{t("siteBuilder.uploadAndPublishVideos", "Upload and publish videos")}</h2></div>
+        <div className="ih-builder-step"><h2>{t("siteBuilder.uploadAndPublishVideos", "Upload and publish videos")}</h2></div>
         <p>{t("siteBuilder.upload1080pOrTrue4K", "Upload 1080p or true 4K directly to Mux. Viewers get adaptive playback.")}</p>
         {!enabled ? (
           <p className="ih-builder-note" role="status">{t("siteBuilder.videoUploadsWillBeAvailable", "Video uploads will be available once iHYPE configures its Mux API token, webhook and spending caps. Your website builder is available now.")}</p>
@@ -348,7 +338,7 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
             {t('siteBuilder.publishWebsiteBeforeVideos', 'Publish your website before making any video publicly playable. Uploading and reviewing private videos is still available.')}
           </p>
         )}
-        <div className="ih-builder-step"><span>LIBRARY</span><h3>{t("siteBuilder.yourVideos", "Your videos")}</h3></div>
+        <div className="ih-builder-step"><h3>{t("siteBuilder.yourVideos", "Your videos")}</h3></div>
         <button type="button" className="ih-builder-secondary" onClick={() => loadVideos().catch(e => setError(String(e)))} disabled={uploading || busy}>{t("siteBuilder.refreshProcessingStatus", "Refresh processing status")}</button>
         {videos.length === 0 ? <p>{t("siteBuilder.noVideosYetPublishedVideos", "No videos yet. Published videos appear automatically on your one-page site.")}</p> : (
           <div className="ih-builder-video-list">

@@ -5,6 +5,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('@/lib/auth', () => ({ auth: vi.fn() }));
 vi.mock('@/lib/db', () => ({
   db: {
+    show: { findMany: vi.fn(async () => []) },
+    artistMediaAsset: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
+    availabilityDate: { findMany: vi.fn(async () => []) },
     profile: { findUnique: vi.fn(), update: vi.fn() },
     profileVideo: {
       count: vi.fn(), create: vi.fn(), update: vi.fn(),

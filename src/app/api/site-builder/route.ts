@@ -4,6 +4,7 @@ import { auth } from '@/lib/auth';
 import { db, withDbRetry } from '@/lib/db';
 import { canManageOwnedResource } from '@/lib/permissions';
 import { isPublicSiteEligible, readProfileSiteConfig, siteConfigSchema } from '@/lib/profile-site';
+import { readProfileSiteContent } from '@/lib/profile-site-content';
 import { consumeRateLimit } from '@/lib/rate-limit';
 import { revokeProfileVideoPlayback, VIDEO_REVOKE_WARNING } from '@/lib/revoke-profile-videos';
 
@@ -16,7 +17,7 @@ export async function GET(request: Request) {
   if (!profileId) return NextResponse.json({ error: 'Select an artist or venue.' }, { status: 400 });
   const profile = await withDbRetry(() => db.profile.findUnique({
     where: { id: profileId },
-    select: { id: true, ownerId: true, slug: true, name: true, type: true, headline: true, bio: true, heroImage: true, verificationStatus: true, discoverable: true, siteConfig: true },
+    select: { id: true, ownerId: true, slug: true, name: true, type: true, headline: true, bio: true, aboutContent: true, merchUrl: true, merchContent: true, contactInfo: true, heroImage: true, verificationStatus: true, discoverable: true, siteConfig: true },
   }));
   if (!profile || !['ARTIST', 'VENUE'].includes(profile.type)) {
     return NextResponse.json({ error: 'Artist or venue not found.' }, { status: 404 });
@@ -24,9 +25,12 @@ export async function GET(request: Request) {
   if (!canManageOwnedResource(session, profile.ownerId)) {
     return NextResponse.json({ error: 'Forbidden.' }, { status: 403 });
   }
+  const { ownerId: _ownerId, siteConfig, ...identity } = profile;
+  const content = await readProfileSiteContent(profile, { shows: true, music: true, videos: false, release: true }).catch(() => null);
   return NextResponse.json({
-    profile: { id: profile.id, slug: profile.slug, name: profile.name, type: profile.type, headline: profile.headline, bio: profile.bio, heroImage: profile.heroImage, verificationStatus: profile.verificationStatus, discoverable: profile.discoverable },
-    site: readProfileSiteConfig(profile.siteConfig),
+    profile: identity,
+    site: readProfileSiteConfig(siteConfig),
+    content,
   }, { headers: { 'Cache-Control': 'private, no-store' } });
 }
 

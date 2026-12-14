@@ -4,10 +4,30 @@ import { z } from 'zod';
 // Keeping the configuration small and enumerated prevents arbitrary HTML,
 // external scripts, and surprising public disclosure of private profile fields.
 export const siteThemes = ['spotlight', 'paper', 'electric'] as const;
+export const siteSectionIds = ['about', 'shows', 'music', 'videos', 'merch', 'contact', 'links', 'release', 'request'] as const;
+export const siteHeroLayouts = ['banner', 'centered', 'poster'] as const;
+export const MAX_SITE_LINKS = 12;
+export type SiteSectionId = typeof siteSectionIds[number];
+
+export const siteSectionLabels = {
+  about: 'About', shows: 'Upcoming shows', music: 'Music', videos: 'Videos',
+  merch: 'Merchandise', contact: 'Contact & booking', links: 'Links',
+  release: 'New release', request: 'Request us',
+} satisfies Record<SiteSectionId, string>;
+
+const siteLinkSchema = z.object({
+  label: z.string().trim().min(1).max(80),
+  url: z.string().trim().max(2048).refine(isSafeSiteUrl),
+}).strict();
+
 export const siteConfigSchema = z.object({
   published: z.boolean(),
   theme: z.enum(siteThemes),
   tagline: z.string().trim().max(180),
+  heroLayout: z.enum(siteHeroLayouts).default('banner'),
+  sectionOrder: z.array(z.enum(siteSectionIds)).max(siteSectionIds.length)
+    .refine((ids) => new Set(ids).size === ids.length).default([...siteSectionIds]),
+  links: z.array(siteLinkSchema).max(MAX_SITE_LINKS).default([]),
   sections: z.object({
     about: z.boolean(),
     shows: z.boolean(),
@@ -15,6 +35,9 @@ export const siteConfigSchema = z.object({
     videos: z.boolean(),
     merch: z.boolean(),
     contact: z.boolean(),
+    links: z.boolean().default(true),
+    release: z.boolean().default(false),
+    request: z.boolean().default(false),
   }).strict(),
 }).strict();
 
@@ -24,12 +47,18 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   published: false,
   theme: 'spotlight',
   tagline: '',
+  heroLayout: 'banner',
+  sectionOrder: [...siteSectionIds],
+  links: [],
   sections: {
     about: true,
     shows: true,
     music: true,
     videos: true,
     merch: false,
+    links: true,
+    release: false,
+    request: false,
     contact: false, // May contain a private phone/email — opt in to sharing.
   },
 };
@@ -39,7 +68,24 @@ export function readProfileSiteConfig(raw: unknown): SiteConfig {
   return result.success ? result.data : {
     ...DEFAULT_SITE_CONFIG,
     sections: { ...DEFAULT_SITE_CONFIG.sections },
+    sectionOrder: [...siteSectionIds],
+    links: [],
   };
+}
+
+export function orderedSiteSections(order: readonly SiteSectionId[], type: string) {
+  return [...new Set([...order, ...siteSectionIds])]
+    .filter((id) => type !== 'VENUE' || (id !== 'music' && id !== 'release' && id !== 'request'));
+}
+
+export function moveSiteSection(order: SiteSectionId[], from: SiteSectionId, to: SiteSectionId) {
+  const start = order.indexOf(from);
+  const end = order.indexOf(to);
+  if (start < 0 || end < 0 || start === end) return order;
+  const next = [...order];
+  next.splice(start, 1);
+  next.splice(end, 0, from);
+  return next;
 }
 
 /** A standalone page is never a way to bypass existing profile privacy. */
@@ -54,7 +100,7 @@ export function isPublicSiteEligible(profile: {
 }
 
 export function isSafeSiteUrl(value: string | null | undefined): value is string {
-  if (!value) return false;
+  if (!value || !/^https:\/\//i.test(value)) return false;
   try {
     const url = new URL(value);
     return url.protocol === 'https:' && !url.username && !url.password;

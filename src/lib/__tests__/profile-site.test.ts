@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { formatDoorTime } from '@/lib/format-locale';
-import { DEFAULT_SITE_CONFIG, isPublicSiteEligible, isSafeSiteUrl, readProfileSiteConfig, siteConfigSchema } from '@/lib/profile-site';
+import { DEFAULT_SITE_CONFIG, isPublicSiteEligible, isSafeSiteUrl, moveSiteSection, orderedSiteSections, readProfileSiteConfig, siteConfigSchema } from '@/lib/profile-site';
 
 describe('artist and venue public sites', () => {
   it('starts unpublished with contact hidden', () => {
@@ -15,6 +15,31 @@ describe('artist and venue public sites', () => {
   it('accepts explicit theme and section choices', () => {
     const config = siteConfigSchema.parse({ ...DEFAULT_SITE_CONFIG, theme: 'paper', published: true });
     expect(config.published).toBe(true);
+  });
+  it('preserves publication and contact visibility for older sites', () => {
+    const old = { published: true, theme: 'paper', tagline: 'Live in Maine', sections: {
+      about: true, shows: true, music: false, videos: false, merch: true, contact: true,
+    } };
+    expect(readProfileSiteConfig(old)).toMatchObject({
+      ...old, heroLayout: 'banner', sectionOrder: DEFAULT_SITE_CONFIG.sectionOrder, links: [],
+      sections: { ...old.sections, release: false, request: false },
+    });
+  });
+  it('keeps the saved order and appends new modules without artist-only sections on venues', () => {
+    const order = orderedSiteSections(['links', 'about'], 'ARTIST');
+    expect(order.slice(0, 3)).toEqual(['links', 'about', 'shows']);
+    expect(moveSiteSection(order, 'links', 'shows').slice(0, 3)).toEqual(['about', 'shows', 'links']);
+    expect(orderedSiteSections(['release', 'request', 'music', 'links'], 'VENUE'))
+      .toEqual(['links', 'about', 'shows', 'videos', 'merch', 'contact']);
+    expect(siteConfigSchema.safeParse({ ...DEFAULT_SITE_CONFIG, sectionOrder: ['links', 'links'] }).success).toBe(false);
+  });
+  it('accepts labeled HTTPS links and rejects unsafe destinations', () => {
+    const base = { ...DEFAULT_SITE_CONFIG, heroLayout: 'poster' };
+    const link = { label: 'Listen on Bandcamp', url: 'https://artist.bandcamp.com/' };
+    expect(siteConfigSchema.parse({ ...base, links: [link] }).links).toEqual([link]);
+    for (const url of ['javascript:alert(1)', 'http://example.com', '//example.com', 'https://user:password@example.com']) {
+      expect(siteConfigSchema.safeParse({ ...base, links: [{ ...link, url }] }).success).toBe(false);
+    }
   });
   it('never publishes an undiscoverable or unverified identity', () => {
     expect(isPublicSiteEligible({
