@@ -46,14 +46,14 @@ async function publishWebsite(page: import('@playwright/test').Page) {
   await page.getByRole('button', { name: 'Publish changes', exact: true }).click();
   const review = page.getByRole('region', { name: 'Pre-publish check' });
   await review.getByRole('button', { name: /^Publish (website|anyway)$/ }).click();
-  await expect(page.locator('.ih-builder-status')).toContainText('Website changes published.');
+  await expect(page.getByText('Website changes published.', { exact: true })).toBeVisible();
 }
 
 async function unpublishWebsite(page: import('@playwright/test').Page) {
   await page.getByText('Publication options', { exact: true }).click();
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Unpublish website', exact: true }).click();
-  await expect(page.locator('.ih-builder-status')).toContainText('Website unpublished.');
+  await expect(page.getByText(/^Website unpublished\./, { exact: true })).toBeVisible();
 }
 
 test.describe('One-page site navigation and privacy', () => {
@@ -86,7 +86,7 @@ test.describe('One-page site navigation and privacy', () => {
     await page.getByRole('button', { name: 'Paper', exact: true }).click();
     await page.getByLabel('Headline or tagline').fill('A new sound. Every night.');
     await page.getByRole('button', { name: 'Save draft', exact: true }).click();
-    await expect(page.locator('.ih-builder-status')).toContainText(/draft saved/i);
+    await expect(page.getByText('Private draft saved.', { exact: true })).toBeVisible();
     await page.reload();
     await page.getByText('Appearance', { exact: true }).click();
     await expect(page.getByRole('button', { name: 'Paper', exact: true })).toHaveAttribute('aria-pressed', 'true');
@@ -157,7 +157,7 @@ test.describe('One-page site navigation and privacy', () => {
       await page.getByText('Appearance', { exact: true }).click();
       await page.getByLabel('Headline or tagline').fill('Private venue draft');
       await page.getByRole('button', { name: 'Save draft', exact: true }).click();
-      await expect(page.locator('.ih-builder-status')).toContainText(/draft saved/i);
+      await expect(page.getByText('Private draft saved.', { exact: true })).toBeVisible();
 
       const visitorRead = await visitorContext.request.get(`/api/site-builder?profileId=${venue.id}`);
       expect(visitorRead.status()).toBe(403);
