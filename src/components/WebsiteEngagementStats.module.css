@@ -1,0 +1,7 @@
+.section { margin-block: 0 32px; }
+.section h2 { font-family: var(--font-display); font-size: 1.125rem; margin-block: 0 12px; }
+.section p { color: var(--ink-a65); font-size: .9375rem; margin-block: 10px 0; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr)); gap: 12px; margin: 0; }
+.card { background: var(--bg2); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 14px; }
+.card dt { color: var(--ink-a65); font-size: .9375rem; }
+.card dd { font-family: var(--font-display); font-weight: 800; font-size: 1.5rem; margin: 4px 0 0; }

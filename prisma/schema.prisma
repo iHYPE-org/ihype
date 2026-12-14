@@ -332,6 +332,7 @@ model Profile {
   mediaUploads                  ArtistMediaAsset[]
   videos                        ProfileVideo[]
   siteConfig                    Json?
+  websiteEngagement             ProfileWebsiteEngagement?
   profileHypes                  ProfileHypeEvent[]
   venueConnectionRequests       VenueConnectionRequest[]    @relation("VenueConnectionRequests")
   recommendedConnectionRequests VenueConnectionRequest[]    @relation("RecommendedProfileConnectionRequests")
@@ -484,6 +485,14 @@ model Like {
 
 /// Video belongs to an owned artist/venue page. Mux serves published playback;
 /// optional originals remain PRIVATE in the existing Cloudflare R2 bucket.
+model ProfileWebsiteEngagement {
+  profileId            String  @id
+  pageViews            Int     @default(0)
+  shareCardClicks      Int     @default(0)
+  primaryButtonClicks  Int     @default(0)
+  profile              Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+}
+
 model ProfileVideo {
   id             String   @id @default(cuid())
   profileId      String
@@ -1177,6 +1186,7 @@ model VenueConnectionRequest {
   artistName           String
   note                 String?
   notifyOnBooking      Boolean                 @default(false)
+  fromWebsite          Boolean                 @default(false)
   /// Where the fan was when they asked, captured once at submission so the
   /// venue's demand radar can weigh a request by how close the fan lives:
   /// the fan's own profile location when it has one, else the request's edge
@@ -1197,6 +1207,8 @@ model VenueConnectionRequest {
   @@index([requesterId])
   @@index([venueProfileId, status, createdAt])
   @@index([artistProfileId, status])
+  @@index([artistProfileId, fromWebsite])
+  @@index([venueProfileId, fromWebsite])
 }
 
 model VerificationToken {

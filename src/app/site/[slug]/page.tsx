@@ -6,6 +6,7 @@ import { readProfileSiteContent } from '@/lib/profile-site-content';
 import { auth } from '@/lib/auth';
 import { SiteFeaturedShow } from '@/components/SiteFeaturedShow';
 import { SiteFeaturedRelease } from '@/components/SiteFeaturedRelease';
+import { SitePrimaryLink, SiteVisitTracker } from '@/components/SiteEngagementTracking';
 import { SiteBackgroundArt } from '@/components/SiteBackgroundArt';
 import { canManageOwnedResource } from '@/lib/permissions';
 import { SiteRecommend } from '@/components/SiteRecommend';
@@ -55,7 +56,7 @@ async function getDraftPreview(slug: string) {
 
 type SitePageProps = {
   params: Promise<{ slug: string }>;
-  searchParams?: Promise<{ preview?: string; audience?: string }>;
+  searchParams?: Promise<{ preview?: string; audience?: string; via?: string }>;
 };
 
 export async function generateMetadata({ params, searchParams }: SitePageProps): Promise<Metadata> {
@@ -139,6 +140,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
   return (
     <main className={`ih-site ih-site--${site.theme}`} data-site-background={site.pageBackground}
       data-typography={site.typography} data-align={site.textAlign} data-spacing={site.spacing} style={micrositeThemeVars(site.theme) as CSSProperties}>
+      {!preview && <SiteVisitTracker profileId={profile.id} viaShareCard={query?.via === 'share-card'} />}
       <SiteBackgroundArt site={site} profile={profile} target="page" />
       <div className="ih-site-inner">
         <nav className="ih-site-nav" aria-label="Website navigation">
@@ -161,9 +163,9 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
             {tagline && <p>{tagline}</p>}
             {primary && (
               <div className="ih-site-hero-actions">
-                <a className="ih-site-button" href={primaryLinks[primary].href}
+                <SitePrimaryLink profileId={preview ? undefined : profile.id} className="ih-site-button" href={primaryLinks[primary].href}
                   target={primary === 'merch' || (preview && primary === 'contact') ? '_blank' : undefined}
-                  rel="noopener noreferrer">{primaryLinks[primary].label}</a>
+                  rel="noopener noreferrer">{primaryLinks[primary].label}</SitePrimaryLink>
               </div>
             )}
           </div>
