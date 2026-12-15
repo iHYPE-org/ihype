@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react';
 
-export function SiteVideoPlayer({ title, playbackId }: { title: string; playbackId: string }) {
+export function SiteVideoPlayer({ title, playbackId, embedUrl }: { title: string } & ({ playbackId: string; embedUrl?: never } | { playbackId?: never; embedUrl: string })) {
   const [active, setActive] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
 
@@ -13,7 +13,7 @@ export function SiteVideoPlayer({ title, playbackId }: { title: string; playback
         frame.current = element;
       }}
       title={title}
-      src={`https://player.mux.com/${encodeURIComponent(playbackId)}?autoplay=true`}
+      src={embedUrl ?? `https://player.mux.com/${encodeURIComponent(playbackId!)}?autoplay=true`}
       allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
       allowFullScreen
       referrerPolicy="strict-origin-when-cross-origin"

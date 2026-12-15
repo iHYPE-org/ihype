@@ -5,7 +5,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('@/lib/auth', () => ({ auth: vi.fn() }));
 vi.mock('@/lib/db', () => ({
   db: {
-    profile: { findUnique: vi.fn(), update: vi.fn() },
+    show: { findMany: vi.fn(async () => []) },
+    artistMediaAsset: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
+    availabilityDate: { findMany: vi.fn(async () => []) },
+    profile: { findUnique: vi.fn(), updateMany: vi.fn() },
     profileVideo: {
       count: vi.fn(), create: vi.fn(), update: vi.fn(),
       delete: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(),
@@ -38,7 +41,7 @@ import { DEFAULT_SITE_CONFIG } from '@/lib/profile-site';
 
 const stub = (fn: unknown) => fn as ReturnType<typeof vi.fn>;
 const profileFind = stub(db.profile.findUnique);
-const profileUpdate = stub(db.profile.update);
+const profileUpdate = stub(db.profile.updateMany);
 const videoCreate = stub(db.profileVideo.create);
 const videoCount = stub(db.profileVideo.count);
 const videoUpdate = stub(db.profileVideo.update);
@@ -67,6 +70,12 @@ const requestForSite = (published: boolean) => new Request('https://ihype.org/ap
   }),
 });
 
+const editSite = (action: string, site?: typeof DEFAULT_SITE_CONFIG, revision: string | null = null, section?: 'links') =>
+  new Request('https://ihype.org/api/site-builder', {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ profileId: profile.id, action, site, revision, section }),
+  });
+
 const requestForVideo = (overrides: Record<string, unknown> = {}, headers: Record<string, string> = {}) =>
   new Request('https://ihype.org/api/site-videos', {
     method: 'POST',
@@ -87,7 +96,7 @@ beforeEach(() => {
   ownerAllowed.mockReturnValue(true);
   rateLimit.mockResolvedValue({ allowed: true });
   profileFind.mockResolvedValue(profile);
-  profileUpdate.mockResolvedValue({});
+  profileUpdate.mockResolvedValue({ count: 1 });
   videoCount.mockResolvedValue(0);
   videoCreate.mockResolvedValue({ id: 'video-1' });
   videoUpdate.mockResolvedValue({});
@@ -120,6 +129,72 @@ describe('Artist/venue site and video integration boundaries', () => {
     expect(profileUpdate).toHaveBeenCalledWith(expect.objectContaining({
       data: { siteConfig: expect.objectContaining({ published: false }) },
     }));
+  });
+
+  it('saves drafts without changing the live layout or revoking public video', async () => {
+    profileFind.mockResolvedValueOnce({ ...profile, siteConfig: { ...DEFAULT_SITE_CONFIG, published: true, tagline: 'Live headline' } });
+    const response = await saveSite(editSite('draft', { ...DEFAULT_SITE_CONFIG, tagline: 'Private headline' }));
+    expect(await response.json()).toMatchObject({ site: { tagline: 'Private headline', published: true }, draftDiffers: true });
+    expect(profileUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      data: { siteConfig: expect.objectContaining({ published: true, tagline: 'Live headline', draft: expect.objectContaining({ tagline: 'Private headline' }) }) },
+    }));
+    expect(videoList).not.toHaveBeenCalled();
+  });
+
+  it('keeps the former draft available and restores it without changing the public site', async () => {
+    const savedAt = '2026-12-15T15:00:00.000Z';
+    const revision = '19fca25a-670c-48bb-8add-032cc22f43d9';
+    const live = { ...DEFAULT_SITE_CONFIG, published: true, tagline: 'Public' };
+    const draft = { ...live, tagline: 'First draft' };
+    profileFind.mockResolvedValueOnce({ ...profile, siteConfig: { ...live, draft, revision, draftSavedAt: savedAt } });
+    const saved = await (await saveSite(editSite('draft', { ...draft, tagline: 'Updated draft' }, revision))).json();
+    expect(saved.draftHistory).toEqual([{ id: revision, savedAt }]);
+    const persisted = profileUpdate.mock.lastCall?.[0].data.siteConfig;
+    profileFind.mockResolvedValueOnce({ ...profile, siteConfig: persisted });
+    const restore = new Request('https://ihype.org/api/site-builder', {
+      method: 'PATCH',
+      body: JSON.stringify({ profileId: profile.id, action: 'restore-version', revision: saved.revision, versionId: revision }),
+    });
+    expect(await (await saveSite(restore)).json()).toMatchObject({ site: { tagline: 'First draft' } });
+    expect(profileUpdate.mock.lastCall?.[0].data.siteConfig).toMatchObject({ tagline: 'Public', published: true });
+  });
+
+  it('publishes only the selected section and can restore the prior public snapshot', async () => {
+    const live = { ...DEFAULT_SITE_CONFIG, published: true, tagline: 'Public headline' };
+    const draft = { ...live, tagline: 'Draft headline', links: [{ label: 'Tickets', url: 'https://example.com/tickets' }] };
+    profileFind.mockResolvedValueOnce({ ...profile, siteConfig: { ...live, draft } });
+
+    const response = await saveSite(editSite('publish-section', draft, null, 'links'));
+    expect(response.status).toBe(200);
+    const publication = await response.json();
+    const stored = profileUpdate.mock.lastCall?.[0].data.siteConfig;
+    expect(publication).toMatchObject({ canUndo: true, draftDiffers: true });
+    expect(stored).toMatchObject({ tagline: live.tagline, links: draft.links, draft, previousLive: live });
+
+    profileFind.mockResolvedValueOnce({ ...profile, siteConfig: stored });
+    const restored = await saveSite(editSite('undo', undefined, publication.revision));
+    expect(await restored.json()).toMatchObject({ canUndo: false, site: draft });
+    expect(profileUpdate.mock.lastCall?.[0].data.siteConfig).toMatchObject({ ...live, draft });
+  });
+
+  it('restores the previous public layout to a draft without republishing a hidden site', async () => {
+    const revision = '19fca25a-670c-48bb-8add-032cc22f43d9';
+    profileFind.mockResolvedValueOnce({ ...profile, siteConfig: {
+      ...DEFAULT_SITE_CONFIG, tagline: 'Last public', hasPublished: true, revision,
+      draft: { ...DEFAULT_SITE_CONFIG, tagline: 'Private changes' },
+    } });
+    const response = await saveSite(editSite('restore', undefined, revision));
+    expect(await response.json()).toMatchObject({ site: { tagline: 'Last public', published: false }, hasPublished: true, url: null });
+    expect(videoList).not.toHaveBeenCalled();
+  });
+
+  it('refuses stale editor revisions and concurrent writes', async () => {
+    const stale = '19fca25a-670c-48bb-8add-032cc22f43d9';
+    expect((await saveSite(editSite('draft', DEFAULT_SITE_CONFIG, stale))).status).toBe(409);
+    expect(profileUpdate).not.toHaveBeenCalled();
+    profileUpdate.mockResolvedValueOnce({ count: 0 });
+    expect((await saveSite(editSite('publish', DEFAULT_SITE_CONFIG))).status).toBe(409);
+    expect(videoList).not.toHaveBeenCalled();
   });
 
   it('blocks publishing unverified or undiscoverable identities, while keeping drafts available', async () => {

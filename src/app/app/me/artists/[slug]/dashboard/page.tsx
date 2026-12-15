@@ -1,3 +1,5 @@
+import { WebsiteEngagementStats } from '@/components/WebsiteEngagementStats';
+import { getSiteEngagement } from '@/lib/site-engagement';
 import type { Locale } from '@/lib/i18n/locales';
 import { formatDate, formatNumber } from '@/lib/format-locale';
 import type { Metadata } from 'next';
@@ -47,9 +49,10 @@ export default async function ArtistDashboardPage({ params }: { params: Promise<
   const isOwner = canManageOwnedResource(session, profile.ownerId);
   if (!isOwner) return notFound();
 
-  const [insights, dashStats, shows] = await Promise.all([
+  const [insights, dashStats, engagement, shows] = await Promise.all([
     getProfileInsights(profile.id, profile.type),
     getArtistDashboardStats(profile.id),
+    getSiteEngagement(profile.id, 'ARTIST').catch(() => null),
     db.show.findMany({
       where: { headlinerProfileId: profile.id, ...getDemoCreatorExclusion() },
       select: {
@@ -120,7 +123,7 @@ export default async function ArtistDashboardPage({ params }: { params: Promise<
           <div className="ad-stat-sub">{t('artistsSlugDashboardPage.thisMonth', 'This month')}</div>
         </div>
         <div className="ad-stat-card">
-          <div className="ad-stat-label">{t('artistsSlugDashboardPage.hypeCastLabel', 'Hype Cast')}</div>
+          <div className="ad-stat-label">{t('artistsSlugDashboardPage.hypeCastLabel', 'Hypes Received')}</div>
           <div className="ad-stat-val">{formatNumber(locale, insights.hypeTotal)}</div>
           <div className="ad-stat-sub">{t('artistsSlugDashboardPage.totalHypes', 'Total hypes')}</div>
         </div>
@@ -139,6 +142,8 @@ export default async function ArtistDashboardPage({ params }: { params: Promise<
                 : t('artistsSlugDashboardPage.releaseAfterHold', 'Once the dispute window closes')}</div>
         </div>
       </div>
+
+      <WebsiteEngagementStats stats={engagement} />
 
       <div className="ad-columns">
         <div>

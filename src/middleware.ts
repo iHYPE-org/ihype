@@ -33,7 +33,7 @@ function sentryIngestOrigin() {
   return cachedSentryOrigin;
 }
 
-function buildContentSecurityPolicy(nonce: string, allowEmbedding: boolean, allowSceneMap: boolean, allowMuxPlayer = false, allowMuxUploader = false) {
+function buildContentSecurityPolicy(nonce: string, allowEmbedding: boolean, allowSceneMap: boolean, allowMuxPlayer = false, allowMuxUploader = false, allowSitePreview = false) {
   const developmentEval = process.env.NODE_ENV === 'production' ? '' : " 'unsafe-eval'";
   // One map, one tile host: src/components/mmm/MmmMap.tsx draws CartoDB
   // raster tiles, and MAP_TILE_HOSTS in csp-routes.ts is the list. There used
@@ -51,7 +51,7 @@ function buildContentSecurityPolicy(nonce: string, allowEmbedding: boolean, allo
     "default-src 'self'",
     "base-uri 'self'",
     "form-action 'self'",
-    allowEmbedding ? 'frame-ancestors *' : "frame-ancestors 'none'",
+    allowEmbedding ? 'frame-ancestors *' : allowSitePreview ? "frame-ancestors 'self'" : "frame-ancestors 'none'",
     "object-src 'none'",
     // img-src stays broad: profile avatar/hero images are user-supplied URLs
     // that may point at any HTTPS host (including Google OAuth avatars).
@@ -63,13 +63,13 @@ function buildContentSecurityPolicy(nonce: string, allowEmbedding: boolean, allo
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     `script-src 'self' 'nonce-${nonce}' 'wasm-unsafe-eval' https://challenges.cloudflare.com https://js.stripe.com${developmentEval}`,
     `connect-src 'self' https://challenges.cloudflare.com https://api.stripe.com${sceneMapConnect}${videoUploadConnect}${sentryIngestOrigin()}`,
-    `frame-src 'self' https://challenges.cloudflare.com https://js.stripe.com${allowMuxPlayer ? ' https://player.mux.com' : ''}`,
+    `frame-src 'self' https://challenges.cloudflare.com https://js.stripe.com${allowMuxPlayer ? ' https://player.mux.com https://www.youtube-nocookie.com https://player.vimeo.com' : ''}`,
     ...(allowSceneMap ? ["worker-src 'self' blob:", "child-src 'self' blob:"] : []),
     'upgrade-insecure-requests',
   ].join('; ');
 }
 
-function applySecurityHeaders(response: NextResponse, nonce: string, pathname: string) {
+function applySecurityHeaders(response: NextResponse, nonce: string, pathname: string, allowSitePreview = false) {
   const allowEmbedding = pathname.startsWith('/embed/');
   // The map is the MMM shell's BASE LAYER and MmmShell is mounted in the /app
   // layout, so it exists on every /app route — not only /app/map. Scoping this
@@ -82,21 +82,23 @@ function applySecurityHeaders(response: NextResponse, nonce: string, pathname: s
   // all, so the failure is a blank canvas rather than missing tiles.
   const allowSceneMap = isMapRoute(pathname);
   response.headers.set('x-pathname', pathname);
-  if (!allowEmbedding) response.headers.set('X-Frame-Options', 'DENY');
+  if (allowSitePreview) response.headers.set('X-Frame-Options', 'SAMEORIGIN');
+  else if (!allowEmbedding) response.headers.set('X-Frame-Options', 'DENY');
   else response.headers.delete('X-Frame-Options');
   response.headers.set('X-Content-Type-Options', 'nosniff');
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   // This SSR editor reads ownership and draft metadata. Even if Next streams a
   // Not Found with HTTP 200 for a non-owner, never allow an intermediary to
   // store or replay a member's private page across sessions.
-  if (pathname.startsWith('/app/me/sites/')) {
+  if (allowSitePreview || pathname.startsWith('/app/me/sites/')) {
     response.headers.set('Cache-Control', 'private, no-store');
   }
   response.headers.set('Permissions-Policy', permissionsPolicyFor(pathname));
   response.headers.set('Content-Security-Policy', buildContentSecurityPolicy(
     nonce, allowEmbedding, allowSceneMap,
-    pathname.startsWith('/site/'), // Public Mux video embeds only.
+    pathname.startsWith('/site/'), // Public site video providers.
     pathname.startsWith('/app/me/sites/'), // Owner's browser uploads directly to Mux.
+    allowSitePreview,
   ));
   return response;
 }
@@ -250,6 +252,7 @@ const gate = (wrap: typeof auth) => wrap(async (request) => {
     NextResponse.next({ request: { headers: requestHeaders } }),
     nonce,
     pathname,
+    /^\/site\/[^/]+$/.test(pathname) && request.nextUrl.searchParams.get('preview') === 'draft',
   );
 });
 

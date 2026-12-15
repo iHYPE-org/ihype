@@ -17,7 +17,10 @@ const schema = z.object({
   artistProfileId: z.string().cuid().optional(),
   artistName: z.string().trim().max(120).optional(),
   note: z.string().trim().max(500).optional(),
-  notifyOnBooking: z.boolean().default(false)
+  notifyOnBooking: z.boolean().default(false),
+  recommendationOnly: z.literal(true).optional()
+}).refine(value => !value.recommendationOnly || Boolean(value.artistProfileId && !value.note && !value.artistName && !value.notifyOnBooking), {
+  message: 'Choose both profiles. Recommendations do not include messages.',
 }).refine((value) => value.artistProfileId || value.artistName, {
   message: 'Select an artist profile or enter an artist/band name.',
   path: ['artistName']
@@ -66,10 +69,10 @@ export async function POST(request: Request) {
 
     const venueProfile = await db.profile.findUnique({
       where: { id: body.venueProfileId },
-      select: { id: true, type: true, name: true, ownerId: true }
+      select: { id: true, type: true, name: true, ownerId: true, discoverable: true }
     });
 
-    if (!venueProfile || venueProfile.type !== 'VENUE') {
+    if (!venueProfile || venueProfile.type !== 'VENUE' || (body.recommendationOnly && !venueProfile.discoverable)) {
       return NextResponse.json({ error: 'Venue page not found' }, { status: 404 });
     }
 
@@ -80,10 +83,10 @@ export async function POST(request: Request) {
     if (artistProfileId) {
       const artistProfile = await db.profile.findUnique({
         where: { id: artistProfileId },
-        select: { id: true, name: true, type: true, ownerId: true, slug: true }
+        select: { id: true, name: true, type: true, ownerId: true, slug: true, discoverable: true }
       });
 
-      if (!artistProfile || !['ARTIST'].includes(artistProfile.type)) {
+      if (!artistProfile || artistProfile.type !== 'ARTIST' || (body.recommendationOnly && !artistProfile.discoverable)) {
         return NextResponse.json({ error: 'Choose an artist profile' }, { status: 400 });
       }
 
@@ -119,20 +122,30 @@ export async function POST(request: Request) {
        actually attend; see `fan-demand.ts`. Never fatal — a request with no
        location is stored with none and weighs as unknown. */
     const requesterProfile = await db.profile.findFirst({
-      where: { ownerId: session.user.id, OR: [{ latitude: { not: null } }, { city: { not: null } }] },
+      where: {
+        ownerId: session.user.id,
+        OR: body.recommendationOnly
+          ? [{ city: { not: null } }, { stateRegion: { not: null } }, { country: { not: null } }]
+          : [{ latitude: { not: null } }, { city: { not: null } }],
+      },
       orderBy: { createdAt: 'asc' },
-      select: { city: true, stateRegion: true, latitude: true, longitude: true },
+      select: { city: true, stateRegion: true, country: true, latitude: !body.recommendationOnly, longitude: !body.recommendationOnly },
     }).catch(() => null);
-    const edge = requesterProfile ? null : await detectRequestLocation().catch((error) => {
+    // Website recommendations use the member's saved city/region/country.
+    const edge = requesterProfile || body.recommendationOnly ? null : await detectRequestLocation().catch((error) => {
       log.warn('[venue-requests]', { error: error instanceof Error ? error.message : String(error) }, 'Location detection failed; request stored without a location');
       return null;
     });
     const requesterLocation = {
       requesterCity: requesterProfile?.city ?? edge?.city ?? null,
       requesterStateRegion: requesterProfile?.stateRegion ?? edge?.stateRegion ?? null,
-      requesterLatitude: requesterProfile?.latitude ?? edge?.latitude ?? null,
-      requesterLongitude: requesterProfile?.longitude ?? edge?.longitude ?? null,
+      requesterLatitude: body.recommendationOnly ? null : requesterProfile?.latitude ?? edge?.latitude ?? null,
+      requesterLongitude: body.recommendationOnly ? null : requesterProfile?.longitude ?? edge?.longitude ?? null,
     };
+    const area = body.recommendationOnly
+      ? [requesterProfile?.city, requesterProfile?.stateRegion, requesterProfile?.country].filter(Boolean).join(', ')
+      : '';
+    const from = area ? ` from ${area}` : '';
 
     const normalizedArtistName = (body.artistName || artistProfileName || '').trim().toLowerCase();
 
@@ -194,6 +207,7 @@ export async function POST(request: Request) {
         artistName: artistProfileName || body.artistName || 'Unknown artist',
         note: body.note || undefined,
         notifyOnBooking: body.notifyOnBooking,
+        fromWebsite: body.recommendationOnly === true,
         ...requesterLocation,
       }
     });
@@ -208,7 +222,9 @@ export async function POST(request: Request) {
       await notifyUser(venueProfile.ownerId, {
         type: 'venue-request',
         title: 'A fan wants an act booked',
-        body: `A fan asked you to book ${actName}. It is ranked on your demand radar.`,
+        body: body.recommendationOnly
+          ? `A listener${from} recommended ${actName} for your venue. See your demand radar.`
+          : `A fan asked you to book ${actName}. It is ranked on your demand radar.`,
         link: '/app/me/booking',
       });
     }
@@ -216,12 +232,14 @@ export async function POST(request: Request) {
       await notifyUser(artistOwner.ownerId, {
         type: 'fan-demand',
         title: 'Fans want you somewhere',
-        body: `A fan asked ${venueProfile.name} to book you.`,
+        body: body.recommendationOnly
+          ? `A listener${from} recommended you for ${venueProfile.name}.`
+          : `A fan asked ${venueProfile.name} to book you.`,
         link: `/app/me/artists/${artistOwner.slug}/analytics`,
       });
     }
 
-    return NextResponse.json(connectionRequest, { status: 201 });
+    return NextResponse.json(body.recommendationOnly ? { ok: true } : connectionRequest, { status: 201 });
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: error.issues[0]?.message ?? 'Invalid request' }, { status: 400 });
