@@ -2,8 +2,9 @@
 
 import Link from 'next/link';
 import { useI18n } from '@/components/I18nProvider';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { DEFAULT_SITE_CONFIG, DEFAULT_SITE_FRAME, SITE_GRAPHIC_FIELD, isSafeSiteContactUrl, isSafeSiteUrl, orderedSiteSections, moveSiteSection, siteBackgroundImage, siteVideoEmbed, siteHasChanges, profileSiteShareCard, publishSiteSection, sitePreviewAudiences, siteSectionLabels, siteHeroLayouts, sitePrimaryActions, siteThemes, type SiteAction, type SiteConfig, type SiteFrame, type SiteGraphicTarget, type SiteSectionId } from '@/lib/profile-site';
+import { SiteStarterLayouts } from '@/components/SiteStarterLayouts';
 import { SiteMediaSettings } from '@/components/SiteMediaSettings';
 import { SiteBackgroundSelect } from '@/components/SiteBackgroundSelect';
 import { SiteCreatorCanvas, type SitePreviewContent } from '@/components/SiteCreatorCanvas';
@@ -20,11 +21,11 @@ type OwnerVideo = {
   id: string; title: string; quality: string; status: string; isPublished: boolean;
   durationSecs: number | null; muxPlaybackId: string | null;
 };
-type SavedSite = { site: SiteConfig; revision: string | null; hasPublished: boolean; canUndo?: boolean; draftDiffers: boolean };
+type SavedSite = { site: SiteConfig; revision: string | null; hasPublished: boolean; canUndo?: boolean; draftDiffers: boolean; draftSavedAt?: string | null; draftHistory?: { id: string; savedAt: string }[] };
 type SitePayload = SavedSite & { profile: OwnerProfile; content: SitePreviewContent | null };
 type VideoPayload = { videos: OwnerVideo[]; enabled: boolean };
 export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [site, setSite] = useState<SiteConfig>({ ...DEFAULT_SITE_CONFIG, sections: { ...DEFAULT_SITE_CONFIG.sections } });
   const [saved, setSaved] = useState<SavedSite>({
     site: DEFAULT_SITE_CONFIG, revision: null, hasPublished: false, draftDiffers: false,
@@ -54,6 +55,8 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
   const [error, setError] = useState('');
   const [shareError, setShareError] = useState('');
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [autoFailed, setAutoFailed] = useState(false);
+  const savingRef = useRef(false);
   const reviewRef = useRef<HTMLElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const editingLocked = busy || uploadingBackground !== null;
@@ -112,8 +115,8 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
     element.scrollIntoView({ block: 'center' });
   }
 
-  async function saveSite(action: SiteAction, openPreview = false, section?: SiteSectionId) {
-    if (!profile || editingLocked || uploading) return;
+  async function saveSite(action: SiteAction, openPreview = false, section?: SiteSectionId, versionId?: string, automatic = false) {
+    if (!profile || editingLocked || uploading || savingRef.current) return;
     const editsContent = action === 'draft' || action === 'publish' || action === 'publish-section';
     const submittedSite = action === 'publish-section' && section ? publishSiteSection(saved.site, site, section) : site;
     if (editsContent && submittedSite.contactUrl.trim() && !isSafeSiteContactUrl(submittedSite.contactUrl.trim())) {
@@ -137,16 +140,18 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
       setPreviewUrl(previewPath(saved.revision));
       return;
     }
+    savingRef.current = true;
     setBusy(true); setError(''); setMessage('');
     try {
       const response = await fetch('/api/site-builder', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ profileId, action, revision: saved.revision, section, ...(editsContent ? { site: { ...submittedSite, videoLinks: submittedSite.videoLinks.map(link => link.trim()).filter(Boolean) } } : {}) }),
+        body: JSON.stringify({ profileId, action, revision: saved.revision, section, versionId, ...(editsContent ? { site: { ...submittedSite, videoLinks: submittedSite.videoLinks.map(link => link.trim()).filter(Boolean) } } : {}) }),
       });
       const json = await response.json() as SavedSite & { error?: string; warning?: string };
       if (!response.ok) throw new Error(json.error || t('siteBuilder.saveSiteFailed', 'Could not save website.'));
       setSaved(json);
+      setAutoFailed(false);
       if (action === 'publish') setReviewOpen(false);
       setSite(current => {
         if (action === 'publish-section' && section) return publishSiteSection(current, json.site, section);
@@ -155,22 +160,38 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
       });
       if (json.warning) setError(json.warning);
       if (openPreview) setPreviewUrl(previewPath(json.revision));
-      else setPreviewUrl('');
+      else if (!automatic) setPreviewUrl('');
       setMessage({
         draft: t('siteBuilder.privateDraftSaved', 'Private draft saved.'),
         publish: t('siteBuilder.changesPublished', 'Website changes published.'),
         unpublish: t('siteBuilder.websiteUnpublished', 'Website unpublished. Your draft is still available.'),
         'publish-section': t('siteBuilder.sectionPublished', 'Section published. Other edits are still in the creator.'),
         undo: t('siteBuilder.publishUndone', 'Previous publication restored. Your draft is still available.'),
+        'restore-version': t('siteBuilder.draftVersionRestored', 'Draft version restored.'),
         restore: t('siteBuilder.publishedLayoutRestored', 'The last published layout was restored to your draft.'),
       }[action]);
       if (action === 'unpublish' || (action === 'undo' && !json.site.published)) await loadVideos();
     } catch (err) {
+      setAutoFailed(true);
       setError(err instanceof Error ? err.message : t('siteBuilder.saveSiteFailed', 'Could not save website.'));
     } finally {
+      savingRef.current = false;
       setBusy(false);
     }
   }
+
+  const autoSave = useEffectEvent(() => {
+    // Keep half-entered text visible until the form can be saved.
+    if ((site.contactUrl.trim() && !isSafeSiteContactUrl(site.contactUrl.trim()))
+      || site.links.some(link => !link.label.trim() || !isSafeSiteUrl(link.url.trim()))
+      || site.videoLinks.some(link => !link.trim() || !siteVideoEmbed(link.trim()))) return;
+    void saveSite('draft', false, undefined, undefined, true);
+  });
+  useEffect(() => {
+    if (!profile || loading || editingLocked || uploading || reviewOpen || autoFailed || !hasUnsavedChanges) return;
+    const timer = window.setTimeout(() => autoSave(), 6000);
+    return () => window.clearTimeout(timer);
+  }, [site, profile, loading, editingLocked, uploading, reviewOpen, autoFailed, hasUnsavedChanges]);
 
   function updateBackgroundFrame(target: SiteGraphicTarget, frame: SiteFrame) {
     setSite(current => ({ ...current, backgroundFrames: { ...current.backgroundFrames, [target]: frame } }));
@@ -328,6 +349,8 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
     'release-unavailable': t('siteBuilder.checkReleaseUnavailable', 'The pinned track is unavailable. The latest published track will be used if one exists.'),
     contact: t('siteBuilder.checkContact', 'Contact us needs a valid external address and a visible section.'),
     primary: t('siteBuilder.checkPrimaryFallback', 'The selected primary action is unavailable. The site will use another action if one is available.'),
+    'gallery-alt': t('siteBuilder.checkGalleryAlt', 'Add descriptions for gallery images that convey information.'),
+    'empty-link': t('siteBuilder.checkEmptyLink', 'Finish each link button with a label and a valid URL.'),
     contrast: t('siteBuilder.checkArtworkContrast', 'Text over this background may be hard to read. Review the preview or change the background.'),
   };
   const textStyles = {
@@ -389,6 +412,8 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
         )}
       </div>
       <div className="ih-builder-publishing">
+        {saved.draftSavedAt && <p className="ih-builder-note">{t('siteBuilder.lastDraftSave', 'Last draft save · {time}')
+          .replace('{time}', formatDate(locale, saved.draftSavedAt, { dateStyle: 'medium', timeStyle: 'short' }))}</p>}
         <p role="status" className="ih-builder-status">
           {busy ? t('siteBuilder.savingChanges', 'Saving changes…') : site.published
             ? saved.draftDiffers || hasUnsavedChanges
@@ -540,6 +565,7 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
               onClick={() => updateSection(goal, true)}>{t('siteBuilder.showGoalSection', 'Show {section}').replace('{section}', siteSectionLabels[goal])}</button>}
           </div>
         </details>
+        <SiteStarterLayouts profileType={profile.type} site={site} disabled={editingLocked || uploading} onApply={setSite} />
         <SiteMediaSettings site={site} profile={profile} disabled={editingLocked || uploading}
           onChange={patch => setSite(current => ({ ...current, ...patch }))}
           onUploadHero={file => uploadBackground('hero', file)}
@@ -649,6 +675,13 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
           <p className="ih-builder-note">{t('siteBuilder.publishEligibility', 'Publishing requires a verified profile with public discovery enabled.')}</p>
         ) : null}
         <div className="ih-builder-save">
+          {saved.draftHistory?.map(version => (
+            <button key={version.id} type="button" disabled={editingLocked || uploading} onClick={() => {
+              if (hasUnsavedChanges && !window.confirm(t('siteBuilder.confirmRestoreDraftVersion', 'Replace your unsaved edits with this draft version?'))) return;
+              void saveSite('restore-version', false, undefined, version.id);
+            }}>{t('siteBuilder.restoreDraftVersion', 'Restore draft from {time}')
+              .replace('{time}', formatDate(locale, version.savedAt, { dateStyle: 'medium', timeStyle: 'medium' }))}</button>
+          ))}
           {saved.hasPublished && (
             <button type="button" disabled={editingLocked || uploading} onClick={() => {
               if (window.confirm(t('siteBuilder.confirmRestore', 'Replace this draft with the last published layout?'))) void saveSite('restore');

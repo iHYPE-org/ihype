@@ -15,7 +15,7 @@ import { getLocale } from '@/lib/i18n/server';
 import { formatCalendarDay, formatDate, formatDoorTime, formatNumber } from '@/lib/format-locale';
 import { notFound } from 'next/navigation';
 import { db } from '@/lib/db';
-import { siteHeroImage, siteGraphicKey, siteVideoEmbed, activeSiteFeatures, readProfileSiteConfig, readSiteWorkspace, isSafeSiteContactUrl, isSafeSiteUrl, isPublicSiteEligible, orderedSiteSections, resolveSitePrimaryAction, profileSiteShareCard, siteSectionLabels, type SiteSectionId } from '@/lib/profile-site';
+import { siteHeroImage, siteHeroPosition, siteGraphicKey, siteVideoEmbed, activeSiteFeatures, readProfileSiteConfig, readSiteWorkspace, isSafeSiteContactUrl, isSafeSiteUrl, isPublicSiteEligible, orderedSiteSections, resolveSitePrimaryAction, profileSiteShareCard, siteSectionLabels, type SiteSectionId } from '@/lib/profile-site';
 import { shouldHideDemoContent, isDemoUser } from '@/lib/runtime-flags';
 import { SiteVideoPlayer } from './SiteVideoPlayer';
 import './site.css';
@@ -163,7 +163,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
         </nav>
 
         <header className="ih-site-hero" data-layout={site.heroLayout}>
-          {hero && <img className="ih-site-hero-image" src={hero} alt="" fetchPriority="high" />}
+          {hero && <img className="ih-site-hero-image" src={hero} alt="" style={siteHeroPosition(site)} fetchPriority="high" />}
           <div className="ih-site-hero-shade" />
           <div className="ih-site-hero-text">
             <span className="ih-site-eyebrow">{profile.type === 'VENUE' ? 'Live music venue' : 'Independent artist'}{location ? ` · ${location}` : ''}</span>
@@ -171,7 +171,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
             {tagline && <p>{tagline}</p>}
             {primary && (
               <div className="ih-site-hero-actions">
-                <SitePrimaryLink profileId={preview ? undefined : profile.id} className="ih-site-button" href={primaryLinks[primary].href}
+                <SitePrimaryLink destination={primary} profileId={preview ? undefined : profile.id} className="ih-site-button" href={primaryLinks[primary].href}
                   target={primary === 'merch' || (preview && primary === 'contact') ? '_blank' : undefined}
                   rel="noopener noreferrer">{primaryLinks[primary].label}</SitePrimaryLink>
               </div>
@@ -268,7 +268,10 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
                   <h2>{siteSectionLabels.gallery}</h2>
                   <div className="ih-site-gallery">
                     {site.galleryImages.map((file, index) => (
-                      <img key={index} src={`/cdn/${siteGraphicKey(profile.id, file)}`} alt="" loading="lazy" />
+                      <figure key={index}>
+                        <img src={`/cdn/${siteGraphicKey(profile.id, file)}`} alt={site.galleryDescriptions[file]?.alt ?? ''} loading="lazy" />
+                        {site.galleryDescriptions[file]?.caption && <figcaption>{site.galleryDescriptions[file].caption}</figcaption>}
+                      </figure>
                     ))}
                   </div>
               </>)}
