@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { db } from '@/lib/db';
 import { log } from '@/lib/logger';
-import { isPublicSiteEligible, readProfileSiteConfig } from '@/lib/profile-site';
+import { isPublicSiteEligible, readProfileSiteConfig, sitePrimaryDestinations } from '@/lib/profile-site';
 import { consumeRateLimit, rateLimitKey } from '@/lib/rate-limit';
 import { readClientAddress } from '@/lib/request-meta';
 import { isDemoUser, shouldHideDemoContent } from '@/lib/runtime-flags';
@@ -9,6 +9,7 @@ import { isDemoUser, shouldHideDemoContent } from '@/lib/runtime-flags';
 const engagementSchema = z.object({
   profileId: z.string().cuid(),
   event: z.enum(['view', 'share-visit', 'primary-click']),
+  destination: z.enum(sitePrimaryDestinations).optional(),
 }).strict();
 
 export async function POST(request: Request) {
@@ -27,7 +28,7 @@ export async function POST(request: Request) {
 
   const parsed = engagementSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return new Response(null, { status: 400 });
-  const { profileId, event } = parsed.data;
+  const { profileId, event, destination } = parsed.data;
 
   try {
     const profile = await db.profile.findUnique({
@@ -51,15 +52,27 @@ export async function POST(request: Request) {
       shareCardClicks: event === 'share-visit' ? 1 : 0,
       primaryButtonClicks: event === 'primary-click' ? 1 : 0,
     };
-    await db.profileWebsiteEngagement.upsert({
-      where: { profileId },
-      create: { profileId, ...increments },
-      update: {
-        pageViews: { increment: increments.pageViews },
-        shareCardClicks: { increment: increments.shareCardClicks },
-        primaryButtonClicks: { increment: increments.primaryButtonClicks },
-      },
-    });
+    const update = {
+      pageViews: { increment: increments.pageViews },
+      shareCardClicks: { increment: increments.shareCardClicks },
+      primaryButtonClicks: { increment: increments.primaryButtonClicks },
+    };
+    const day = new Date();
+    day.setUTCHours(0, 0, 0, 0);
+    // Older clients still contribute to the primary-button total.
+    const clickField = event === 'primary-click' && destination ? `${destination}Clicks` as const : undefined;
+    await db.$transaction([
+      db.profileWebsiteEngagement.upsert({
+        where: { profileId },
+        create: { profileId, ...increments },
+        update,
+      }),
+      db.profileWebsiteEngagementDay.upsert({
+        where: { profileId_day: { profileId, day } },
+        create: { profileId, day, ...increments, ...(clickField ? { [clickField]: 1 } : {}) },
+        update: { ...update, ...(clickField ? { [clickField]: { increment: 1 } } : {}) },
+      }),
+    ]);
     return new Response(null, { status: 204 });
   } catch (error) {
     log.warn('[api/site-engagement]', { error: error instanceof Error ? error.message : 'Unknown error' }, 'Could not record website engagement');

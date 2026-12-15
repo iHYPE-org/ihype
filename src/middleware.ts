@@ -63,7 +63,7 @@ function buildContentSecurityPolicy(nonce: string, allowEmbedding: boolean, allo
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     `script-src 'self' 'nonce-${nonce}' 'wasm-unsafe-eval' https://challenges.cloudflare.com https://js.stripe.com${developmentEval}`,
     `connect-src 'self' https://challenges.cloudflare.com https://api.stripe.com${sceneMapConnect}${videoUploadConnect}${sentryIngestOrigin()}`,
-    `frame-src 'self' https://challenges.cloudflare.com https://js.stripe.com${allowMuxPlayer ? ' https://player.mux.com' : ''}`,
+    `frame-src 'self' https://challenges.cloudflare.com https://js.stripe.com${allowMuxPlayer ? ' https://player.mux.com https://www.youtube-nocookie.com https://player.vimeo.com' : ''}`,
     ...(allowSceneMap ? ["worker-src 'self' blob:", "child-src 'self' blob:"] : []),
     'upgrade-insecure-requests',
   ].join('; ');
@@ -96,7 +96,7 @@ function applySecurityHeaders(response: NextResponse, nonce: string, pathname: s
   response.headers.set('Permissions-Policy', permissionsPolicyFor(pathname));
   response.headers.set('Content-Security-Policy', buildContentSecurityPolicy(
     nonce, allowEmbedding, allowSceneMap,
-    pathname.startsWith('/site/'), // Public Mux video embeds only.
+    pathname.startsWith('/site/'), // Public site video providers.
     pathname.startsWith('/app/me/sites/'), // Owner's browser uploads directly to Mux.
     allowSitePreview,
   ));

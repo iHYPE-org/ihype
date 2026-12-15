@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { formatDoorTime } from '@/lib/format-locale';
-import { activeSiteFeatures, DEFAULT_SITE_CONFIG, isPublicSiteEligible, isSafeSiteUrl, moveSiteSection, newProfileSite, orderedSiteSections, resolveSitePrimaryAction, readProfileSiteConfig, siteBackgroundImage, siteConfigSchema } from '@/lib/profile-site';
+import { publishSiteSection, siteVideoEmbed, activeSiteFeatures, DEFAULT_SITE_CONFIG, isPublicSiteEligible, isSafeSiteUrl, moveSiteSection, newProfileSite, orderedSiteSections, resolveSitePrimaryAction, readProfileSiteConfig, siteBackgroundImage, siteConfigSchema } from '@/lib/profile-site';
 
 describe('artist and venue public sites', () => {
   it('starts unpublished with contact hidden', () => {
@@ -31,7 +31,7 @@ describe('artist and venue public sites', () => {
     expect(order.slice(0, 3)).toEqual(['links', 'about', 'shows']);
     expect(moveSiteSection(order, 'links', 'shows').slice(0, 3)).toEqual(['about', 'shows', 'links']);
     expect(orderedSiteSections(['release', 'request', 'music', 'links'], 'VENUE'))
-      .toEqual(['request', 'links', 'about', 'shows', 'videos', 'merch', 'contact', 'hype']);
+      .toEqual(['request', 'links', 'about', 'shows', 'videos', 'merch', 'contact', 'hype', 'gallery']);
     expect(siteConfigSchema.safeParse({ ...DEFAULT_SITE_CONFIG, sectionOrder: ['links', 'links'] }).success).toBe(false);
   });
   it('starts new artists and venues with their own module order', () => {
@@ -130,4 +130,27 @@ it('uses independent feature windows with an inclusive start and exclusive end',
   expect(activeSiteFeatures(site, Date.parse(startsAt) - 1)).toEqual({ featuredShowId: '', featuredReleaseId: 'track' });
   expect(activeSiteFeatures(site, Date.parse(startsAt)).featuredShowId).toBe('show');
   expect(activeSiteFeatures(site, Date.parse(endsAt)).featuredShowId).toBe('');
+});
+
+
+it('normalizes supported video URLs and rejects unknown frame origins', () => {
+  expect(siteVideoEmbed('https://youtu.be/dQw4w9WgXcQ')).toBe('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
+  expect(siteVideoEmbed('https://vimeo.com/123456/abc123')).toBe('https://player.vimeo.com/video/123456?h=abc123');
+  expect(siteVideoEmbed('https://youtube.com.example.test/watch?v=dQw4w9WgXcQ')).toBeNull();
+  expect(siteConfigSchema.safeParse({ ...DEFAULT_SITE_CONFIG, videoLinks: ['https://other.test/video'] }).success).toBe(false);
+});
+
+it('publishes gallery photos without copying unsaved video links or profile text', () => {
+  const draft = siteConfigSchema.parse({
+    ...DEFAULT_SITE_CONFIG,
+    sections: { ...DEFAULT_SITE_CONFIG.sections, gallery: true },
+    galleryImages: ['aabbccdd-1234-4567-89ab-aabbccddeeff.webp'],
+    videoLinks: ['https://vimeo.com/123456'],
+    displayName: 'Draft name',
+  });
+  const live = publishSiteSection(DEFAULT_SITE_CONFIG, draft, 'gallery');
+  expect(live.sections.gallery).toBe(true);
+  expect(live.galleryImages).toEqual(draft.galleryImages);
+  expect(live.videoLinks).toEqual([]);
+  expect(live.displayName).toBe('');
 });
