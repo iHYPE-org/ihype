@@ -7,7 +7,7 @@ type Preview = {
   release: { hexId: string } | null;
   latestRelease: { hexId: string } | null;
 };
-type CheckCode = 'shows-empty' | 'show-unavailable' | 'release-empty' | 'release-unavailable' | 'contact' | 'primary' | 'contrast';
+type CheckCode = 'shows-empty' | 'show-unavailable' | 'release-empty' | 'release-unavailable' | 'contact' | 'primary' | 'contrast' | 'gallery-alt' | 'empty-link';
 export type SiteCheck = { code: CheckCode; target: string };
 
 export function checkSiteDraft(site: SiteConfig, profile: {
@@ -52,6 +52,12 @@ export function checkSiteDraft(site: SiteConfig, profile: {
     if (site.sections[id] && siteBackgroundImage(site, profile, id) && siteArtworkContrast(site.theme, site.backgroundFrames[id]?.overlay) < 4.5) {
       checks.push({ code: 'contrast', target: `site-settings-${id}` });
     }
+  }
+  if (site.sections.gallery && site.galleryImages.some(file => !site.galleryDescriptions[file]?.alt.trim())) {
+    checks.push({ code: 'gallery-alt', target: 'ih-builder-site-media' });
+  }
+  if (site.sections.links && site.links.some(link => !link.label.trim() || !isSafeSiteUrl(link.url.trim()))) {
+    checks.push({ code: 'empty-link', target: 'edit-site-links' });
   }
   return checks;
 }

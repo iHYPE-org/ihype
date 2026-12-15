@@ -141,6 +141,24 @@ describe('Artist/venue site and video integration boundaries', () => {
     expect(videoList).not.toHaveBeenCalled();
   });
 
+  it('keeps the former draft available and restores it without changing the public site', async () => {
+    const savedAt = '2026-12-15T15:00:00.000Z';
+    const revision = '19fca25a-670c-48bb-8add-032cc22f43d9';
+    const live = { ...DEFAULT_SITE_CONFIG, published: true, tagline: 'Public' };
+    const draft = { ...live, tagline: 'First draft' };
+    profileFind.mockResolvedValueOnce({ ...profile, siteConfig: { ...live, draft, revision, draftSavedAt: savedAt } });
+    const saved = await (await saveSite(editSite('draft', { ...draft, tagline: 'Updated draft' }, revision))).json();
+    expect(saved.draftHistory).toEqual([{ id: revision, savedAt }]);
+    const persisted = profileUpdate.mock.lastCall?.[0].data.siteConfig;
+    profileFind.mockResolvedValueOnce({ ...profile, siteConfig: persisted });
+    const restore = new Request('https://ihype.org/api/site-builder', {
+      method: 'PATCH',
+      body: JSON.stringify({ profileId: profile.id, action: 'restore-version', revision: saved.revision, versionId: revision }),
+    });
+    expect(await (await saveSite(restore)).json()).toMatchObject({ site: { tagline: 'First draft' } });
+    expect(profileUpdate.mock.lastCall?.[0].data.siteConfig).toMatchObject({ tagline: 'Public', published: true });
+  });
+
   it('publishes only the selected section and can restore the prior public snapshot', async () => {
     const live = { ...DEFAULT_SITE_CONFIG, published: true, tagline: 'Public headline' };
     const draft = { ...live, tagline: 'Draft headline', links: [{ label: 'Tickets', url: 'https://example.com/tickets' }] };

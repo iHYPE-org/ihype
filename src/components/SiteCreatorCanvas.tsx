@@ -9,7 +9,7 @@ import { SiteBackgroundSelect } from '@/components/SiteBackgroundSelect';
 import { useI18n } from '@/components/I18nProvider';
 import { formatCalendarDay, formatDoorTime } from '@/lib/format-locale';
 import { micrositeThemeVars } from '@/lib/profile-design';
-import { DEFAULT_SITE_FRAME, MAX_SITE_LINKS, firstFeatured, isSafeSiteUrl, orderedSiteSections, siteBackgroundImage, siteModuleLayouts, siteSectionLabels, type SiteBackground, type SiteConfig, type SiteGraphicTarget, type SiteFrame, type SiteSectionId } from '@/lib/profile-site';
+import { DEFAULT_SITE_FRAME, MAX_SITE_LINKS, firstFeatured, isSafeSiteUrl, orderedSiteSections, siteHeroImage, siteHeroPosition, siteGraphicKey, siteBackgroundImage, siteModuleLayouts, siteSectionLabels, type SiteBackground, type SiteConfig, type SiteGraphicTarget, type SiteFrame, type SiteSectionId } from '@/lib/profile-site';
 
 type PreviewTrack = { hexId: string; title: string; artworkUrl: string | null };
 export type SitePreviewContent = {
@@ -59,6 +59,7 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
   onLinksChange: (links: SiteConfig['links']) => void;
 }) {
   const { locale, t } = useI18n();
+  const returnTo = useRef<{ element: HTMLButtonElement; scroller: Element; top: number } | null>(null);
   const drag = useRef<SiteSectionId | null>(null);
   const [target, setTarget] = useState<{ id: SiteSectionId; list: 'organizer' | 'canvas' } | null>(null);
   const order = orderedSiteSections(site.sectionOrder, profile.type);
@@ -187,8 +188,16 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
     links: layoutControl('links'),
   };
 
+  const hero = siteHeroImage(site, profile);
+  const bio = site.bio || profile.aboutContent || profile.bio;
   const modules: Record<SiteSectionId, ReactNode> = {
-    about: profile.aboutContent || profile.bio ? <p className="ih-site-copy">{profile.aboutContent || profile.bio}</p> : null,
+    gallery: site.galleryImages.length ? <div className="ih-site-gallery">
+      {site.galleryImages.map((file, index) => <figure key={index}>
+        <img loading="lazy" alt={site.galleryDescriptions[file]?.alt ?? ''} src={`/cdn/${siteGraphicKey(profile.id, file)}`} />
+        {site.galleryDescriptions[file]?.caption && <figcaption>{site.galleryDescriptions[file].caption}</figcaption>}
+      </figure>)}
+    </div> : null,
+    about: bio ? <p className="ih-site-copy">{bio}</p> : null,
     shows: (
       <>
         {events.length > 0 && (
@@ -289,13 +298,13 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
           ))}
         </ol>
       </details>
-      <div className="ih-site ih-builder-canvas" data-site-background={site.pageBackground} data-typography={site.typography} data-align={site.textAlign} data-spacing={site.spacing} data-site-sort-list="canvas" style={micrositeThemeVars(site.theme) as CSSProperties}>
+      <div className="ih-site ih-builder-canvas" data-custom-accent={site.accentColor || undefined} data-site-background={site.pageBackground} data-typography={site.typography} data-align={site.textAlign} data-spacing={site.spacing} data-site-sort-list="canvas" style={{ ...micrositeThemeVars(site.theme), '--site-custom-accent': site.accentColor || undefined } as CSSProperties}>
         <SiteBackgroundArt site={site} profile={profile} target="page" />
         <header className="ih-site-hero" data-layout={site.heroLayout}>
-          {profile.heroImage && <img className="ih-site-hero-image" src={profile.heroImage} alt="" />}
+          {hero && <img className="ih-site-hero-image" src={hero} alt="" style={siteHeroPosition(site)} />}
           <div className="ih-site-hero-shade" />
           <div className="ih-site-hero-text">
-            <h3>{profile.name}</h3>
+            <h3>{site.displayName || profile.name}</h3>
             {(site.tagline || profile.headline) && <p>{site.tagline || profile.headline}</p>}
           </div>
         </header>
@@ -308,12 +317,34 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
               <SiteBackgroundArt site={site} profile={profile} target={id} />
               <div className="ih-builder-module-toolbar">
                 {dragHandle(id, 'canvas')}
-                <h3>{label(id)}</h3>
+                <h3><button type="button" onClick={event => {
+                  let scroller: Element | null = event.currentTarget.parentElement;
+                  while (scroller && !/^(auto|scroll)$/.test(getComputedStyle(scroller).overflowY)) {
+                    scroller = scroller.parentElement;
+                  }
+                  scroller ??= document.scrollingElement;
+                  if (scroller) returnTo.current = { element: event.currentTarget, scroller, top: scroller.scrollTop };
+                  const settings = document.querySelector<HTMLDetailsElement>(`#site-settings-${id}`);
+                  if (settings) settings.open = true;
+                  settings?.querySelector('summary')?.focus({ preventScroll: true });
+                  settings?.scrollIntoView({ block: 'center' });
+                }}>{label(id)}</button></h3>
                 {visibility(id)}
                 {arrows(id, index)}
               </div>
               <details className="ih-builder-module-settings" id={`site-settings-${id}`}>
                 <summary>{t('siteBuilder.moduleSettings', 'Settings')}</summary>
+                <button type="button" onClick={event => {
+                  const details = event.currentTarget.closest('details');
+                  if (details) details.open = false;
+                  if (returnTo.current?.element.closest('section')?.id === `edit-site-${id}`) {
+                    returnTo.current.element.focus({ preventScroll: true });
+                    returnTo.current.scroller.scrollTop = returnTo.current.top;
+                    returnTo.current = null;
+                  } else {
+                    details?.querySelector('summary')?.focus({ preventScroll: true });
+                  }
+                }}>{t('siteBuilder.returnToCanvas', 'Back to section')}</button>
                 {layoutSettings[id]}
                 {(id === 'shows' || id === 'release') && featureSettings?.(id)}
                 <SiteBackgroundSelect

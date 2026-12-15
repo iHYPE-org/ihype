@@ -274,6 +274,7 @@ jobs:
           DATABASE_URL: ${{ secrets.DIRECT_URL }}
 
       - name: Deploy to Cloudflare Workers
+        id: deploy_app
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         run: npx wrangler deploy worker.js --autoconfig=false
         env:
@@ -304,8 +305,11 @@ jobs:
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         run: npx wrangler deploy --config wrangler.cron.toml
 
+      # The app is already live after deploy_app. Keep checking it even if the
+      # independent cron deployment failed. Its failure still fails this job.
       - name: Smoke production
-        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        id: smoke_app
+        if: ${{ !cancelled() && steps.deploy_app.outcome == 'success' }}
         run: npm run smoke:production
         env:
           SMOKE_BASE_URL: https://ihype.org
@@ -315,7 +319,8 @@ jobs:
           SMOKE_REQUIRE_LAUNCH_READY: '1'
 
       - name: Install Playwright browser for the phone-fit measurement
-        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        id: install_phone_browser
+        if: ${{ !cancelled() && steps.deploy_app.outcome == 'success' }}
         # Nothing else in this workflow drives a browser — the pre-deploy smoke
         # runs workerd and talks HTTP — so the browser has to be fetched here.
         # `--with-deps chromium` only, not every engine: this measures one
@@ -325,7 +330,8 @@ jobs:
           PLAYWRIGHT_BROWSERS_PATH: /opt/pw-browsers
 
       - name: Phone fit against production
-        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        id: phone_fit
+        if: ${{ !cancelled() && steps.deploy_app.outcome == 'success' && steps.install_phone_browser.outcome == 'success' }}
         # `audit:mobile` measures rendered boxes at 393x852 — a control too
         # small to hit is invisible to every static check in this repo, and iOS
         # and Android render these same stylesheets through a WebView, so a
@@ -341,7 +347,7 @@ jobs:
           PLAYWRIGHT_BROWSERS_PATH: /opt/pw-browsers
 
       - name: Purge Cloudflare cache
-        if: env.CLOUDFLARE_CACHE_PURGE_TOKEN != '' && env.CLOUDFLARE_ZONE_ID != ''
+        if: ${{ !cancelled() && steps.smoke_app.outcome == 'success' && steps.phone_fit.outcome == 'success' && env.CLOUDFLARE_CACHE_PURGE_TOKEN != '' && env.CLOUDFLARE_ZONE_ID != '' }}
         env:
           CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
           CLOUDFLARE_CACHE_PURGE_TOKEN: ${{ secrets.CLOUDFLARE_CACHE_PURGE_TOKEN }}

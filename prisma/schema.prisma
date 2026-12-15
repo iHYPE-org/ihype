@@ -333,6 +333,7 @@ model Profile {
   videos                        ProfileVideo[]
   siteConfig                    Json?
   websiteEngagement             ProfileWebsiteEngagement?
+  websiteEngagementDays         ProfileWebsiteEngagementDay[]
   profileHypes                  ProfileHypeEvent[]
   venueConnectionRequests       VenueConnectionRequest[]    @relation("VenueConnectionRequests")
   recommendedConnectionRequests VenueConnectionRequest[]    @relation("RecommendedProfileConnectionRequests")
@@ -491,6 +492,22 @@ model ProfileWebsiteEngagement {
   shareCardClicks      Int     @default(0)
   primaryButtonClicks  Int     @default(0)
   profile              Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+}
+
+model ProfileWebsiteEngagementDay {
+  profileId           String
+  day                 DateTime @db.Date
+  pageViews           Int      @default(0)
+  shareCardClicks     Int      @default(0)
+  primaryButtonClicks Int      @default(0)
+  releaseClicks       Int      @default(0)
+  showsClicks         Int      @default(0)
+  musicClicks         Int      @default(0)
+  contactClicks       Int      @default(0)
+  merchClicks         Int      @default(0)
+  profile             Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@id([profileId, day])
 }
 
 model ProfileVideo {
