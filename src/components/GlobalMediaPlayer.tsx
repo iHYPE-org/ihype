@@ -16,6 +16,7 @@ import dynamic from 'next/dynamic';
 import { usePlayerKeyboard } from '@/lib/usePlayerKeyboard';
 import { useI18n } from '@/components/I18nProvider';
 import { resolvePlaybackFailure } from '@/lib/player-recovery';
+import { TrackLyrics } from '@/components/TrackLyrics';
 import { resolvePlaybackGain } from '@/lib/track-gain';
 
 /* Loaded only when the public pages' player sheet opens (2026-09-24, DESIGN_SYNC
@@ -83,7 +84,6 @@ type MediaPlayerStableValue = {
   playNext: () => void;
   playPrevious: () => void;
   seekTo: (time: number) => void;
-  setVolume: (volume: number) => void;
   cycleRepeat: () => void;
   toggleShuffle: () => void;
   cycleSpeed: () => void;
@@ -103,7 +103,6 @@ type MediaPlayerStableValue = {
    component that draws it. */
 type MediaPlayerStateValue = {
   isPlaying: boolean;
-  volume: number;
   /** Set when a track's audio failed to load; cleared once anything decodes. */
   playbackError: string | null;
   isBuffering: boolean;
@@ -119,7 +118,7 @@ type MediaPlayerContextValue = MediaPlayerStableValue & MediaPlayerStateValue;
 
 const MediaPlayerStableCtx = createContext<MediaPlayerStableValue | null>(null);
 const MediaPlayerStateCtx = createContext<MediaPlayerStateValue>({
-  isPlaying: false, volume: 0.85, playbackError: null, isBuffering: false
+  isPlaying: false, playbackError: null, isBuffering: false
 });
 const MediaPlayerClockCtx = createContext<MediaPlayerClockValue>({
   currentTime: 0, duration: 0, sleepRemainingSeconds: null
@@ -129,7 +128,6 @@ type PersistedPlayerState = {
   queue: MediaTrack[];
   currentIndex: number;
   currentTrack: MediaTrack | null;
-  volume: number;
   repeatMode: RepeatMode;
   isShuffle: boolean;
   playbackRate: number;
@@ -138,9 +136,10 @@ type PersistedPlayerState = {
 };
 
 const STORAGE_KEY = 'ihype-global-media-player';
+const DEFAULT_PLAYBACK_GAIN = 0.85;
 
-function persistableTrack({ id, title, artistName, url, artistProfileSlug, loudnessLufs, truePeakDbtp }: MediaTrack): MediaTrack {
-  return { id, title, artistName, url, artistProfileSlug, loudnessLufs, truePeakDbtp };
+function persistableTrack({ id, title, artistName, url, mediaId, artistProfileSlug, loudnessLufs, truePeakDbtp }: MediaTrack): MediaTrack {
+  return { id, title, artistName, url, mediaId, artistProfileSlug, loudnessLufs, truePeakDbtp };
 }
 
 /** The absolute URL a media element reports back from `.src` for `url`. */
@@ -206,7 +205,6 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [volume, setVolumeState] = useState(0.85);
   const [repeatMode, setRepeatModeState] = useState<RepeatMode>('off');
   const [isShuffle, setIsShuffle] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
@@ -247,8 +245,6 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
       setQueue(p.queue ?? []);
       setCurrentIndex(p.currentIndex ?? -1);
       setCurrentTrack(p.currentTrack ?? null);
-      const vol = p.volume ?? 0.85;
-      setVolumeState(vol);
       if (p.repeatMode) setRepeatModeState(p.repeatMode);
       if (typeof p.isShuffle === 'boolean') setIsShuffle(p.isShuffle);
       if (p.playbackRate) setPlaybackRateState(p.playbackRate);
@@ -269,11 +265,11 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
         queue: queue.map(persistableTrack),
         currentIndex,
         currentTrack: currentTrack ? persistableTrack(currentTrack) : null,
-        volume, repeatMode, isShuffle, playbackRate, isAutoplay, isMuted
+        repeatMode, isShuffle, playbackRate, isAutoplay, isMuted
       };
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     }, 500);
-  }, [queue, currentIndex, currentTrack, volume, repeatMode, isShuffle, playbackRate, isAutoplay, isMuted]);
+  }, [queue, currentIndex, currentTrack, repeatMode, isShuffle, playbackRate, isAutoplay, isMuted]);
 
   /**
    * Build the boost graph, once, on the first track that needs it. Returns
@@ -307,14 +303,14 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
     const gain = resolvePlaybackGain(currentTrack ?? {});
     const audio = audioRef.current;
     if (audio) {
-      audio.volume = volume * gain.elementMultiplier;
+      audio.volume = DEFAULT_PLAYBACK_GAIN * gain.elementMultiplier;
       audio.muted = isMuted;
     }
 
     // Only create the graph once playback starts and the track needs a boost.
     const node = gain.boost > 1 && isPlaying ? ensureAudioGraph() : audioGraphRef.current?.gain;
     if (node) node.gain.value = gain.boost;
-  }, [volume, isMuted, currentTrack, isPlaying, ensureAudioGraph]);
+  }, [isMuted, currentTrack, isPlaying, ensureAudioGraph]);
 
   // ── Playback rate sync ─────────────────────────────────────────────────────
   useEffect(() => {
@@ -694,11 +690,6 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
     setCurrentTime(time);
   }, []);
 
-  const setVolume = useCallback((v: number) => {
-    setVolumeState(v);
-    if (isMuted) setIsMuted(false); // unmute on volume change
-  }, [isMuted]);
-
   const addToQueue = useCallback((track: MediaTrack) => {
     setQueue(prev => prev.some(t => t.id === track.id) ? prev : [...prev, track]);
   }, []);
@@ -770,7 +761,7 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
       queue, currentIndex, repeatMode, isShuffle, isMuted, isAutoplay, playbackRate,
       sleepMinutes, history,
       playTrack, addToQueue, removeFromQueue, togglePlayback,
-      playNext, playPrevious, seekTo, setVolume,
+      playNext, playPrevious, seekTo,
       cycleRepeat, toggleShuffle, cycleSpeed, toggleMute, toggleAutoplay,
       cycleSleepTimer, cancelSleepTimer
     }),
@@ -778,8 +769,8 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
   );
 
   const stateValue = useMemo<MediaPlayerStateValue>(
-    () => ({ isPlaying, volume, playbackError, isBuffering }),
-    [isPlaying, volume, playbackError, isBuffering]
+    () => ({ isPlaying, playbackError, isBuffering }),
+    [isPlaying, playbackError, isBuffering]
   );
 
   const clockValue = useMemo<MediaPlayerClockValue>(
@@ -877,7 +868,7 @@ type DockPanel = 'queue' | 'history' | null;
  *  - Every capability the bar carried is behind the title: tap it and a sheet
  *    opens ABOVE the pill with the waveform scrubber (keyboard-operable — a
  *    slider that is announced and ignores the arrow keys is the WCAG 2.1.1
- *    failure found on 2026-09-15), shuffle, repeat, mute and volume, speed,
+ *    failure found on 2026-09-15), shuffle, repeat, mute, speed,
  *    the sleep timer, share, the queue/history panel and the playlist manager.
  *    `PlayerQueuePanel` and `FanPlaylistManager` are mounted by nothing else
  *    (`audit:mounts`), so they render here or nowhere.
@@ -919,10 +910,10 @@ export function SitePlayerDock() {
     currentTrack, isPlaying,
     queue, currentIndex, repeatMode, isShuffle, isMuted, isAutoplay, playbackRate,
     sleepMinutes, history,
-    togglePlayback, playNext, playPrevious, seekTo, playTrack, setVolume,
+    togglePlayback, playNext, playPrevious, seekTo, playTrack,
     removeFromQueue, cycleRepeat, toggleShuffle, cycleSpeed,
     toggleMute, toggleAutoplay, cycleSleepTimer, cancelSleepTimer,
-    volume, playbackError, isBuffering
+    playbackError, isBuffering
   } = useMediaPlayer();
 
   const [panel, setPanel] = useState<DockPanel>(null);
@@ -1026,16 +1017,6 @@ export function SitePlayerDock() {
             <button className="site-dock-tool" data-on={toolOn(!isMuted)} onClick={toggleMute} aria-pressed={isMuted} aria-label={isMuted ? t('globalMediaPlayer.unmute', 'Unmute') : t('globalMediaPlayer.mute', 'Mute')} title={isMuted ? t('globalMediaPlayer.unmuteShortcut', 'Unmute (M)') : t('globalMediaPlayer.muteShortcut', 'Mute (M)')} type="button">
               {isMuted ? '⊘' : '◂))'}
             </button>
-            {/* 44 tall, not the 16 a bare range input paints: MOBILE.md's floor
-                is every control. The track stays thin; the BOX is what a
-                pointer has to hit. */}
-            <input
-              aria-label={t('globalMediaPlayer.volume', 'Volume')}
-              className="site-dock-volume"
-              type="range" min={0} max={1} step={0.05}
-              value={isMuted ? 0 : volume}
-              onChange={e => setVolume(Number(e.target.value))}
-            />
             <button className="site-dock-tool site-dock-tool-text" data-on={toolOn(playbackRate !== 1)} onClick={cycleSpeed} aria-label={t('globalMediaPlayer.cycleSpeed', 'Cycle speed')} title={t('globalMediaPlayer.playbackSpeed', 'Playback speed')} type="button">
               {playbackRate}×
             </button>
@@ -1052,6 +1033,8 @@ export function SitePlayerDock() {
             </button>
             <FanPlaylistManager currentTrack={currentTrack} playTrack={playTrack} />
           </div>
+
+          <TrackLyrics key={currentTrack.mediaId ?? currentTrack.id} mediaId={currentTrack.mediaId ?? currentTrack.id} currentTime={currentTime} onSeek={seekTo} />
 
           <PlayerQueuePanel
             panel={panel}

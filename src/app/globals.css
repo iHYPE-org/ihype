@@ -4422,7 +4422,6 @@ html.high-contrast p {
 }
 /* 44 tall, not the 16 a bare range input paints: the BOX is what a pointer
    has to hit, the track stays thin. */
-.site-dock-volume { width: 64px; height: 44px; accent-color: var(--accent); }
 /* The sheet's own containers are flow, not popovers: the playlist panel used
    to open BELOW its launcher (`top: calc(100% + …)`), which from a bar pinned
    to the bottom of the viewport is off the screen — measured; nobody could
