@@ -18,6 +18,7 @@ import { vetImageUpload } from '@/lib/image-vetting';
 import { recordAuditEvent } from '@/lib/audit';
 import { consumeRateLimit, rateLimitKey } from '@/lib/rate-limit';
 import { readClientAddress } from '@/lib/request-meta';
+import { parseTrackLyrics } from '@/lib/track-lyrics';
 import { log } from '@/lib/logger';
 import { exceedsDeclaredRequestSize } from '@/lib/request-size';
 
@@ -152,6 +153,11 @@ export async function POST(request: Request) {
     const profileId = String(formData.get('profileId') ?? '').trim();
     const requestedTitle = String(formData.get('title') ?? '').trim().slice(0, 200);
     const notesValue = String(formData.get('notes') ?? '').trim().slice(0, 1000);
+    const lyricInput = formData.get('lyrics');
+    const lyrics = parseTrackLyrics(typeof lyricInput === 'string' ? lyricInput : '');
+    if (!lyrics || (lyricInput !== null && typeof lyricInput !== 'string')) {
+      return NextResponse.json({ error: 'Enter plain lyrics or start each lyric line with an increasing timestamp like [00:12.500].' }, { status: 400 });
+    }
     const freeUseEnabled = String(formData.get('freeUseEnabled') ?? '').toLowerCase() === 'true';
     /* Release: absent/'now' launches the moment the scan clears; an ISO instant
        in the future schedules it (the publish-scheduled cron flips it live and
@@ -395,6 +401,7 @@ export async function POST(request: Request) {
               hexId,
               title,
               notes: notesValue || null,
+              lyrics: lyrics.text || null,
               originalFileName: file.name || `${hexId}.audio`,
               mimeType: file.type,
               fileSizeBytes: file.size,

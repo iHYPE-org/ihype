@@ -1,0 +1,86 @@
+.track-lyrics {
+  margin-block: 16px;
+}
+.track-lyrics summary {
+  align-content: center;
+  cursor: pointer;
+  font-weight: 700;
+  min-height: 44px;
+}
+.track-lyrics-lines {
+  position: relative;
+  overflow: auto;
+  max-block-size: 15rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.track-lyrics-lines button {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px;
+  border: 0;
+  border-inline-start: 2px solid transparent;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+.track-lyrics-lines [data-played] > button {
+  color: var(--ink-on-walnut-3);
+}
+.track-lyrics-lines button[aria-current="true"] {
+  border-inline-start-color: var(--accent);
+  font-weight: 800;
+}
+
+.track-lyrics-switch {
+  margin: 18px auto 0;
+  max-inline-size: 32rem;
+  text-align: center;
+}
+.track-lyrics-toggle {
+  position: relative;
+  display: inline-block;
+  padding: 0;
+  border: 0;
+  border-radius: var(--art-radius);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.track-lyrics-toggle .mmm-full-art {
+  margin: 0;
+}
+.track-lyrics-label,
+.track-lyrics-switch[data-open="true"] .track-lyrics-toggle {
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--art-radius);
+  background: var(--walnut-3);
+  color: var(--ink-on-walnut);
+  font-weight: 700;
+}
+.track-lyrics-label {
+  position: absolute;
+  inset-inline-end: 0.5rem;
+  inset-block-end: 0.5rem;
+}
+.track-lyrics-switch[data-open="true"] .track-lyrics-toggle {
+  min-block-size: 44px;
+}
+.track-lyrics-large {
+  margin-block-start: 0.5rem;
+  text-align: start;
+  font-size: clamp(1.75rem, 7.5vw, 2.75rem);
+  line-height: 1.35;
+}
+.track-lyrics-large .track-lyrics-lines {
+  block-size: clamp(11rem, 34vh, 20rem);
+  max-block-size: none;
+  overscroll-behavior-y: contain;
+}
+.track-lyrics-large .track-lyrics-lines button {
+  padding-block: 0.65rem;
+}

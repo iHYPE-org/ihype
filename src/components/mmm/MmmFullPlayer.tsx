@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MmmPlayerTrack } from '@/components/mmm/MmmShell';
+import { TrackLyrics } from '@/components/TrackLyrics';
 import { useI18n } from '@/components/I18nProvider';
 
 /** Everything the playlist-items endpoint needs to store a playable row. */
@@ -155,7 +156,7 @@ function AddToPlaylist({ target }: { target: PlaylistAddTarget }) {
  *
  * The phone form of the pill carries three things — artwork, the two names,
  * play — because at 393px nothing else fits beside a 40px square. Every other
- * control the wide pill has (seek, volume, HYPE, the heart, prev/next, the
+ * control the wide pill has (seek, HYPE, the heart, prev/next, the
  * queue) is dropped there on the understanding that it lives HERE instead.
  * Until this file existed that was only half true: the drops had shipped and
  * the destination had not, so a phone had no route to any of them.
@@ -175,8 +176,7 @@ function AddToPlaylist({ target }: { target: PlaylistAddTarget }) {
  *    a callback, exactly as the pill is, so both render the same playback state
  *    rather than each keeping their own.
  *
- * One deliberate departure: seek and volume are `<input type="range">`, as they
- * are in the pill, rather than the design's pointer-maths div with
+ * One deliberate departure: the seek control uses `<input type="range">` rather than the design's pointer-maths div with
  * `role="slider"`. The range input is keyboard-operable and screen-reader
  * labelled for free, and this product ships an accessibility settings page.
  */
@@ -195,6 +195,7 @@ export function MmmFullPlayer({
   canFavourite,
   canHype,
   canTogglePlay,
+  currentTime,
   durationSeconds,
   faved,
   history = [],
@@ -212,13 +213,12 @@ export function MmmFullPlayer({
   onToggleFav,
   onToggleHype,
   onTogglePlay,
-  onVolume,
   open,
   playing,
   progress,
   queue = [],
   track,
-  volume,
+  seekTo,
 }: {
   /** The playing track in the playlist-items endpoint's own shape. Null hides the control. */
   addTarget?: PlaylistAddTarget | null;
@@ -229,6 +229,7 @@ export function MmmFullPlayer({
   canTogglePlay: boolean;
   /** Real track length, for the clock. 0 when unknown — the clock says so. */
   durationSeconds: number;
+  currentTime: number;
   faved: boolean;
   /** Already played, most recent first. Same list as `queue`, cut at the index. */
   history?: MmmPlayerTrack[];
@@ -247,15 +248,13 @@ export function MmmFullPlayer({
   onToggleFav: () => void;
   onToggleHype: () => void;
   onTogglePlay: () => void;
-  onVolume: (value: number) => void;
   open: boolean;
   playing: boolean;
   /** 0–100. */
   progress: number;
   queue?: MmmPlayerTrack[];
   track: MmmPlayerTrack | null;
-  /** 0–100. */
-  volume: number;
+  seekTo: (seconds: number) => void;
 }) {
   const { t } = useI18n();
   const closeRef = useRef<HTMLButtonElement | null>(null);
@@ -295,40 +294,19 @@ export function MmmFullPlayer({
       <div className="mmm-full-scroll">
         <p className="mmm-full-state">{playing ? t('mmmFullPlayer.nowPlaying', 'Now playing') : t('mmmFullPlayer.paused', 'Paused')}</p>
 
-        <div className="mmm-full-art">
-          {track.artworkUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element -- an R2/remote
-            // URL already sized by the uploader; next/image would add a loader
-            // round trip for one image that is the whole point of this screen.
-            <img alt="" src={track.artworkUrl} />
-          ) : (
-            /* THE PLACEHOLDER THIS BOX WAS ALREADY DESIGNED FOR. `.mmm-full-art`
-               sets the display face at 6rem, centres its content and colours it
-               --ink-on-walnut — its own comment says the rule "carries the
-               placeholder glyph" — and nothing ever put a glyph in it. So the
-               largest artwork on the app, 300px in a machined brass bezel, has
-               been an empty walnut hole for every track without a cover, which
-               at alpha is nearly all of them.
-
-               Not a new idea: `.mmm-shelf-art` (the rail this predates, since
-               generalised) and `.mmm-profile-art` both already fall back to an
-               initial exactly like this. The full player is the one surface
-               that missed the pattern.
-
-               `initial` is a field ON `MmmPlayerTrack` — the type has carried
-               it all along for exactly this, and the full player never read it.
-               So all three parts of the design were present (the field, the
-               glyph styling, the centring) and only the line joining them was
-               missing. Do not recompute it from the title here: MmmShell
-               derives it once, at the two places it builds a track (search for
-               `initial:` there), so a second rule would be free to disagree.
-
-               aria-hidden because it is decoration: the title and artist are
-               announced by the heading directly below, and a lone letter read
-               out between them is noise. */
-            <span aria-hidden="true">{track.initial}</span>
-          )}
-        </div>
+        <TrackLyrics
+          key={addTarget?.mediaId ?? track.title}
+          mediaId={addTarget?.mediaId ?? ''}
+          currentTime={currentTime}
+          onSeek={seekTo}
+          cover={
+            <span className="mmm-full-art">
+              {track.artworkUrl
+                ? <img alt="" src={track.artworkUrl} />
+                : <span aria-hidden="true">{track.initial}</span>}
+            </span>
+          }
+        />
 
         <div className="mmm-full-titles">
           <h2 className="mmm-full-title">{track.title}</h2>
@@ -462,22 +440,6 @@ export function MmmFullPlayer({
             {addTarget && <AddToPlaylist key={addTarget.mediaId} target={addTarget} />}
           </div>
         )}
-
-        <div className="mmm-full-volume">
-          <span aria-hidden="true" className="mmm-full-clock">♫</span>
-          <input
-            aria-label={t('mmmFullPlayer.volume', 'Volume')}
-            className="mmm-player-range"
-            max={100}
-            min={0}
-            onChange={(event) => onVolume(Number(event.target.value))}
-            step={1}
-            style={{ ['--fill' as string]: `${Math.max(0, Math.min(100, volume))}%` }}
-            type="range"
-            value={Number.isFinite(volume) ? Math.max(0, Math.min(100, volume)) : 0}
-          />
-          <span className="mmm-full-clock" data-right="">{Math.round(volume)}%</span>
-        </div>
 
         {onSearch ? (
           /* Search leaves for discovery rather than filtering in place: this

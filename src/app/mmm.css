@@ -3193,7 +3193,7 @@ input.mmm-row-title { min-height: 44px; }
 }
 .mmm-full-name[data-plain] { text-decoration: none; cursor: default; }
 .mmm-full-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.mmm-full-seek, .mmm-full-volume { display: flex; align-items: center; gap: 11px; }
+.mmm-full-seek { display: flex; align-items: center; gap: 11px; }
 
 /* THE TWO SLIDERS THAT HAD NO STYLING AT ALL. `.mmm-player-range` is on the
    seek bar and the volume control and was never defined in any stylesheet —
@@ -3256,7 +3256,6 @@ input.mmm-row-title { min-height: 44px; }
   box-shadow: var(--range-thumb-shadow);
 }
 .mmm-full-seek { margin-top: 22px; }
-.mmm-full-volume { margin-top: 18px; }
 .mmm-full-clock {
   min-width: 34px;
   font-family: var(--font-mono);

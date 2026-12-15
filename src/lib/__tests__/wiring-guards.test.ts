@@ -1149,15 +1149,15 @@ describe('every push reaches native devices too', () => {
   });
 });
 
-describe('every playback volume carries the track gain', () => {
-  // The member's volume and the track's loudness correction must both apply.
+describe('every playback level carries the track gain', () => {
+  // Device volume is independent of the player's loudness correction.
   const PLAYER = 'src/components/GlobalMediaPlayer.tsx';
 
-  it('multiplies the member volume by the track gain and mutes the media element', () => {
+  it('multiplies the default playback gain by the track gain and mutes the media element', () => {
     const source = code(PLAYER);
     const assignments = [...source.matchAll(/\.volume\s*=\s*([^;]+);/g)].map((m) => m[1].trim());
 
-    expect(assignments).toEqual(['volume * gain.elementMultiplier']);
+    expect(assignments).toEqual(['DEFAULT_PLAYBACK_GAIN * gain.elementMultiplier']);
     expect(source).toContain('audio.muted = isMuted;');
     expect(source).toContain('resolvePlaybackGain(');
     expect(source).toContain("from '@/lib/track-gain'");
