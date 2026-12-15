@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { auth } from '@/lib/auth';
 import { db, withDbRetry } from '@/lib/db';
 import { canManageOwnedResource } from '@/lib/permissions';
-import { isPublicSiteEligible, publishSiteSection, readSiteWorkspace, siteConfigSchema, siteHasChanges, siteSectionIds } from '@/lib/profile-site';
+import { isPublicSiteEligible, MAX_SITE_HISTORY, publishSiteSection, readSiteWorkspace, siteConfigSchema, siteHasChanges, siteSectionIds } from '@/lib/profile-site';
 import { readProfileSiteContent } from '@/lib/profile-site-content';
 import { consumeRateLimit } from '@/lib/rate-limit';
 import { revokeProfileVideoPlayback, VIDEO_REVOKE_WARNING } from '@/lib/revoke-profile-videos';
@@ -38,6 +38,8 @@ export async function GET(request: Request) {
     hasPublished: workspace.hasPublished,
     canUndo: Boolean(workspace.live.published && workspace.previousLive),
     draftDiffers: siteHasChanges(workspace.draft, workspace.live),
+    draftSavedAt: workspace.draftSavedAt ?? null,
+    draftHistory: workspace.draftHistory.map(({ id, savedAt }) => ({ id, savedAt })),
     content,
   }, { headers: { 'Cache-Control': 'private, no-store' } });
 }
@@ -45,21 +47,25 @@ export async function GET(request: Request) {
 const patchSchema = z.object({
   profileId: z.string().min(1),
   site: siteConfigSchema.optional(),
-  action: z.enum(['draft', 'publish', 'unpublish', 'restore', 'publish-section', 'undo']).optional(),
+  action: z.enum(['draft', 'publish', 'unpublish', 'restore', 'publish-section', 'undo', 'restore-version']).optional(),
   section: z.enum(siteSectionIds).optional(),
+  versionId: z.string().uuid().optional(),
   revision: z.string().uuid().nullable().optional(),
 }).strict().refine(body => body.action === 'publish-section' ? Boolean(body.site && body.section)
-  : Boolean(body.site || body.action === 'unpublish' || body.action === 'restore' || body.action === 'undo'));
+  : Boolean(body.site || body.action === 'unpublish' || body.action === 'restore' || body.action === 'undo' || (body.action === 'restore-version' && body.versionId)));
 
 export async function PATCH(request: Request) {
   const session = await auth();
   if (!session?.user?.id) return NextResponse.json({ error: 'Login required.' }, { status: 401 });
-  const limit = await consumeRateLimit(`site-builder:${session.user.id}`, { limit: 30, windowMs: 60 * 60 * 1000 });
-  if (!limit.allowed) return NextResponse.json({ error: 'Too many updates. Try again later.' }, { status: 429 });
   let body: z.infer<typeof patchSchema>;
   try { body = patchSchema.parse(await request.json()); }
   catch { return NextResponse.json({ error: 'Invalid website settings.' }, { status: 400 }); }
 
+  const savingDraft = body.action === 'draft';
+  const limit = await consumeRateLimit(`site-builder:${savingDraft ? 'draft:' : ''}${session.user.id}`, {
+    limit: savingDraft ? 120 : 30, windowMs: savingDraft ? 10 * 60 * 1000 : 60 * 60 * 1000,
+  });
+  if (!limit.allowed) return NextResponse.json({ error: 'Too many updates. Try again later.' }, { status: 429 });
   const profile = await withDbRetry(() => db.profile.findUnique({
     where: { id: body.profileId },
     select: { id: true, slug: true, ownerId: true, type: true, verificationStatus: true, discoverable: true, siteConfig: true },
@@ -102,12 +108,21 @@ export async function PATCH(request: Request) {
   const previousLive = action === 'undo' || action === 'unpublish' ? undefined
     : publishing && (live.published !== workspace.live.published || siteHasChanges(live, workspace.live))
       ? workspace.live : workspace.previousLive;
+  const selectedVersion = action === 'restore-version' ? workspace.draftHistory.find(item => item.id === body.versionId) : undefined;
+  if (action === 'restore-version' && !selectedVersion) {
+    return NextResponse.json({ error: 'That draft version is no longer available.' }, { status: 409 });
+  }
   const draft = {
-    ...(action === 'restore' ? workspace.live : body.site ?? workspace.draft),
+    ...(action === 'restore' ? workspace.live : selectedVersion?.site ?? body.site ?? workspace.draft),
     published: live.published,
   };
   const revision = crypto.randomUUID();
   const hasPublished = publishing || workspace.hasPublished;
+  const changed = siteHasChanges(draft, workspace.draft);
+  const draftSavedAt = changed || !workspace.draftSavedAt ? new Date().toISOString() : workspace.draftSavedAt;
+  const draftHistory = changed && workspace.revision
+    ? [{ id: workspace.revision, savedAt: workspace.draftSavedAt ?? draftSavedAt, site: workspace.draft }, ...workspace.draftHistory].slice(0, MAX_SITE_HISTORY)
+    : workspace.draftHistory;
   // Compare and swap the whole JSON value. The same guard catches a concurrent
   // owner edit or account privacy reset even when it didn't carry a revision.
   const result = await withDbRetry(() => db.profile.updateMany({
@@ -117,7 +132,7 @@ export async function PATCH(request: Request) {
       siteConfig: { equals: profile.siteConfig ?? Prisma.DbNull },
       ...(publishing ? { discoverable: true, verificationStatus: 'VERIFIED' } : {}),
     },
-    data: { siteConfig: { ...live, draft, revision, hasPublished, ...(previousLive ? { previousLive } : {}) } },
+    data: { siteConfig: { ...live, draft, revision, hasPublished, draftSavedAt, draftHistory, ...(previousLive ? { previousLive } : {}) } },
   }));
   if (!result.count) return conflict();
 
@@ -136,6 +151,8 @@ export async function PATCH(request: Request) {
     site: draft,
     revision,
     hasPublished,
+    draftSavedAt,
+    draftHistory: draftHistory.map(({ id, savedAt }) => ({ id, savedAt })),
     canUndo: Boolean(live.published && previousLive),
     draftDiffers: siteHasChanges(draft, live),
     ...(warning ? { warning } : {}),

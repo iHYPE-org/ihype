@@ -6,7 +6,9 @@ import { z } from 'zod';
 export const siteThemes = ['spotlight', 'paper', 'electric'] as const;
 export const siteSectionIds = ['about', 'shows', 'music', 'videos', 'merch', 'contact', 'links', 'release', 'request', 'hype', 'gallery'] as const;
 export const siteHeroLayouts = ['banner', 'centered', 'poster', 'compact'] as const;
-export const sitePrimaryActions = ['automatic', 'release', 'shows', 'music', 'contact', 'merch', 'none'] as const;
+export const sitePrimaryDestinations = ['release', 'shows', 'music', 'contact', 'merch'] as const;
+export const sitePrimaryActions = ['automatic', ...sitePrimaryDestinations, 'none'] as const;
+export type SitePrimaryDestination = typeof sitePrimaryDestinations[number];
 export type SitePrimaryAction = typeof sitePrimaryActions[number];
 export const siteModuleLayouts = {
   shows: ['list', 'cards'],
@@ -67,6 +69,10 @@ export const siteConfigSchema = z.object({
   bio: z.string().trim().max(5000).default(''),
   accentColor: z.string().regex(/^(?:#[0-9a-f]{6})?$/i).default(''),
   galleryImages: z.array(siteGraphicFile).max(12).default([]),
+  galleryDescriptions: z.record(siteGraphicFile, z.object({
+    alt: z.string().trim().max(240),
+    caption: z.string().trim().max(240),
+  }).strict()).refine(value => Object.keys(value).length <= 12).default({}),
   videoLinks: z.array(z.string().trim().max(2048).refine(value => Boolean(siteVideoEmbed(value)))).max(8).default([]),
   stickyAudio: z.boolean().default(false),
   shareTitle: z.string().trim().max(70).default(''),
@@ -117,6 +123,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   bio: '',
   accentColor: '',
   galleryImages: [],
+  galleryDescriptions: {},
   videoLinks: [],
   stickyAudio: false,
   shareTitle: '',
@@ -146,14 +153,18 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   },
 };
 
+export const MAX_SITE_HISTORY = 6;
+const siteDraftVersion = z.object({ id: z.string().uuid(), savedAt: z.iso.datetime(), site: siteConfigSchema });
 const storedSiteSchema = siteConfigSchema.extend({
+  draftSavedAt: z.iso.datetime().optional(),
+  draftHistory: z.array(siteDraftVersion).max(MAX_SITE_HISTORY).default([]),
   draft: siteConfigSchema.optional(),
   previousLive: siteConfigSchema.optional(),
   revision: z.string().uuid().optional(),
   hasPublished: z.boolean().optional(),
 });
 
-export type SiteAction = 'draft' | 'publish' | 'unpublish' | 'restore' | 'publish-section' | 'undo';
+export type SiteAction = 'draft' | 'publish' | 'unpublish' | 'restore' | 'publish-section' | 'undo' | 'restore-version';
 
 export function newProfileSite(type?: string): SiteConfig {
   const leading: SiteSectionId[] = type === 'VENUE' ? ['shows', 'contact']
@@ -173,10 +184,10 @@ export function readSiteWorkspace(raw: unknown, type?: string) {
   const result = storedSiteSchema.safeParse(raw);
   if (!result.success) {
     const live = newProfileSite(type);
-    return { live, draft: live, revision: null, hasPublished: false, previousLive: undefined };
+    return { live, draft: live, revision: null, hasPublished: false, previousLive: undefined, draftHistory: [], draftSavedAt: undefined };
   }
-  const { draft, revision, hasPublished, previousLive, ...live } = result.data;
-  return { live, draft: { ...(draft ?? live), published: live.published }, revision: revision ?? null, previousLive, hasPublished: hasPublished ?? live.published };
+  const { draft, revision, hasPublished, previousLive, draftHistory, draftSavedAt, ...live } = result.data;
+  return { live, draft: { ...(draft ?? live), published: live.published }, revision: revision ?? null, previousLive, draftHistory, draftSavedAt, hasPublished: hasPublished ?? live.published };
 }
 
 export function readProfileSiteConfig(raw: unknown): SiteConfig {
@@ -202,7 +213,10 @@ export function publishSiteSection(live: SiteConfig, draft: SiteConfig, section:
     const value = draft[key][section];
     if (value !== undefined) Object.assign(next[key], { [section]: value });
   }
-  if (section === 'gallery') next.galleryImages = draft.galleryImages;
+  if (section === 'gallery') {
+    next.galleryImages = draft.galleryImages;
+    next.galleryDescriptions = draft.galleryDescriptions;
+  }
   if (section === 'videos') next.videoLinks = draft.videoLinks;
   if (section === 'about') next.bio = draft.bio;
   if (section === 'music') next.stickyAudio = draft.stickyAudio;
@@ -243,6 +257,11 @@ export function siteBackgroundImage(
   if (mode === 'artwork') return profile.heroImage;
   const file = site.backgroundImages[target];
   return mode === 'image' && file ? `/cdn/${siteGraphicKey(profile.id, file)}` : null;
+}
+
+export function siteHeroPosition(site: SiteConfig) {
+  const frame = site.backgroundFrames.hero ?? DEFAULT_SITE_FRAME;
+  return { objectPosition: `${frame.x}% ${frame.y}%` };
 }
 
 export function siteHeroImage(site: SiteConfig, profile: { id: string; heroImage: string | null }) {

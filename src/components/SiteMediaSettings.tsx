@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { useI18n } from '@/components/I18nProvider';
 import { profileMicrositeThemePalettes } from '@/lib/profile-design';
-import { siteHeroImage, type SiteConfig } from '@/lib/profile-site';
+import { DEFAULT_SITE_FRAME, siteHeroImage, type SiteConfig } from '@/lib/profile-site';
 
 export function SiteMediaSettings({ site, profile, disabled, onChange, onUploadHero, onRemoveHero, onUploadGallery }: {
   site: SiteConfig;
@@ -18,6 +18,7 @@ export function SiteMediaSettings({ site, profile, disabled, onChange, onUploadH
   const { t } = useI18n();
   const [error, setError] = useState('');
   const hero = siteHeroImage(site, profile);
+  const crop = site.backgroundFrames.hero ?? DEFAULT_SITE_FRAME;
 
   function uploader(label: string, upload: (file: File) => Promise<void>, atLimit = false) {
     return <label className="ih-builder-background">
@@ -35,7 +36,7 @@ export function SiteMediaSettings({ site, profile, disabled, onChange, onUploadH
   }
 
   return (
-    <details className="ih-builder-editor">
+    <details className="ih-builder-editor" id="ih-builder-site-media">
       <summary>{t('siteBuilder.siteContentMedia', 'Website content and media')}</summary>
       <label className="ih-builder-background">
         {t('siteBuilder.websiteDisplayName', 'Website display name')}
@@ -60,11 +61,40 @@ export function SiteMediaSettings({ site, profile, disabled, onChange, onUploadH
       {hero && site.backgroundImages.hero && <button type="button" disabled={disabled} onClick={onRemoveHero}>
         {t('siteBuilder.resetWebsiteHero', 'Use profile header image')}
       </button>}
+      {hero && (['x', 'y'] as const).map(axis => (
+        <label key={axis} className="ih-builder-background">
+          {axis === 'x' ? t('siteBuilder.heroCropHorizontal', 'Header crop horizontal')
+            : t('siteBuilder.heroCropVertical', 'Header crop vertical')}
+          <input type="range" min={0} max={100} value={crop[axis]} disabled={disabled}
+            onChange={event => onChange({ backgroundFrames: {
+              ...site.backgroundFrames, hero: { ...crop, [axis]: Number(event.currentTarget.value) },
+            } })} />
+        </label>
+      ))}
       {uploader(t('siteBuilder.uploadWebsiteGallery', 'Add gallery image'), onUploadGallery, site.galleryImages.length >= 12)}
-      {site.galleryImages.map((file, index) => <button type="button" key={file} disabled={disabled}
-        onClick={() => onChange({ galleryImages: site.galleryImages.filter(item => item !== file) })}>
-        {t('siteBuilder.removeGalleryImage', 'Remove gallery image {number}').replace('{number}', String(index + 1))}
-      </button>)}
+      {site.galleryImages.map((file, index) => {
+        const description = site.galleryDescriptions[file] ?? { alt: '', caption: '' };
+        return <fieldset key={file} className="ih-builder-background" disabled={disabled}>
+          <legend>{t('siteBuilder.galleryImageNumber', 'Gallery image {number}').replace('{number}', String(index + 1))}</legend>
+          <label>
+            {t('siteBuilder.galleryImageAlt', 'Image description for screen readers')}
+            <input maxLength={240} value={description.alt} onChange={event => onChange({
+              galleryDescriptions: { ...site.galleryDescriptions, [file]: { ...description, alt: event.currentTarget.value } },
+            })} />
+          </label>
+          <label>
+            {t('siteBuilder.galleryImageCaption', 'Caption')}
+            <input maxLength={240} value={description.caption} onChange={event => onChange({
+              galleryDescriptions: { ...site.galleryDescriptions, [file]: { ...description, caption: event.currentTarget.value } },
+            })} />
+          </label>
+          <button type="button" onClick={() => {
+            const galleryDescriptions = { ...site.galleryDescriptions };
+            delete galleryDescriptions[file];
+            onChange({ galleryImages: site.galleryImages.filter(item => item !== file), galleryDescriptions });
+          }}>{t('siteBuilder.removeGalleryPhoto', 'Remove image')}</button>
+        </fieldset>;
+      })}
       {error && <p role="alert">{error}</p>}
       {site.videoLinks.map((link, index) => (
         <div key={index} className="ih-builder-background">
