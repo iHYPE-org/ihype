@@ -15,7 +15,7 @@ import { getLocale } from '@/lib/i18n/server';
 import { formatCalendarDay, formatDate, formatDoorTime, formatNumber } from '@/lib/format-locale';
 import { notFound } from 'next/navigation';
 import { db } from '@/lib/db';
-import { activeSiteFeatures, readProfileSiteConfig, readSiteWorkspace, isSafeSiteContactUrl, isSafeSiteUrl, isPublicSiteEligible, orderedSiteSections, resolveSitePrimaryAction, profileSiteShareCard, siteSectionLabels, type SiteSectionId } from '@/lib/profile-site';
+import { siteHeroImage, siteGraphicKey, siteVideoEmbed, activeSiteFeatures, readProfileSiteConfig, readSiteWorkspace, isSafeSiteContactUrl, isSafeSiteUrl, isPublicSiteEligible, orderedSiteSections, resolveSitePrimaryAction, profileSiteShareCard, siteSectionLabels, type SiteSectionId } from '@/lib/profile-site';
 import { shouldHideDemoContent, isDemoUser } from '@/lib/runtime-flags';
 import { SiteVideoPlayer } from './SiteVideoPlayer';
 import './site.css';
@@ -66,7 +66,7 @@ export async function generateMetadata({ params, searchParams }: SitePageProps):
   if (!page) return { title: 'Page not found', robots: { index: false } };
   const share = profileSiteShareCard(page.site, page.profile);
   return {
-    title: `${page.profile.name} | Official ${page.profile.type === 'VENUE' ? 'Venue' : 'Artist'} Website`,
+    title: `${page.site.displayName || page.profile.name} | Official ${page.profile.type === 'VENUE' ? 'Venue' : 'Artist'} Website`,
     description: share.description,
     alternates: { canonical: `/site/${page.profile.slug}` },
     openGraph: {
@@ -105,8 +105,15 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
     where: { userId_profileId: { userId: viewerId, profileId: profile.id } },
     select: { createdAt: true },
   }).catch(() => null) : null;
+  const name = site.displayName || profile.name;
+  const hero = siteHeroImage(site, profile);
+  const externalVideos = site.sections.videos ? site.videoLinks.flatMap(link => {
+    const embed = siteVideoEmbed(link);
+    return embed ? [embed] : [];
+  }) : [];
+  const audio = site.stickyAudio && profile.type === 'ARTIST' && site.sections.music ? tracks[0] : undefined;
   const contactUrl = site.sections.contact && isSafeSiteContactUrl(site.contactUrl) ? site.contactUrl : '';
-  const about = site.sections.about ? profile.aboutContent || profile.bio : null;
+  const about = site.sections.about ? site.bio || profile.aboutContent || profile.bio : null;
   const tagline = site.tagline || profile.headline;
   const location = [profile.city, profile.stateRegion].filter(Boolean).join(', ');
   const merchUrl = isSafeSiteUrl(profile.merchUrl) ? profile.merchUrl : null;
@@ -115,7 +122,8 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
     about: Boolean(about),
     shows: events.length > 0,
     music: tracks.length > 0,
-    videos: videos.length > 0,
+    videos: videos.length > 0 || externalVideos.length > 0,
+    gallery: site.sections.gallery && site.galleryImages.length > 0,
     merch: site.sections.merch && Boolean(merchUrl),
     contact: Boolean(contactUrl),
     links: site.sections.links && site.links.length > 0,
@@ -138,8 +146,8 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
   ));
 
   return (
-    <main className={`ih-site ih-site--${site.theme}`} data-site-background={site.pageBackground}
-      data-typography={site.typography} data-align={site.textAlign} data-spacing={site.spacing} style={micrositeThemeVars(site.theme) as CSSProperties}>
+    <main className={`ih-site ih-site--${site.theme}`} data-custom-accent={site.accentColor || undefined} data-site-background={site.pageBackground}
+      data-typography={site.typography} data-align={site.textAlign} data-spacing={site.spacing} style={{ ...micrositeThemeVars(site.theme), '--site-custom-accent': site.accentColor || undefined } as CSSProperties}>
       {!preview && <SiteVisitTracker profileId={profile.id} viaShareCard={query?.via === 'share-card'} />}
       <SiteBackgroundArt site={site} profile={profile} target="page" />
       <div className="ih-site-inner">
@@ -155,11 +163,11 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
         </nav>
 
         <header className="ih-site-hero" data-layout={site.heroLayout}>
-          {profile.heroImage && <img className="ih-site-hero-image" src={profile.heroImage} alt="" fetchPriority="high" />}
+          {hero && <img className="ih-site-hero-image" src={hero} alt="" fetchPriority="high" />}
           <div className="ih-site-hero-shade" />
           <div className="ih-site-hero-text">
             <span className="ih-site-eyebrow">{profile.type === 'VENUE' ? 'Live music venue' : 'Independent artist'}{location ? ` · ${location}` : ''}</span>
-            <h1>{profile.name}</h1>
+            <h1>{name}</h1>
             {tagline && <p>{tagline}</p>}
             {primary && (
               <div className="ih-site-hero-actions">
@@ -233,7 +241,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
                           {track.artworkUrl && <img src={track.artworkUrl} alt="" loading="lazy" />}
                           <strong>{track.title}</strong>
                         </div>
-                        <audio controls preload="none" src={`/api/public-media/${track.hexId}`} aria-label={`Play ${track.title}`} />
+                        {track.hexId !== audio?.hexId && <audio controls preload="none" src={`/api/public-media/${track.hexId}`} aria-label={`Play ${track.title}`} />}
                       </div>
                     ))}
                   </div>
@@ -242,11 +250,25 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
               {id === 'videos' && (<>
                   <h2>Videos</h2>
                   <div className="ih-site-video-grid">
+                    {externalVideos.map((src, index) => (
+                      <figure className="ih-site-video" key={`external-${index}`}>
+                        <SiteVideoPlayer title={`External video ${index + 1}`} embedUrl={src} />
+                      </figure>
+                    ))}
                     {videos.map(video => (
                       <figure className="ih-site-video" key={video.id}>
                         {video.muxPlaybackId && <SiteVideoPlayer title={video.title} playbackId={video.muxPlaybackId} />}
                         <figcaption>{video.title}</figcaption>
                       </figure>
+                    ))}
+                  </div>
+              </>)}
+
+              {id === 'gallery' && (<>
+                  <h2>{siteSectionLabels.gallery}</h2>
+                  <div className="ih-site-gallery">
+                    {site.galleryImages.map((file, index) => (
+                      <img key={index} src={`/cdn/${siteGraphicKey(profile.id, file)}`} alt="" loading="lazy" />
                     ))}
                   </div>
               </>)}
@@ -329,6 +351,10 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
           <Link prefetch={false} href="/">Discover iHYPE</Link>
         </footer>
       </div>
+      {audio && <div className="ih-site-bottom-player">
+        <strong>{audio.title}</strong>
+        <audio controls preload="none" src={`/api/public-media/${audio.hexId}`} aria-label={`Play ${audio.title}`} />
+      </div>}
     </main>
   );
 }

@@ -9,7 +9,7 @@ import { SiteBackgroundSelect } from '@/components/SiteBackgroundSelect';
 import { useI18n } from '@/components/I18nProvider';
 import { formatCalendarDay, formatDoorTime } from '@/lib/format-locale';
 import { micrositeThemeVars } from '@/lib/profile-design';
-import { DEFAULT_SITE_FRAME, MAX_SITE_LINKS, firstFeatured, isSafeSiteUrl, orderedSiteSections, siteBackgroundImage, siteModuleLayouts, siteSectionLabels, type SiteBackground, type SiteConfig, type SiteGraphicTarget, type SiteFrame, type SiteSectionId } from '@/lib/profile-site';
+import { DEFAULT_SITE_FRAME, MAX_SITE_LINKS, firstFeatured, isSafeSiteUrl, orderedSiteSections, siteHeroImage, siteGraphicKey, siteBackgroundImage, siteModuleLayouts, siteSectionLabels, type SiteBackground, type SiteConfig, type SiteGraphicTarget, type SiteFrame, type SiteSectionId } from '@/lib/profile-site';
 
 type PreviewTrack = { hexId: string; title: string; artworkUrl: string | null };
 export type SitePreviewContent = {
@@ -187,8 +187,13 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
     links: layoutControl('links'),
   };
 
+  const hero = siteHeroImage(site, profile);
+  const bio = site.bio || profile.aboutContent || profile.bio;
   const modules: Record<SiteSectionId, ReactNode> = {
-    about: profile.aboutContent || profile.bio ? <p className="ih-site-copy">{profile.aboutContent || profile.bio}</p> : null,
+    gallery: site.galleryImages.length ? <div className="ih-site-gallery">
+      {site.galleryImages.map((file, index) => <img key={index} loading="lazy" alt="" src={`/cdn/${siteGraphicKey(profile.id, file)}`} />)}
+    </div> : null,
+    about: bio ? <p className="ih-site-copy">{bio}</p> : null,
     shows: (
       <>
         {events.length > 0 && (
@@ -289,13 +294,13 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
           ))}
         </ol>
       </details>
-      <div className="ih-site ih-builder-canvas" data-site-background={site.pageBackground} data-typography={site.typography} data-align={site.textAlign} data-spacing={site.spacing} data-site-sort-list="canvas" style={micrositeThemeVars(site.theme) as CSSProperties}>
+      <div className="ih-site ih-builder-canvas" data-custom-accent={site.accentColor || undefined} data-site-background={site.pageBackground} data-typography={site.typography} data-align={site.textAlign} data-spacing={site.spacing} data-site-sort-list="canvas" style={{ ...micrositeThemeVars(site.theme), '--site-custom-accent': site.accentColor || undefined } as CSSProperties}>
         <SiteBackgroundArt site={site} profile={profile} target="page" />
         <header className="ih-site-hero" data-layout={site.heroLayout}>
-          {profile.heroImage && <img className="ih-site-hero-image" src={profile.heroImage} alt="" />}
+          {hero && <img className="ih-site-hero-image" src={hero} alt="" />}
           <div className="ih-site-hero-shade" />
           <div className="ih-site-hero-text">
-            <h3>{profile.name}</h3>
+            <h3>{site.displayName || profile.name}</h3>
             {(site.tagline || profile.headline) && <p>{site.tagline || profile.headline}</p>}
           </div>
         </header>

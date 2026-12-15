@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { useI18n } from '@/components/I18nProvider';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DEFAULT_SITE_CONFIG, DEFAULT_SITE_FRAME, SITE_GRAPHIC_FIELD, isSafeSiteContactUrl, isSafeSiteUrl, orderedSiteSections, moveSiteSection, siteBackgroundImage, siteHasChanges, profileSiteShareCard, publishSiteSection, sitePreviewAudiences, siteSectionLabels, siteHeroLayouts, sitePrimaryActions, siteThemes, type SiteAction, type SiteConfig, type SiteFrame, type SiteGraphicTarget, type SiteSectionId } from '@/lib/profile-site';
+import { DEFAULT_SITE_CONFIG, DEFAULT_SITE_FRAME, SITE_GRAPHIC_FIELD, isSafeSiteContactUrl, isSafeSiteUrl, orderedSiteSections, moveSiteSection, siteBackgroundImage, siteVideoEmbed, siteHasChanges, profileSiteShareCard, publishSiteSection, sitePreviewAudiences, siteSectionLabels, siteHeroLayouts, sitePrimaryActions, siteThemes, type SiteAction, type SiteConfig, type SiteFrame, type SiteGraphicTarget, type SiteSectionId } from '@/lib/profile-site';
+import { SiteMediaSettings } from '@/components/SiteMediaSettings';
 import { SiteBackgroundSelect } from '@/components/SiteBackgroundSelect';
 import { SiteCreatorCanvas, type SitePreviewContent } from '@/components/SiteCreatorCanvas';
 import { checkSiteDraft, type SiteCheck } from '@/lib/site-preflight';
@@ -123,6 +124,10 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
       setError(t('siteBuilder.invalidExternalLink', 'Give each link a label and a full HTTPS address, or remove the unfinished link.'));
       return;
     }
+    if (editsContent && submittedSite.videoLinks.some(link => link.trim() && !siteVideoEmbed(link.trim()))) {
+      setError(t('siteBuilder.invalidVideoLink', 'Use a valid HTTPS YouTube or Vimeo video link.'));
+      return;
+    }
     const previewPath = (revision: string | null) => {
       const query = new URLSearchParams({ preview: 'draft' });
       if (revision) query.set('version', revision);
@@ -137,14 +142,17 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
       const response = await fetch('/api/site-builder', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ profileId, action, revision: saved.revision, section, ...(editsContent ? { site: submittedSite } : {}) }),
+        body: JSON.stringify({ profileId, action, revision: saved.revision, section, ...(editsContent ? { site: { ...submittedSite, videoLinks: submittedSite.videoLinks.map(link => link.trim()).filter(Boolean) } } : {}) }),
       });
       const json = await response.json() as SavedSite & { error?: string; warning?: string };
       if (!response.ok) throw new Error(json.error || t('siteBuilder.saveSiteFailed', 'Could not save website.'));
       setSaved(json);
       if (action === 'publish') setReviewOpen(false);
-      setSite(current => action === 'unpublish' || action === 'undo' || action === 'publish-section'
-        ? { ...current, published: json.site.published } : json.site);
+      setSite(current => {
+        if (action === 'publish-section' && section) return publishSiteSection(current, json.site, section);
+        if (action === 'unpublish' || action === 'undo') return { ...current, published: json.site.published };
+        return json.site;
+      });
       if (json.warning) setError(json.warning);
       if (openPreview) setPreviewUrl(previewPath(json.revision));
       else setPreviewUrl('');
@@ -168,7 +176,7 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
     setSite(current => ({ ...current, backgroundFrames: { ...current.backgroundFrames, [target]: frame } }));
   }
 
-  async function uploadBackground(target: SiteGraphicTarget, file: File) {
+  async function uploadBackground(target: SiteGraphicTarget, file: File, addToGallery = false) {
     if (editingLocked || uploading) return;
     setUploadingBackground(target);
     try {
@@ -182,7 +190,9 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
         throw new Error(result.error || t('siteBuilder.backgroundUploadFailed', 'Could not upload the background image.'));
       }
       const filename = result.filename;
-      setSite(current => ({ ...current, backgroundImages: { ...current.backgroundImages, [target]: filename } }));
+      setSite(current => addToGallery
+        ? { ...current, sections: { ...current.sections, gallery: true }, galleryImages: [...current.galleryImages, filename].slice(0, 12) }
+        : { ...current, backgroundImages: { ...current.backgroundImages, [target]: filename } });
     } finally {
       setUploadingBackground(null);
     }
@@ -530,6 +540,11 @@ export function ProfileSiteBuilder({ profileId }: { profileId: string }) {
               onClick={() => updateSection(goal, true)}>{t('siteBuilder.showGoalSection', 'Show {section}').replace('{section}', siteSectionLabels[goal])}</button>}
           </div>
         </details>
+        <SiteMediaSettings site={site} profile={profile} disabled={editingLocked || uploading}
+          onChange={patch => setSite(current => ({ ...current, ...patch }))}
+          onUploadHero={file => uploadBackground('hero', file)}
+          onRemoveHero={() => removeBackground('hero')}
+          onUploadGallery={file => uploadBackground('gallery', file, true)} />
         <SiteCreatorCanvas
           profile={profile}
           site={site}

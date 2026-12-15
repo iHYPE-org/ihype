@@ -4,7 +4,7 @@ import { z } from 'zod';
 // Keeping the configuration small and enumerated prevents arbitrary HTML,
 // external scripts, and surprising public disclosure of private profile fields.
 export const siteThemes = ['spotlight', 'paper', 'electric'] as const;
-export const siteSectionIds = ['about', 'shows', 'music', 'videos', 'merch', 'contact', 'links', 'release', 'request', 'hype'] as const;
+export const siteSectionIds = ['about', 'shows', 'music', 'videos', 'merch', 'contact', 'links', 'release', 'request', 'hype', 'gallery'] as const;
 export const siteHeroLayouts = ['banner', 'centered', 'poster', 'compact'] as const;
 export const sitePrimaryActions = ['automatic', 'release', 'shows', 'music', 'contact', 'merch', 'none'] as const;
 export type SitePrimaryAction = typeof sitePrimaryActions[number];
@@ -17,7 +17,7 @@ export const siteBackgrounds = ['theme', 'solid', 'gradient', 'artwork', 'image'
 export type SiteBackground = typeof siteBackgrounds[number];
 export const MAX_SITE_LINKS = 12;
 export type SiteSectionId = typeof siteSectionIds[number];
-const siteGraphicTargets = ['page', 'share', ...siteSectionIds] as const;
+const siteGraphicTargets = ['page', 'share', 'hero', ...siteSectionIds] as const;
 export type SiteGraphicTarget = typeof siteGraphicTargets[number];
 const siteCropSchema = z.object({
   x: z.number().int().min(0).max(100),
@@ -45,7 +45,7 @@ export function siteGraphicKey(profileId: string, file: string) {
 export const siteSectionLabels = {
   about: 'About', shows: 'Upcoming shows', music: 'Music', videos: 'Videos',
   merch: 'Merchandise', contact: 'Contact us', links: 'Links',
-  release: 'New release', request: 'Recommend', hype: 'Hype',
+  release: 'New release', request: 'Recommend', hype: 'Hype', gallery: 'Gallery',
 } satisfies Record<SiteSectionId, string>;
 
 const siteLinkSchema = z.object({
@@ -63,6 +63,12 @@ export const siteConfigSchema = z.object({
   typography: z.enum(['theme', 'serif', 'condensed']).default('theme'),
   textAlign: z.enum(['theme', 'start', 'center']).default('theme'),
   spacing: z.enum(['theme', 'compact', 'roomy']).default('theme'),
+  displayName: z.string().trim().max(100).default(''),
+  bio: z.string().trim().max(5000).default(''),
+  accentColor: z.string().regex(/^(?:#[0-9a-f]{6})?$/i).default(''),
+  galleryImages: z.array(siteGraphicFile).max(12).default([]),
+  videoLinks: z.array(z.string().trim().max(2048).refine(value => Boolean(siteVideoEmbed(value)))).max(8).default([]),
+  stickyAudio: z.boolean().default(false),
   shareTitle: z.string().trim().max(70).default(''),
   shareDescription: z.string().trim().max(160).default(''),
   featuredShowId: z.string().max(120).regex(/^[a-z0-9_-]*$/i).default(''),
@@ -91,6 +97,7 @@ export const siteConfigSchema = z.object({
     release: z.boolean().default(false),
     request: z.boolean().default(false),
     hype: z.boolean().default(false),
+    gallery: z.boolean().default(false),
   }).strict(),
 }).strict();
 
@@ -106,6 +113,12 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   typography: 'theme',
   textAlign: 'theme',
   spacing: 'theme',
+  displayName: '',
+  bio: '',
+  accentColor: '',
+  galleryImages: [],
+  videoLinks: [],
+  stickyAudio: false,
   shareTitle: '',
   shareDescription: '',
   featuredShowId: '',
@@ -128,6 +141,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     release: false,
     request: false,
     hype: false,
+    gallery: false,
     contact: false, // May contain a private phone/email — opt in to sharing.
   },
 };
@@ -188,6 +202,10 @@ export function publishSiteSection(live: SiteConfig, draft: SiteConfig, section:
     const value = draft[key][section];
     if (value !== undefined) Object.assign(next[key], { [section]: value });
   }
+  if (section === 'gallery') next.galleryImages = draft.galleryImages;
+  if (section === 'videos') next.videoLinks = draft.videoLinks;
+  if (section === 'about') next.bio = draft.bio;
+  if (section === 'music') next.stickyAudio = draft.stickyAudio;
   if (section === 'contact') next.contactUrl = draft.contactUrl;
   if (section === 'links') {
     next.links = draft.links;
@@ -220,11 +238,37 @@ export function siteBackgroundImage(
   profile: { id: string; heroImage: string | null },
   target: SiteGraphicTarget,
 ) {
-  if (target === 'share') return null;
+  if (target === 'share' || target === 'hero') return null;
   const mode = target === 'page' ? site.pageBackground : site.moduleBackgrounds[target];
   if (mode === 'artwork') return profile.heroImage;
   const file = site.backgroundImages[target];
   return mode === 'image' && file ? `/cdn/${siteGraphicKey(profile.id, file)}` : null;
+}
+
+export function siteHeroImage(site: SiteConfig, profile: { id: string; heroImage: string | null }) {
+  return site.backgroundImages.hero
+    ? `/cdn/${siteGraphicKey(profile.id, site.backgroundImages.hero)}` : profile.heroImage;
+}
+
+export function siteVideoEmbed(value: string) {
+  if (!isSafeSiteUrl(value)) return null;
+  const url = new URL(value);
+  const [, route, id] = url.pathname.split('/');
+  if (['youtu.be', 'youtube.com', 'www.youtube.com', 'm.youtube.com', 'www.youtube-nocookie.com'].includes(url.hostname)) {
+    const videoId = url.hostname === 'youtu.be' ? route
+      : route === 'watch' ? url.searchParams.get('v')
+      : ['shorts', 'embed', 'live'].includes(route) ? id : null;
+    return videoId && /^[\w-]{11}$/.test(videoId) ? `https://www.youtube-nocookie.com/embed/${videoId}` : null;
+  }
+  const match = url.hostname === 'player.vimeo.com'
+    ? url.pathname.match(/^\/video\/(\d+)\/?$/)
+    : ['vimeo.com', 'www.vimeo.com'].includes(url.hostname)
+      ? url.pathname.match(/^\/(\d+)(?:\/([\da-z]+))?\/?$/i) : null;
+  if (!match) return null;
+  const embed = new URL(`https://player.vimeo.com/video/${match[1]}`);
+  const hash = match[2] ?? url.searchParams.get('h');
+  if (hash && /^[\da-z]+$/i.test(hash)) embed.searchParams.set('h', hash);
+  return embed.href;
 }
 
 export function profileSiteShareCard(site: SiteConfig, profile: {
@@ -232,9 +276,9 @@ export function profileSiteShareCard(site: SiteConfig, profile: {
 }) {
   const image = site.backgroundImages.share;
   return {
-    title: site.shareTitle.trim() || profile.name,
-    description: (site.shareDescription.trim() || site.tagline || profile.headline || profile.bio || `Find ${profile.name} on iHYPE.`).slice(0, 160),
-    image: image ? `/cdn/${siteGraphicKey(profile.id, image)}` : profile.heroImage,
+    title: site.shareTitle.trim() || site.displayName || profile.name,
+    description: (site.shareDescription.trim() || site.tagline || site.bio || profile.headline || profile.bio || `Find ${profile.name} on iHYPE.`).slice(0, 160),
+    image: image ? `/cdn/${siteGraphicKey(profile.id, image)}` : siteHeroImage(site, profile),
   };
 }
 
