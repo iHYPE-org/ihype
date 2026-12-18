@@ -3091,12 +3091,12 @@ body:has(#wt-wrap) .site-shell > main {
    ~1240px measure, roughly twice the ~75 characters prose is readable at.
 
    The Bulletin direction's answer is one reading column with the sections
-   stacked in it, which is what the template draws. 640px is the template's own
-   figure and lands at ~72 characters at this size. */
+   stacked in it, which is what the template draws. 560px keeps the reading measure closer to the Bulletin direction's target
+   at the actual body font size. */
 .trust-policy-page {
   display: grid;
   gap: 1rem;
-  max-width: 640px;
+  max-width: 560px;
   margin-inline: auto;
 }
 .trust-policy-hero {
