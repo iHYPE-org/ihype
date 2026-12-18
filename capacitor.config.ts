@@ -23,7 +23,7 @@ const config: CapacitorConfig = {
    */
   appendUserAgent: 'iHYPEApp/1',
   server: {
-    url: process.env.CAPACITOR_SERVER_URL || 'https://ihype.org',
+    url: process.env.CAPACITOR_SERVER_URL || 'https://ihype.org/',
     androidScheme: 'https',
     cleartext: false,
     /**

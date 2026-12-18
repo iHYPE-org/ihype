@@ -87,6 +87,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Verify coordinated Capacitor versions
+        run: node scripts/check-capacitor-versions.mjs --ios
+
       - name: Production dependency audit
         # Dev-only advisories don't block merges — only vulnerabilities
         # reachable from what actually ships to production do. The accepted

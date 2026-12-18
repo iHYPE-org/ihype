@@ -16,6 +16,9 @@ on:
       - 'capacitor.config.ts'
       - 'capacitor-shell/**'
       - 'package.json'
+      - 'package-lock.json'
+      - 'scripts/check-capacitor-versions.mjs'
+      - 'scripts/normalize-capacitor-spm.mjs'
       # THE WORKFLOW TESTS ITSELF. Without this line a change to this file
       # triggers nothing, so an edit to the release plumbing reaches main with
       # no signal at all — which is exactly how an invalid expression got in
@@ -44,6 +47,9 @@ on:
       - 'capacitor.config.ts'
       - 'capacitor-shell/**'
       - 'package.json'
+      - 'package-lock.json'
+      - 'scripts/check-capacitor-versions.mjs'
+      - 'scripts/normalize-capacitor-spm.mjs'
       - '.github/workflows/native-build.yml'
   workflow_dispatch:
     inputs:
@@ -79,7 +85,11 @@ jobs:
         run: npm ci
 
       - name: Sync Capacitor
-        run: npx cap sync ios
+        run: |
+          node scripts/check-capacitor-versions.mjs
+          npx --no-install cap sync ios
+          node scripts/normalize-capacitor-spm.mjs
+          node scripts/check-capacitor-versions.mjs --ios
 
       # Capacitor 8's iOS template uses a local Swift Package (CapApp-SPM)
       # for plugin dependencies instead of CocoaPods, so there's no Podfile
@@ -117,12 +127,15 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
+          cache: 'gradle'
 
       - name: Install dependencies
         run: npm ci
 
       - name: Sync Capacitor
-        run: npx cap sync android
+        run: |
+          node scripts/check-capacitor-versions.mjs
+          npx --no-install cap sync android
 
       - name: Build debug APK
         working-directory: android
@@ -153,6 +166,7 @@ jobs:
   # the pattern in deploy-production.yml.
   ios-release-build:
     name: iOS — signed release build
+    needs: [ios-debug-build, android-debug-build]
     runs-on: xcode-27
     # A merge to main publishes (see the push trigger); a manual run publishes
     # only when its `publish` box is ticked. Pull requests build unsigned only.
@@ -220,7 +234,11 @@ jobs:
 
       - name: Sync Capacitor
         if: steps.check.outputs.configured == 'true'
-        run: npx cap sync ios
+        run: |
+          node scripts/check-capacitor-versions.mjs
+          npx --no-install cap sync ios
+          node scripts/normalize-capacitor-spm.mjs
+          node scripts/check-capacitor-versions.mjs --ios
 
       # Imports the distribution cert + provisioning profile into a
       # throwaway keychain scoped to this job only (the runner VM is
@@ -451,6 +469,7 @@ jobs:
 
   android-release-build:
     name: Android — signed release build
+    needs: [ios-debug-build, android-debug-build]
     runs-on: ubuntu-latest
     # A merge to main publishes (see the push trigger); a manual run publishes
     # only when its `publish` box is ticked. Pull requests build unsigned only.
@@ -467,6 +486,7 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
+          cache: 'gradle'
 
       # Required secrets:
       #   ANDROID_KEYSTORE_BASE64          - `base64 -i upload-keystore.jks` of
@@ -513,7 +533,9 @@ jobs:
 
       - name: Sync Capacitor
         if: steps.check.outputs.configured == 'true'
-        run: npx cap sync android
+        run: |
+          node scripts/check-capacitor-versions.mjs
+          npx --no-install cap sync android
 
       - name: Decode keystore
         if: steps.check.outputs.configured == 'true'
