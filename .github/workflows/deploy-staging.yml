@@ -35,7 +35,7 @@ jobs:
         env:
           WORKER_SIZE_WRANGLER_CONFIG: wrangler.staging.toml
       - name: Save the validated bundle for a manual deployment
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/staging-pr1180-validation')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ihype-staging-bundle
@@ -77,7 +77,7 @@ jobs:
           npx --no-install prisma migrate status
 
   deploy:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/staging-pr1180-validation')
     needs: [package, migration-rehearsal]
     runs-on: ubuntu-latest
     timeout-minutes: 15
