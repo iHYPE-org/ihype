@@ -67,7 +67,7 @@ export const authConfig: NextAuthConfig = {
       options: transientCookieOptions,
     },
     csrfToken: {
-      options: transientCookieOptions,
+      options: { ...transientCookieOptions, path: '/' },
     },
     pkceCodeVerifier: {
       options: {
