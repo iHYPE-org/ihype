@@ -1,7 +1,6 @@
 # Alpha prep and the DS8 remodel — the standing backlog
 
-Written 2026-08-14. A session list does not survive a cold start; this does.
-Every item here was found by measuring something, and each says what it costs.
+Written 2026-08-14. This is a historical backlog, not evidence of current production status. Recheck each item against current code and operational records before acting. For payment model and rehearsal evidence, use `docs/runbooks/money-path-rehearsal.md`; for release gates, use `docs/runbooks/alpha-release-checklist.md`.
 
 ## Blocked on the operator (minutes, not hours)
 
@@ -107,12 +106,8 @@ faithfully would REGRESS the homepage.**
 
 ## Alpha readiness, code side
 
-- **The money path has never run.** Live Stripe has zero PaymentIntents, zero
-  connected accounts, zero balance. `scripts/stripe-payout-rehearsal.mjs` exists
-  for exactly this and has never been run. Biggest single risk in the product.
-- **The alpha rehearsal is 8 manual steps and `e2e/` covers none of them.** Five
-  need no Stripe key, and every one is an idempotency-or-cap test — the worst
-  thing to leave to a human and the most expensive to get wrong.
+- **Money-path readiness needs current evidence.** Earlier rehearsals covered historical settlement modes; the current venue-direct model and its available test-mode evidence are described in `docs/runbooks/money-path-rehearsal.md`. Verify the latest acceptance walk and live configuration before accepting sales; historical results do not establish current production readiness.
+- **Alpha rehearsal coverage and results require rechecking.** Use `docs/runbooks/alpha-release-checklist.md` and the current nightly acceptance walk; do not infer present coverage or a passing result from this historical entry.
 - **The MMM shell has zero i18n** across all 15 files, against 12 shipped
   locales. Fine for a Portland alpha; not fine for beta. Adding keys is safe —
   the parity test only requires an inline English fallback.
