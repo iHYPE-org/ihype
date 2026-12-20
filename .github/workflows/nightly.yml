@@ -406,6 +406,33 @@ jobs:
           # scoped to the one step that needs it, never to the job.
           STRIPE_ALLOW_TEST_MODE_REHEARSAL: 'true'
 
+      - name: Inventory APIs and integration evidence
+        if: always()
+        run: |
+          node scripts/nightly-api-inventory.mjs
+          sed -n '1,/^Full route inventory:/p' nightly-api-inventory.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check production liveness
+        if: always()
+        run: |
+          if curl --fail --silent --show-error --max-time 15 \
+            https://ihype.org/api/health -o production-health.json &&
+            node -e "const f=require('./production-health.json'); if(f.status!=='ok'||f.scope!=='liveness')process.exit(1)"; then
+            echo "Production public liveness: OK (database query; not a full integration check)." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning title=Production liveness unverified::The public health endpoint failed, was blocked, timed out, or returned an unexpected response. Investigate the production monitor."
+            echo "Production public liveness: FAILED OR UNVERIFIED. Inspect the workflow log and external monitor." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Keep API inventory
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nightly-api-inventory
+          path: nightly-api-inventory.md
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Blocking findings from earlier steps
         # The other half of the backup-cadence step near the top. That check
         # runs early because it is cheap and because its output belongs beside
