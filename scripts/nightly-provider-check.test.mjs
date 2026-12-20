@@ -1,0 +1,20 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { checkProviders } from './nightly-provider-check.mjs';
+
+test('missing credentials do not call providers', async () => {
+  const results = await checkProviders({}, () => { throw Error('unexpected request'); });
+  assert.deepEqual(results.map((r) => r.status), ['UNCONFIGURED', 'UNCONFIGURED', 'UNCONFIGURED']);
+});
+
+test('reports reachability, denied access, and malformed responses without exposing values', async () => {
+  const env = { NIGHTLY_STRIPE_READ_KEY: 'rk_live_fixture', NIGHTLY_RESEND_READ_KEY: 're_fixture', NIGHTLY_MUX_TOKEN_ID: 'fixture', NIGHTLY_MUX_TOKEN_SECRET: 'privatefixture' };
+  const results = await checkProviders(env, async (url) => {
+    if (url.includes('stripe')) return new Response(JSON.stringify({ object: 'balance', livemode: true }), { status: 200 });
+    if (url.includes('resend')) return new Response('', { status: 403 });
+    return new Response('{}', { status: 200 });
+  });
+  assert.deepEqual(results.map((r) => r.status), ['REACHABLE', 'FAILED', 'INVALID RESPONSE']);
+  assert.equal(results[1].code, 403);
+  assert.ok(!JSON.stringify(results).includes('fixture'));
+});

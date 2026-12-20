@@ -412,6 +412,17 @@ jobs:
           node scripts/nightly-api-inventory.mjs
           sed -n '1,/^Full route inventory:/p' nightly-api-inventory.md >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Check live provider API access
+        if: always()
+        run: |
+          node --test scripts/nightly-provider-check.test.mjs
+          node scripts/nightly-provider-check.mjs
+        env:
+          NIGHTLY_STRIPE_READ_KEY: ${{ secrets.NIGHTLY_STRIPE_READ_KEY }}
+          NIGHTLY_RESEND_READ_KEY: ${{ secrets.NIGHTLY_RESEND_READ_KEY }}
+          NIGHTLY_MUX_TOKEN_ID: ${{ secrets.NIGHTLY_MUX_TOKEN_ID }}
+          NIGHTLY_MUX_TOKEN_SECRET: ${{ secrets.NIGHTLY_MUX_TOKEN_SECRET }}
+
       - name: Check production liveness
         if: always()
         run: |
