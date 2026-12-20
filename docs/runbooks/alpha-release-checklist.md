@@ -25,7 +25,9 @@
       job summary names the keys it wrote. There is no Supabase PITR on this plan,
       so those encrypted dumps are the only copy of the database outside the live
       cluster — a run that says "SKIPPED — not configured" means there is none.
-- [ ] `RESTORE_DRILL_VERIFIED_AT` matches that drill and is no more than 35 days old.
+- [ ] Restore evidence is no more than 35 days old, from either the operator's
+      `RESTORE_DRILL_VERIFIED_AT` or a successful automated restore drill, as
+      reported by authenticated `/api/health`.
 
 ## Immediately after deploying
 
@@ -44,8 +46,10 @@
 - [ ] Cast one community vote and verify a duplicate vote is rejected.
 - [ ] Complete a referral and verify capped, idempotent rewards.
 - [ ] Purchase a Stripe test ticket, receive it, scan it, and verify attendance HYPE.
-- [ ] Replay the Stripe webhook and confirm no duplicate ticket, payout, or notification.
-- [ ] Refund the order and reconcile database, Stripe, and payable balances.
+- [ ] Replay the Stripe webhook and confirm no duplicate ticket or notification.
+- [ ] Cancel the show, verify the refund on the venue's connected Stripe account,
+      and reconcile the order, tickets, and settlement statement. For historical
+      orders, reconcile any legacy payable balances as applicable.
 
 ## Human resilience
 
@@ -70,8 +74,7 @@
       `src/lib/alpha-readiness.ts` dropped it for that reason and this line did
       not, so the code and the checklist disagreed, with the checklist asking
       operators for something impossible. Radio is still covered: `/radio` is
-      the always-on station assembled from published tracks, so the 10 playable
-      tracks IS the radio readiness check. This list must match
+      the always-on station assembled from published tracks, so playable track count is reported for visibility, not as a readiness gate. This list must match
       `ALPHA_CONTENT_TARGETS` — a permanently failing item teaches everyone to
       read past the board. -->
 
