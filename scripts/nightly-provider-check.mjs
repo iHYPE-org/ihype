@@ -4,10 +4,12 @@ import { pathToFileURL } from 'node:url';
 
 // These GETs prove only that a dedicated key can reach each provider API.
 // They do not prove email delivery, playback, uploads, or webhook delivery.
+// Resend has no read-only API key scope: listing domains requires full access.
+// Leave NIGHTLY_RESEND_READ_KEY unset unless that privilege is explicitly accepted.
 export async function checkProviders(env = process.env, request = fetch) {
   const specs = [
     { name: 'Stripe live API', url: 'https://api.stripe.com/v1/balance', key: env.NIGHTLY_STRIPE_READ_KEY, prefix: 'rk_live_', auth: (v) => 'Bearer ' + v },
-    { name: 'Resend domains API', url: 'https://api.resend.com/domains?limit=1', key: env.NIGHTLY_RESEND_READ_KEY, prefix: 're_', auth: (v) => 'Bearer ' + v },
+    { name: 'Resend domains API (full-access key required)', url: 'https://api.resend.com/domains?limit=1', key: env.NIGHTLY_RESEND_READ_KEY, prefix: 're_', auth: (v) => 'Bearer ' + v },
     { name: 'Mux video API', url: 'https://api.mux.com/video/v1/assets?limit=1', key: env.NIGHTLY_MUX_TOKEN_ID && env.NIGHTLY_MUX_TOKEN_SECRET ? env.NIGHTLY_MUX_TOKEN_ID + ':' + env.NIGHTLY_MUX_TOKEN_SECRET : '', prefix: '', auth: (v) => 'Basic ' + Buffer.from(v).toString('base64') },
   ];
   return Promise.all(specs.map(async (spec) => {
