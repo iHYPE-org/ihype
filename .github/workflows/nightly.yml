@@ -43,8 +43,8 @@ name: Nightly
 
 on:
   schedule:
-    # Midnight Eastern, including daylight-saving changes.
-    - cron: '0 0 * * *'
+    # 2 a.m. Eastern, including daylight-saving changes.
+    - cron: '0 2 * * *'
       timezone: 'America/New_York'
   workflow_dispatch:
   push:
