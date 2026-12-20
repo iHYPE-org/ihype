@@ -414,7 +414,9 @@ jobs:
 
       - name: Check live provider API access
         if: always()
-        run: node scripts/nightly-provider-check.mjs
+        run: |
+          node --test scripts/nightly-provider-check.test.mjs
+          node scripts/nightly-provider-check.mjs
         env:
           NIGHTLY_STRIPE_READ_KEY: ${{ secrets.NIGHTLY_STRIPE_READ_KEY }}
           NIGHTLY_RESEND_READ_KEY: ${{ secrets.NIGHTLY_RESEND_READ_KEY }}
