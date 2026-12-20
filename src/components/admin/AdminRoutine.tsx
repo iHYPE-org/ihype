@@ -168,7 +168,7 @@ function AutomatedList({ board, now }: { board: RoutineBoard; now: number }) {
             <li key={wf.file} className="routine-row" data-kind="workflow">
               <a className="routine-row-link" href={wf.href} target="_blank" rel="noreferrer">
                 <span className="routine-row-text">
-                  <span className="routine-row-label">{wf.label} <span className="routine-row-when">{wf.timezone === 'America/New_York' ? 'daily 00:00 Eastern' : describeSchedule(wf.schedule)}</span></span>
+                  <span className="routine-row-label">{wf.label} <span className="routine-row-when">{wf.timezone === 'America/New_York' ? 'daily 02:00 Eastern' : describeSchedule(wf.schedule)}</span></span>
                   <span className="routine-row-note" title={wf.what}>{wf.what}</span>
                 </span>
                 <span className="routine-row-status" data-tone={live.tone}>{live.word}</span>
