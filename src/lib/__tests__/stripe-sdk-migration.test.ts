@@ -24,7 +24,7 @@ describe('Stripe 23 request compatibility', () => {
     expect(fetch).toHaveBeenCalledOnce();
     const [url, options] = fetch.mock.calls[0] as unknown as [string, RequestInit];
     expect(String(url)).toBe('https://api.stripe.com/v2/core/account_links');
-    expect(new Headers(options.headers).get('Stripe-Version')).toBe('2026-09-30.endive');
+    expect(new Headers(options.headers).get('Stripe-Version')).toBe('2026-11-18.endive');
     expect(JSON.parse(String(options.body))).toEqual({
       account: 'acct_fixture',
       use_case: {
