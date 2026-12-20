@@ -43,9 +43,9 @@ name: Nightly
 
 on:
   schedule:
-    # 07:00 UTC — after the 06:00 cron batch has run and well before the
-    # working day, so a failure is waiting rather than interrupting.
-    - cron: '0 7 * * *'
+    # Midnight Eastern, including daylight-saving changes.
+    - cron: '0 0 * * *'
+      timezone: 'America/New_York'
   workflow_dispatch:
   push:
     branches: [main]

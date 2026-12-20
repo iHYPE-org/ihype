@@ -89,9 +89,9 @@ export const OPERATOR_DUTIES: readonly RoutineDuty[] = [
     cadence: 'daily',
     label: 'Read last night’s board',
     detail:
-      'The nightly starts at 07:00 UTC and runs audits, browser QA and the acceptance walk. Review any failed checks and journeys marked partial or unproven.',
+      'The nightly starts at midnight America/New_York and runs audits, browser QA and the acceptance walk. Review any failed checks and journeys marked partial or unproven.',
     href: 'https://github.com/iHYPE-org/ihype/actions/workflows/nightly.yml',
-    when: 'after 07:00 UTC',
+    when: 'after midnight Eastern',
   },
   {
     id: 'ops-mail',
@@ -224,6 +224,7 @@ export type ScheduledWorkflow = {
   /** The workflow file under `.github/workflows/`. */
   file: string;
   schedule: string;
+  timezone?: string;
   label: string;
   what: string;
   href: string;
@@ -238,7 +239,8 @@ export type ScheduledWorkflow = {
 export const SCHEDULED_WORKFLOWS: readonly ScheduledWorkflow[] = [
   {
     file: 'nightly.yml',
-    schedule: '0 7 * * *',
+    schedule: '0 0 * * *',
+    timezone: 'America/New_York',
     label: 'Nightly',
     what: 'Every audit gate, typecheck, lint and unit tests, the basemap and store-link checks, plus browser QA, the alpha acceptance walk against a built worker, and the feature-health board',
     href: 'https://github.com/iHYPE-org/ihype/actions/workflows/nightly.yml',

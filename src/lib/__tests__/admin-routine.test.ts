@@ -137,6 +137,7 @@ describe('SCHEDULED_WORKFLOWS against .github/workflows', () => {
       const yml = readFileSync(`.github/workflows/${wf.file}`, 'utf8');
       const crons = [...yml.matchAll(/^\s*-\s*cron:\s*'([^']+)'/gm)].map((m) => m[1]);
       expect(crons, wf.file).toContain(wf.schedule);
+      if (wf.timezone) expect(yml, wf.file).toContain(`timezone: '${wf.timezone}'`);
     }
   });
 
