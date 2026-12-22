@@ -31,7 +31,7 @@ export async function FanFirstLanding() {
       <div className="fan-entry-main">
         <section id="mission" className="fan-entry-hero">
           <div className="fan-entry-copy">
-            <p className="fan-entry-kicker">{t('fanFirstLanding.kicker', 'Private alpha')} · Portland, ME</p>
+            <p className="fan-entry-kicker">Open to everyone · Portland, ME</p>
             <h1>{t('fanFirstLanding.missionHeadline', 'Your music scene starts with you.')}</h1>
             <p className="fan-entry-lead">
               {t('fanFirstLanding.missionBody', 'Find local artists. Catch their next show. HYPE the music you want more people to hear. iHYPE is free and nonprofit.')}
