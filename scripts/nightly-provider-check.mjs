@@ -31,6 +31,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const output = ['## Live provider API checks', '', '| Provider | Result |', '| --- | --- |', ...results.map((r) => `| ${r.name} | ${r.status}${r.code ? ' (HTTP ' + r.code + ')' : ''} |`), '', 'These read-only checks establish API access for dedicated credentials only; they do not prove delivery, playback, uploads, webhooks, or production application credentials.', ''].join('\n');
   console.log(output);
   if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, output);
+  if (results.some((r) => r.status === 'UNCONFIGURED')) {
+    console.warn('::warning title=Live provider checks unconfigured::One or more live provider checks did not run. Review the summary and provision approved credentials.');
+  }
   if (results.some((r) => !['REACHABLE', 'UNCONFIGURED'].includes(r.status))) {
     console.error('::warning title=Live provider check failed::Review the provider check results and credential permissions.');
   }
