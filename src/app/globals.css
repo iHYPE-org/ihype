@@ -2597,7 +2597,7 @@ fieldset.authcard-field { border: 0; padding: 0; }
   line-height: 1.55;
   color: var(--ink-3);
 }
-.authcard-consent a { color: var(--accent-text); text-decoration: none; }
+.authcard-consent a { color: var(--accent-text); text-decoration: underline; }
 .authcard-consent a:hover { text-decoration: underline; }
 .authcard-privacy-promise {
   margin: 4px 0 14px;
