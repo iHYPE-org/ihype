@@ -18,3 +18,12 @@ test('reports reachability, denied access, and malformed responses without expos
   assert.equal(results[1].code, 403);
   assert.ok(!JSON.stringify(results).includes('fixture'));
 });
+
+test('accepts live Stripe secret formats and rejects test keys', async () => {
+  for (const key of ['rk_live_fixture', 'sk_live_fixture']) {
+    const results = await checkProviders({ NIGHTLY_STRIPE_READ_KEY: key }, async () => new Response(JSON.stringify({ object: 'balance', livemode: true }), { status: 200 }));
+    assert.equal(results[0].status, 'REACHABLE');
+  }
+  const results = await checkProviders({ NIGHTLY_STRIPE_READ_KEY: 'sk_test_fixture' }, () => { throw Error('unexpected request'); });
+  assert.equal(results[0].status, 'UNCONFIGURED');
+});
