@@ -8,12 +8,12 @@ import { pathToFileURL } from 'node:url';
 // Leave NIGHTLY_RESEND_READ_KEY unset unless that privilege is explicitly accepted.
 export async function checkProviders(env = process.env, request = fetch) {
   const specs = [
-    { name: 'Stripe live API', url: 'https://api.stripe.com/v1/balance', key: env.NIGHTLY_STRIPE_READ_KEY, prefix: 'rk_live_', auth: (v) => 'Bearer ' + v },
+    { name: 'Stripe live API', url: 'https://api.stripe.com/v1/balance', key: env.NIGHTLY_STRIPE_READ_KEY, prefixes: ['rk_live_', 'sk_live_'], auth: (v) => 'Bearer ' + v },
     { name: 'Resend domains API (full-access key required)', url: 'https://api.resend.com/domains?limit=1', key: env.NIGHTLY_RESEND_READ_KEY, prefix: 're_', auth: (v) => 'Bearer ' + v },
     { name: 'Mux video API', url: 'https://api.mux.com/video/v1/assets?limit=1', key: env.NIGHTLY_MUX_TOKEN_ID && env.NIGHTLY_MUX_TOKEN_SECRET ? env.NIGHTLY_MUX_TOKEN_ID + ':' + env.NIGHTLY_MUX_TOKEN_SECRET : '', prefix: '', auth: (v) => 'Basic ' + Buffer.from(v).toString('base64') },
   ];
   return Promise.all(specs.map(async (spec) => {
-    if (!spec.key || (spec.prefix && !spec.key.startsWith(spec.prefix))) return { name: spec.name, status: 'UNCONFIGURED' };
+    if (!spec.key || (spec.prefix && !spec.key.startsWith(spec.prefix)) || (spec.prefixes && !spec.prefixes.some((prefix) => spec.key.startsWith(prefix)))) return { name: spec.name, status: 'UNCONFIGURED' };
     try {
       const response = await request(spec.url, { method: 'GET', headers: { Authorization: spec.auth(spec.key), Accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(12000) });
       if (!response.ok) return { name: spec.name, status: 'FAILED', code: response.status };
