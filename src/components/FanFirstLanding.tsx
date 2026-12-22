@@ -18,6 +18,7 @@ export async function FanFirstLanding() {
           <IhypeMark size={16} />
         </Link>
         <nav aria-label={t('fanFirstLanding.accountNav', 'Account')} className="fan-entry-nav">
+          <Link className="fan-entry-signin" href="/register">Join free</Link>
           <Link className="fan-entry-signin" href="/login">{t('fanFirstLanding.signIn', 'Sign in')}</Link>
         </nav>
       </header>
