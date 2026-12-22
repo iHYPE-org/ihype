@@ -18,6 +18,7 @@ export async function FanFirstLanding() {
           <IhypeMark size={16} />
         </Link>
         <nav aria-label={t('fanFirstLanding.accountNav', 'Account')} className="fan-entry-nav">
+          <Link className="fan-entry-signin" href="/register">{t('headerAuthLinks.joinFree', 'Join free')}</Link>
           <Link className="fan-entry-signin" href="/login">{t('fanFirstLanding.signIn', 'Sign in')}</Link>
         </nav>
       </header>
@@ -31,7 +32,7 @@ export async function FanFirstLanding() {
       <div className="fan-entry-main">
         <section id="mission" className="fan-entry-hero">
           <div className="fan-entry-copy">
-            <p className="fan-entry-kicker">{t('fanFirstLanding.kicker', 'Private alpha')} · Portland, ME</p>
+            <p className="fan-entry-kicker">{t('fanFirstLanding.kicker', 'Portland, ME')}</p>
             <h1>{t('fanFirstLanding.missionHeadline', 'Your music scene starts with you.')}</h1>
             <p className="fan-entry-lead">
               {t('fanFirstLanding.missionBody', 'Find local artists. Catch their next show. HYPE the music you want more people to hear. iHYPE is free and nonprofit.')}

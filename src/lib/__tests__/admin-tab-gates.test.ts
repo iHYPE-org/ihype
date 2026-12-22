@@ -59,7 +59,7 @@ const QUERIES = [
   'recentInviteCodes', 'funnelStage1', 'funnelStage2', 'funnelStage3',
   'funnelStage1Recent', 'recentSocialPosts', 'calendarShows', 'monthlyRevenue',
   'topEarners', 'payoutTotals', 'pendingAds',
-  'inviteOnlySignupEnabled', 'inviteCodeSharingEnabled', 'databaseMediaFallbackEnabled',
+  'inviteCodeSharingEnabled', 'databaseMediaFallbackEnabled',
   'registrationsEnabled', 'uploadsEnabled', 'outboundEmailEnabled', 'advertisingEnabled',
   'paymentsEnabled', 'ticketsEnabled', 'radioEnabled', 'mapsEnabled',
   'rateLimitMetrics', 'betaMetrics',
