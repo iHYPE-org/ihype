@@ -1060,7 +1060,7 @@ export function SitePlayerDock() {
           if (!start || !touch) return;
           const dx = touch.clientX - start.x;
           const dy = touch.clientY - start.y;
-          if (Math.abs(dy) > 50 && Math.abs(dy) > Math.abs(dx) * 1.5) setExpanded(dy < 0);
+          if (Math.abs(dy) > 50 && Math.abs(dy) > Math.abs(dx) * 1.5) setExpanded(Math.sign(dy) === -1);
         }}>
 
         <button
