@@ -322,7 +322,7 @@ test.describe('One-page site navigation and privacy', () => {
           await expect(player.getByText('Playing queue')).toBeVisible();
           await expect(player.getByRole('button', { name: 'Previous track' })).toBeDisabled();
           await expect(player.getByRole('button', { name: 'Next track' })).toBeDisabled();
-          await expect(player.getByRole('button', { name: new RegExp(trackTitle) }).last()).toHaveAttribute('aria-current', 'true');
+          await expect(player.getByRole('button', { name: `${trackTitle} · Now playing`, exact: true })).toHaveAttribute('aria-current', 'true');
           await expect(audio).toHaveAccessibleName(`Play ${trackTitle}`);
           await audio.evaluate(async element => { await (element as HTMLAudioElement).play(); });
           await expect.poll(() => audio.evaluate(element => (element as HTMLAudioElement).currentTime))
