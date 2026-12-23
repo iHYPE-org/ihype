@@ -18,6 +18,7 @@
 .fan-entry .nav-a11y-button::before { display: none; }
 .fan-entry .a11y-panel:not(.a11y-panel-inline) { left: 0; right: auto; }
 .fan-entry-account-divider { color: var(--ink-2); }
+.fan-entry .fan-entry-nav a { text-transform: capitalize; white-space: nowrap; }
 @media (max-width: 720px) {
   .fan-entry .a11y-panel:not(.a11y-panel-inline) { left: 12px; right: 12px; }
   .fan-entry .fan-entry-logo .ihype-mark { --ihype-mark-size: clamp(16px, 5vw, 24px) !important; }

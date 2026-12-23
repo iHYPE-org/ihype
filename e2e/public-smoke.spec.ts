@@ -43,7 +43,7 @@ test.describe('Public application smoke', () => {
     await expect(landing.locator('.fan-entry-legal')).toHaveText('© 2026 iHYPE');
     await expect(landing.locator('.fan-entry-legal a')).toHaveCount(0);
     await expect(landing.getByRole('link', { name: 'Sign Up' })).toHaveAttribute('href', '/register');
-    await expect(landing.getByRole('link', { name: 'Sign In' })).toHaveAttribute('href', '/login');
+    await expect(landing.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
     await expect(landing.locator('audio, form')).toHaveCount(0);
     await expect(page.locator('.search-bar-desktop')).toHaveCount(0);
   });
@@ -54,7 +54,7 @@ test.describe('Public application smoke', () => {
       expect(response?.status(), path).toBeLessThan(400);
       const shell = page.locator('.fan-entry');
       await expect(shell.getByRole('navigation', { name: 'Explore iHYPE' }).getByRole('link')).toHaveText(['Transparency', 'Mission', 'Advertise']);
-      await expect(shell.getByRole('navigation', { name: 'Account' }).getByRole('link')).toHaveText(['Sign In', 'Sign Up']);
+      await expect(shell.getByRole('navigation', { name: 'Account' }).getByRole('link')).toHaveText(['Sign in', 'Sign Up']);
       await expect(shell.getByRole('button', { name: 'Open accessibility preferences' })).toBeVisible();
       await expect(shell.locator('.fan-entry-legal')).toHaveText('© 2026 iHYPE');
       await expect(shell.locator('.fan-entry-legal a')).toHaveCount(0);
