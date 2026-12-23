@@ -4,13 +4,7 @@ Written 2026-08-14. This is a historical backlog, not evidence of current produc
 
 ## Blocked on the operator (minutes, not hours)
 
-1. **Flip `invite_only_signup` on.** Production accepts anyone who types
-   `/register` while the landing page promises request-only access — Sentry
-   `JAVASCRIPT-NEXTJS-8`, 583 events from one visitor, and an alpha blocker in
-   `buildAlphaBlockers`. It cannot be done from `/admin` right now, because the
-   admin allowlist has already clamped the Gmail account to FAN. So:
-   `wrangler kv key put --namespace-id b6330641874a4420b240d3a82760a9aa "flags:invite_only_signup" true`
-   — or delete the key, since the code default is already `true`.
+1. **Public signup:** The closed-alpha invitation requirement was removed. The legacy invite flag no longer controls registration; see `docs/runbooks/alpha-to-beta.md` for current guidance.
 2. **Claim `admin@ihype.org`.** Confirmed as the only admin address, and
    already the allowlist default, so there is no code change. `ALLOW_ADMIN_SETUP=true`
    + `ADMIN_SETUP_SECRET`, `POST /api/admin/setup`, claim the one-time passkey,
