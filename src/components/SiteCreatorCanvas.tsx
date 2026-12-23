@@ -257,6 +257,7 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
       </>
     ),
     request: <p className="ih-site-copy">{t('siteBuilder.recommendModulePreview', 'A recommendation adds to artist and venue stats and sends a notification. Only the listener’s general area may be shared.')}</p>,
+    pitch: <p className="ih-site-copy">{t('siteBuilder.pitchModulePreview', 'Artists and other signed-in visitors can send a show proposal to your booking inbox.')}</p>,
     hype: <p className="ih-site-copy">{t('siteBuilder.hypeModulePreview', 'Visitors can Hype this profile and see its live count.')}</p>,
     links: (
       <div className="ih-builder-links">
