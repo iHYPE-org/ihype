@@ -160,3 +160,4 @@ it('publishes gallery photos without copying unsaved video links or profile text
   expect(live.videoLinks).toEqual([]);
   expect(live.displayName).toBe('');
 });
+

@@ -64,6 +64,35 @@ test.describe('One-page site navigation and privacy', () => {
     expect((await request.delete('/api/site-videos/not-mine')).status()).toBe(401);
   });
 
+  test('switches between separate artist and venue drafts and visitor view', async ({ page, context }) => {
+    const seeded = await applySessionCookie(context, `e2e-microsite-modes-${RUN}@example.test`, {
+      profiles: [
+        { type: 'ARTIST', verified: true, name: 'Mode artist' },
+        { type: 'VENUE', verified: true, name: 'Mode venue' },
+      ],
+    });
+    await context.addInitScript(() => { localStorage.setItem('ihype_cookie_consent', 'accepted'); });
+    const [artist, venue] = seeded.profiles;
+    await page.goto(`/app/me/sites/${artist.id}`);
+    await expect(page.getByRole('button', { name: 'Artist', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByText('Appearance', { exact: true }).click();
+    await page.getByLabel('Headline or tagline').fill('Artist draft headline');
+    await expect(page.getByRole('button', { name: 'Venue', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+    await expect(page.getByText('Private draft saved.', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'User view', exact: true }).click();
+    await expect(page.frameLocator('iframe[title="Visitor preview"]').locator('.ih-site:visible')).toContainText('Artist draft headline');
+    await page.getByRole('button', { name: 'Page admin', exact: true }).click();
+    await page.getByRole('button', { name: 'Venue', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/app/me/sites/${venue.id}$`));
+    await page.getByText('Appearance', { exact: true }).click();
+    await expect(page.getByLabel('Headline or tagline')).not.toHaveValue('Artist draft headline');
+    await page.getByRole('button', { name: 'Artist', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/app/me/sites/${artist.id}$`));
+    await page.getByText('Appearance', { exact: true }).click();
+    await expect(page.getByLabel('Headline or tagline')).toHaveValue('Artist draft headline');
+  });
+
   test('verified artist navigates from My Page to editor, previews, publishes and returns', async ({ page, context, browser }) => {
     const artist = await signedIn(context, 'artist-owner', 'ARTIST', true);
     const privateEmail = `private-booking-${RUN}@example.test`;
@@ -97,6 +126,7 @@ test.describe('One-page site navigation and privacy', () => {
     await expect(preview.getByRole('heading', { level: 1 })).toHaveText(artist.name);
     await expect(preview.locator('.ih-site:visible')).toContainText('A new sound. Every night.');
     await expect(preview.locator('#contact')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Page admin', exact: true }).click();
     await publishWebsite(page);
     await expect(page.locator(`.ih-builder-live a[href="/site/${artist.slug}"]:visible`)).toBeVisible();
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -238,6 +268,27 @@ test.describe('One-page site navigation and privacy', () => {
     }
   });
 
+  test('mobile quick actions only show sections available to visitors', async ({ browser }) => {
+    const ownerContext = await browser.newContext();
+    const guestContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true });
+    try {
+      const artist = await signedIn(ownerContext, 'quick-dock', 'ARTIST', true);
+      const owner = await ownerContext.newPage();
+      await owner.goto(`/app/me/sites/${artist.id}`);
+      await owner.getByRole('checkbox', { name: 'Show section: Hype' }).check();
+      await publishWebsite(owner);
+      const guest = await guestContext.newPage();
+      await guest.goto(`/site/${artist.slug}`);
+      const dock = guest.getByRole('navigation', { name: 'Quick actions' });
+      await expect(dock.getByRole('link', { name: 'Hype' })).toHaveAttribute('href', '#hype');
+      await expect(dock.getByRole('link', { name: /Shows/ })).toHaveCount(0);
+      await expect(dock.getByRole('link', { name: 'Contact' })).toHaveCount(0);
+    } finally {
+      await ownerContext.close();
+      await guestContext.close();
+    }
+  });
+
   test('verified artist and venue publish a shared show and the artist plays public-domain audio', async ({ page, context, browser }) => {
     test.setTimeout(90_000);
     const venueContext = await browser.newContext();
@@ -285,7 +336,9 @@ test.describe('One-page site navigation and privacy', () => {
         const site = visitor.locator('.ih-site:visible');
         await expect(site.getByRole('heading', { level: 1, name: profile.name })).toBeVisible();
         const tour = site.locator('#shows details');
-        if (await tour.getAttribute('open') === null) await tour.locator('summary').click();
+        if (await tour.getAttribute('open') !== null) await tour.locator('summary').click();
+        await site.getByRole('navigation', { name: 'Quick actions' }).getByRole('link', { name: 'Shows' }).click();
+        await expect(tour).toHaveAttribute('open', '');
         await expect(site.locator('#shows').getByRole('link', { name: new RegExp(showTitle) }))
           .toHaveAttribute('href', `/shows/${showSlug}`);
         await expect(site.locator('#contact')).toHaveCount(0);
@@ -343,3 +396,5 @@ test.describe('One-page site navigation and privacy', () => {
     expect(overflowing).toBe(false);
   });
 });
+
+

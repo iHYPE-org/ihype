@@ -364,3 +364,4 @@ export function isSafeSiteContactUrl(value: string) {
     || /^mailto:[a-z0-9.!$&'*+=_~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(value)
     || /^tel:\+?[0-9][0-9(). -]{5,24}[0-9]$/i.test(value);
 }
+

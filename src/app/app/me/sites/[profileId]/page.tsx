@@ -21,5 +21,10 @@ export default async function ArtistVenueSiteCreator({
     select: { ownerId: true, type: true },
   });
   if (!profile || !['ARTIST', 'VENUE'].includes(profile.type) || !canManageOwnedResource(session, profile.ownerId)) notFound();
-  return <ProfileSiteBuilder profileId={profileId} />;
+  const profiles = await db.profile.findMany({
+    where: { ownerId: profile.ownerId, type: { in: ['ARTIST', 'VENUE'] } },
+    select: { id: true, name: true, type: true },
+    orderBy: [{ name: 'asc' }, { id: 'asc' }],
+  });
+  return <ProfileSiteBuilder key={profileId} profileId={profileId} profiles={profiles} />;
 }
