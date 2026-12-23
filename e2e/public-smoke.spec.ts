@@ -34,17 +34,32 @@ test.describe('Public application smoke', () => {
     expect(await sections.evaluateAll((elements) => elements.map(({ id }) => id))).toEqual([
       'mission',
     ]);
-    const sectionNav = landing.getByRole('navigation', { name: 'On this page' });
+    const sectionNav = landing.getByRole('navigation', { name: 'Explore iHYPE' });
     const links = sectionNav.getByRole('link');
-    await expect(links).toHaveText(['Mission', 'Transparency']);
+    await expect(links).toHaveText(['Transparency', 'Mission', 'Advertise']);
     expect(await links.evaluateAll((elements) => elements.map((link) => link.getAttribute('href')))).toEqual([
-      '#mission', '/info?tab=transparency',
+      '/info?tab=transparency', '/mission', '/advertise',
     ]);
-    await expect(landing.getByRole('link', { name: 'A 501(c)(3) nonprofit' })).toHaveAttribute('href', '/info?tab=transparency');
+    await expect(landing.locator('.fan-entry-legal')).toHaveText('© 2026 iHYPE');
+    await expect(landing.locator('.fan-entry-legal a')).toHaveCount(0);
     await expect(landing.getByRole('link', { name: 'Join free' })).toHaveAttribute('href', '/register');
     await expect(landing.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
     await expect(landing.locator('audio, form')).toHaveCount(0);
     await expect(page.locator('.search-bar-desktop')).toHaveCount(0);
+  });
+
+  test('mission, transparency and advertising share public navigation', async ({ page }) => {
+    for (const path of ['/mission', '/info?tab=transparency', '/advertise']) {
+      const response = await page.goto(path);
+      expect(response?.status(), path).toBeLessThan(400);
+      const shell = page.locator('.fan-entry');
+      await expect(shell.getByRole('navigation', { name: 'Explore iHYPE' }).getByRole('link')).toHaveText(['Transparency', 'Mission', 'Advertise']);
+      await expect(shell.locator('.fan-entry-legal')).toHaveText('© 2026 iHYPE');
+      await expect(shell.locator('.fan-entry-legal a')).toHaveCount(0);
+    }
+    await page.goto('/mission');
+    await expect(page.getByRole('heading', { name: 'For the artists' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'For the venues' })).toBeVisible();
   });
 
   test('public health endpoint reports a truthful liveness probe', async ({ request }) => {

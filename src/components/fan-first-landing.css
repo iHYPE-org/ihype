@@ -151,3 +151,16 @@
 .fan-entry .fan-entry-mission-detail {
   display: block;
 }
+
+.fan-entry .fan-entry-main { flex: 1; }
+.fan-entry { display: flex; flex-direction: column; }
+.fan-entry .fan-entry-subnav a[aria-current="page"] { color: var(--accent-text); text-decoration: underline; }
+.public-mission { width: min(100% - 36px, 780px); margin: 0 auto; padding: clamp(48px, 8vw, 96px) 0; }
+.public-mission-eyebrow { color: var(--accent-text); font-weight: 700; text-transform: uppercase; letter-spacing: .12em; }
+.public-mission h1 { font: 800 clamp(2.5rem, 7vw, 5rem)/1.02 var(--f-d); letter-spacing: -.045em; margin: 16px 0 24px; }
+.public-mission-lead { font-size: clamp(1.2rem, 2.3vw, 1.6rem); line-height: 1.55; color: var(--ink); }
+.public-mission section { padding: 24px 0; border-top: 1px solid var(--hair-100); }
+.public-mission section h2, .public-mission-action h2 { font: 800 clamp(1.4rem, 3vw, 2rem)/1.2 var(--f-d); margin: 0 0 12px; }
+.public-mission section p, .public-mission-action p { color: var(--ink-2); font-size: 1rem; line-height: 1.7; }
+.public-mission-action { margin-top: 20px; padding: 32px; border: 1px solid var(--hair-100); border-radius: 16px; background: var(--bg-2); }
+.public-mission-cta { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 24px; border-radius: 999px; background: var(--accent); color: var(--ink-on-accent); font-weight: 700; text-decoration: none; }

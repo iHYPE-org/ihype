@@ -5197,7 +5197,6 @@ body:has(.fan-entry) { background: var(--bg); }
 body:has(.fan-entry) .adaptive-site-header,
 body:has(.fan-entry) .site-background,
 body:has(.fan-entry) .site-dock,
-body:has(.fan-entry) .ihype-cookie-consent,
 body:has(.fan-entry) .site-shell > footer { display: none !important; }
 body:has(.fan-entry) .site-shell { padding: 0 !important; }
 body:has(.fan-entry) #main-content { width: 100%; }
