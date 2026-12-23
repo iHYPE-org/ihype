@@ -2,11 +2,12 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { TrackLyrics } from '@/components/TrackLyrics';
+import { SiteQuickDock } from '@/components/SiteQuickDock';
 
 type Track = { hexId: string; title: string; artworkUrl: string | null };
 
 /** A single audio element keeps the public site's queue and controls in sync. */
-export function SiteMusicPlayer({ tracks }: { tracks: Track[] }) {
+export function SiteMusicPlayer({ tracks, quickActions }: { tracks: Track[]; quickActions: { hype: boolean; shows: boolean; tickets: boolean; contact: boolean } }) {
   const queueId = useId();
   const [index, setIndex] = useState(0);
   const [expanded, setExpanded] = useState(false);
@@ -55,6 +56,7 @@ export function SiteMusicPlayer({ tracks }: { tracks: Track[] }) {
         <strong>Playing queue</strong>
         <ol>{tracks.map((item, i) => <li key={item.hexId}><button type="button" aria-current={i === index ? 'true' : undefined} onClick={() => select(i)}>{item.title}{i === index ? ' · Now playing' : ''}</button></li>)}</ol>
       </div>
+      <SiteQuickDock {...quickActions} />
     </div>
   </>;
 }
