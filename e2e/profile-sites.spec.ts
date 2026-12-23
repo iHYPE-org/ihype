@@ -189,6 +189,66 @@ test.describe('One-page site navigation and privacy', () => {
     }
   });
 
+  test('venue house playlist respects current playlist privacy', async ({ browser }) => {
+    const ownerContext = await browser.newContext();
+    const guestContext = await browser.newContext();
+    try {
+      const venue = await signedIn(ownerContext, 'house-playlist', 'VENUE', true);
+      const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+      try {
+        const { ownerId } = await prisma.profile.findUniqueOrThrow({ where: { id: venue.id }, select: { ownerId: true } });
+        const playlist = await prisma.fanPlaylist.create({ data: { userId: ownerId, name: 'House set', isPublic: false }, select: { id: true } });
+        const owner = await ownerContext.newPage();
+        await owner.goto(`/app/me/sites/${venue.id}`);
+        await owner.getByRole('checkbox', { name: 'Show section: House playlist' }).check();
+        await owner.getByLabel('Playlist address').fill(`/app/playlists/${playlist.id}`);
+        await publishWebsite(owner);
+        const guest = await guestContext.newPage();
+        await guest.goto(`/site/${venue.slug}`);
+        await expect(guest.locator('#housePlaylist')).toHaveCount(0);
+        await prisma.fanPlaylist.update({ where: { id: playlist.id }, data: { isPublic: true } });
+        await guest.reload();
+        await expect(guest.locator('#housePlaylist').getByRole('link', { name: /Open playlist/ })).toHaveAttribute('href', `/app/playlists/${playlist.id}`);
+        await prisma.fanPlaylist.update({ where: { id: playlist.id }, data: { isPublic: false } });
+        await guest.reload();
+        await expect(guest.locator('#housePlaylist')).toHaveCount(0);
+      } finally {
+        await prisma.$disconnect();
+      }
+    } finally {
+      await ownerContext.close();
+      await guestContext.close();
+    }
+  });
+
+  test('venue house playlist cannot expose another owner’s playlist', async ({ browser }) => {
+    const venueContext = await browser.newContext();
+    const otherContext = await browser.newContext();
+    try {
+      const venue = await signedIn(venueContext, 'house-owner', 'VENUE', true);
+      const other = await signedIn(otherContext, 'house-other', 'ARTIST', true);
+      const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+      let playlistId: string;
+      try {
+        const { ownerId } = await prisma.profile.findUniqueOrThrow({ where: { id: other.id }, select: { ownerId: true } });
+        playlistId = (await prisma.fanPlaylist.create({ data: { userId: ownerId, name: 'Other playlist', isPublic: true }, select: { id: true } })).id;
+      } finally {
+        await prisma.$disconnect();
+      }
+      const owner = await venueContext.newPage();
+      await owner.goto(`/app/me/sites/${venue.id}`);
+      await owner.getByRole('checkbox', { name: 'Show section: House playlist' }).check();
+      await owner.getByLabel('Playlist address').fill(`/app/playlists/${playlistId}`);
+      await publishWebsite(owner);
+      const visitor = await otherContext.newPage();
+      await visitor.goto(`/site/${venue.slug}`);
+      await expect(visitor.locator('#housePlaylist')).toHaveCount(0);
+    } finally {
+      await venueContext.close();
+      await otherContext.close();
+    }
+  });
+
   test('venue details remain hidden until the owner enables and publishes them', async ({ browser }) => {
     const ownerContext = await browser.newContext();
     const guestContext = await browser.newContext();

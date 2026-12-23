@@ -4,7 +4,7 @@ import { z } from 'zod';
 // Keeping the configuration small and enumerated prevents arbitrary HTML,
 // external scripts, and surprising public disclosure of private profile fields.
 export const siteThemes = ['spotlight', 'paper', 'electric'] as const;
-export const siteSectionIds = ['about', 'shows', 'music', 'videos', 'merch', 'contact', 'links', 'release', 'request', 'hype', 'gallery', 'pitch', 'venueSpecs'] as const;
+export const siteSectionIds = ['about', 'shows', 'music', 'videos', 'merch', 'contact', 'links', 'release', 'request', 'hype', 'gallery', 'pitch', 'venueSpecs', 'housePlaylist'] as const;
 export const siteHeroLayouts = ['banner', 'centered', 'poster', 'compact'] as const;
 export const sitePrimaryDestinations = ['release', 'shows', 'music', 'contact', 'merch'] as const;
 export const sitePrimaryActions = ['automatic', ...sitePrimaryDestinations, 'none'] as const;
@@ -47,7 +47,7 @@ export function siteGraphicKey(profileId: string, file: string) {
 export const siteSectionLabels = {
   about: 'About', shows: 'Upcoming shows', music: 'Music', videos: 'Videos',
   merch: 'Merchandise', contact: 'Contact us', links: 'Links',
-  release: 'New release', request: 'Recommend', hype: 'Hype', gallery: 'Gallery', pitch: 'Pitch a show', venueSpecs: 'Venue details',
+  release: 'New release', request: 'Recommend', hype: 'Hype', gallery: 'Gallery', pitch: 'Pitch a show', venueSpecs: 'Venue details', housePlaylist: 'House playlist',
 } satisfies Record<SiteSectionId, string>;
 
 const siteLinkSchema = z.object({
@@ -60,6 +60,7 @@ export const siteConfigSchema = z.object({
   theme: z.enum(siteThemes),
   tagline: z.string().trim().max(180),
   contactUrl: z.string().trim().max(2048).refine(value => !value || isSafeSiteContactUrl(value)).default(''),
+  housePlaylistUrl: z.string().trim().max(2048).refine(value => !value || Boolean(parseHousePlaylistUrl(value))).default(''),
   heroLayout: z.enum(siteHeroLayouts).default('banner'),
   primaryAction: z.enum(sitePrimaryActions).default('automatic'),
   typography: z.enum(['theme', 'serif', 'condensed']).default('theme'),
@@ -106,6 +107,7 @@ export const siteConfigSchema = z.object({
     gallery: z.boolean().default(false),
     pitch: z.boolean().default(false),
     venueSpecs: z.boolean().default(false),
+    housePlaylist: z.boolean().default(false),
   }).strict(),
 }).strict();
 
@@ -116,6 +118,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   theme: 'spotlight',
   tagline: '',
   contactUrl: '',
+  housePlaylistUrl: '',
   heroLayout: 'banner',
   primaryAction: 'automatic',
   typography: 'theme',
@@ -153,6 +156,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     gallery: false,
     pitch: false,
     venueSpecs: false,
+    housePlaylist: false,
     contact: false, // May contain a private phone/email — opt in to sharing.
   },
 };
@@ -225,6 +229,7 @@ export function publishSiteSection(live: SiteConfig, draft: SiteConfig, section:
   if (section === 'about') next.bio = draft.bio;
   if (section === 'music') next.stickyAudio = draft.stickyAudio;
   if (section === 'contact') next.contactUrl = draft.contactUrl;
+  if (section === 'housePlaylist') next.housePlaylistUrl = draft.housePlaylistUrl;
   if (section === 'links') {
     next.links = draft.links;
     next.moduleLayouts.links = draft.moduleLayouts.links;
@@ -325,7 +330,7 @@ export function firstFeatured<T>(items: readonly T[], match: (item: T) => boolea
 
 export function orderedSiteSections(order: readonly SiteSectionId[], type: string) {
   return [...new Set([...order, ...siteSectionIds])]
-    .filter((id) => (type !== 'VENUE' || (id !== 'music' && id !== 'release')) && (type === 'VENUE' || (id !== 'pitch' && id !== 'venueSpecs')));
+    .filter((id) => (type !== 'VENUE' || (id !== 'music' && id !== 'release')) && (type === 'VENUE' || (id !== 'pitch' && id !== 'venueSpecs' && id !== 'housePlaylist')));
 }
 
 export function moveSiteSection(order: SiteSectionId[], from: SiteSectionId, to: SiteSectionId) {
@@ -363,4 +368,23 @@ export function isSafeSiteContactUrl(value: string) {
   return isSafeSiteUrl(value)
     || /^mailto:[a-z0-9.!$&'*+=_~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(value)
     || /^tel:\+?[0-9][0-9(). -]{5,24}[0-9]$/i.test(value);
+}
+
+/** Accept a Spotify playlist or a local iHYPE playlist without arbitrary links. */
+export function parseHousePlaylistUrl(value: string): { kind: 'ihype'; id: string; href: string } | { kind: 'spotify'; href: string } | null {
+  const trimmed = value.trim();
+  const local = /^\/app\/playlists\/([a-z0-9_-]{1,120})$/i.exec(trimmed);
+  if (local) return { kind: 'ihype', id: local[1], href: `/app/playlists/${local[1]}` };
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol !== 'https:' || url.username || url.password || url.port) return null;
+    if (url.hostname === 'ihype.org' || url.hostname === 'www.ihype.org') {
+      const match = /^\/app\/playlists\/([a-z0-9_-]{1,120})\/?$/i.exec(url.pathname);
+      return match ? { kind: 'ihype', id: match[1], href: `/app/playlists/${match[1]}` } : null;
+    }
+    if (url.hostname === 'open.spotify.com' && /^\/playlist\/[a-z0-9]{22}\/?$/i.test(url.pathname)) {
+      return { kind: 'spotify', href: `https://open.spotify.com${url.pathname.replace(/\/$/, '')}` };
+    }
+  } catch { /* Invalid or unfinished address. */ }
+  return null;
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { formatDoorTime } from '@/lib/format-locale';
-import { publishSiteSection, siteVideoEmbed, activeSiteFeatures, DEFAULT_SITE_CONFIG, isPublicSiteEligible, isSafeSiteUrl, moveSiteSection, newProfileSite, orderedSiteSections, resolveSitePrimaryAction, readProfileSiteConfig, siteBackgroundImage, siteConfigSchema } from '@/lib/profile-site';
+import { parseHousePlaylistUrl, publishSiteSection, siteVideoEmbed, activeSiteFeatures, DEFAULT_SITE_CONFIG, isPublicSiteEligible, isSafeSiteUrl, moveSiteSection, newProfileSite, orderedSiteSections, resolveSitePrimaryAction, readProfileSiteConfig, siteBackgroundImage, siteConfigSchema } from '@/lib/profile-site';
 
 describe('artist and venue public sites', () => {
   it('starts unpublished with contact hidden', () => {
@@ -31,7 +31,7 @@ describe('artist and venue public sites', () => {
     expect(order.slice(0, 3)).toEqual(['links', 'about', 'shows']);
     expect(moveSiteSection(order, 'links', 'shows').slice(0, 3)).toEqual(['about', 'shows', 'links']);
     expect(orderedSiteSections(['release', 'request', 'music', 'links'], 'VENUE'))
-      .toEqual(['request', 'links', 'about', 'shows', 'videos', 'merch', 'contact', 'hype', 'gallery', 'pitch', 'venueSpecs']);
+      .toEqual(['request', 'links', 'about', 'shows', 'videos', 'merch', 'contact', 'hype', 'gallery', 'pitch', 'venueSpecs', 'housePlaylist']);
     expect(siteConfigSchema.safeParse({ ...DEFAULT_SITE_CONFIG, sectionOrder: ['links', 'links'] }).success).toBe(false);
   });
   it('starts new artists and venues with their own module order', () => {
@@ -52,6 +52,17 @@ describe('artist and venue public sites', () => {
     expect(resolveSitePrimaryAction('automatic', 'VENUE', available)).toBe('shows');
     expect(resolveSitePrimaryAction('contact', 'ARTIST', { ...available, contact: false })).toBe('release');
     expect(resolveSitePrimaryAction('none', 'ARTIST', available)).toBeNull();
+  });
+  it('accepts only Spotify playlists and iHYPE playlist links for a venue', () => {
+    expect(parseHousePlaylistUrl('/app/playlists/list_123')).toMatchObject({ kind: 'ihype', id: 'list_123' });
+    expect(parseHousePlaylistUrl('https://ihype.org/app/playlists/list_123')).toMatchObject({ kind: 'ihype', id: 'list_123' });
+    expect(parseHousePlaylistUrl('https://open.spotify.com/playlist/1234567890123456789012?si=abc')).toEqual({ kind: 'spotify', href: 'https://open.spotify.com/playlist/1234567890123456789012' });
+    for (const value of ['javascript:alert(1)', 'https://evil.example/app/playlists/a', 'https://open.spotify.com.evil.test/playlist/1234567890123456789012', 'https://open.spotify.com/track/1234567890123456789012']) expect(parseHousePlaylistUrl(value)).toBeNull();
+    expect(newProfileSite('VENUE').sections.housePlaylist).toBe(false);
+    expect(orderedSiteSections([], 'ARTIST')).not.toContain('housePlaylist');
+    expect(orderedSiteSections([], 'VENUE')).toContain('housePlaylist');
+    const draft = { ...DEFAULT_SITE_CONFIG, housePlaylistUrl: '/app/playlists/list_123', sections: { ...DEFAULT_SITE_CONFIG.sections, housePlaylist: true } };
+    expect(publishSiteSection(DEFAULT_SITE_CONFIG, draft, 'housePlaylist').housePlaylistUrl).toBe('/app/playlists/list_123');
   });
   it('accepts bounded crop and focal point settings', () => {
     const config = { ...DEFAULT_SITE_CONFIG, backgroundFrames: { shows: { x: 0, y: 100, zoom: 130 } } };

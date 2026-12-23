@@ -34,7 +34,7 @@ function TrackCard({ track, artwork = true }: { track: PreviewTrack; artwork?: b
   );
 }
 
-export function SiteCreatorCanvas({ profile, site, content, videos, disabled, onReorder, onVisibility, featureSettings, onFeaturedShow, onFeaturedRelease, onModuleLayout, onModuleBackground, onFrame, uploadingBackground, onUploadBackground, onRemoveBackground, onContactChange, onLinksChange }: {
+export function SiteCreatorCanvas({ profile, site, content, videos, disabled, onReorder, onVisibility, featureSettings, onFeaturedShow, onFeaturedRelease, onModuleLayout, onModuleBackground, onFrame, uploadingBackground, onUploadBackground, onRemoveBackground, onContactChange, onHousePlaylistChange, onLinksChange }: {
   profile: {
     id: string; name: string; type: string; heroImage: string | null; headline: string | null;
     capacity: number | null; roomType: string | null; addressLine1: string | null; city: string | null; stateRegion: string | null; country: string | null; postalCode: string | null; hoursText: string | null;
@@ -57,6 +57,7 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
   onUploadBackground: (target: SiteGraphicTarget, file: File) => Promise<void>;
   onRemoveBackground: (target: SiteGraphicTarget) => void;
   onContactChange: (value: string) => void;
+  onHousePlaylistChange: (value: string) => void;
   onLinksChange: (links: SiteConfig['links']) => void;
 }) {
   const { locale, t } = useI18n();
@@ -250,6 +251,12 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
       </>
     ),
     request: <p className="ih-site-copy">{t('siteBuilder.recommendModulePreview', 'A recommendation adds to artist and venue stats and sends a notification. Only the listener’s general area may be shared.')}</p>,
+    housePlaylist: <label className="ih-builder-background">
+      {t('siteBuilder.housePlaylistAddress', 'Playlist address')}
+      <input type="text" inputMode="url" maxLength={2048} value={site.housePlaylistUrl} disabled={disabled}
+        onChange={event => onHousePlaylistChange(event.target.value)} />
+      <small>{t('siteBuilder.housePlaylistHint', 'Paste a Spotify playlist URL or your public iHYPE playlist link. Private or unavailable iHYPE playlists are hidden from visitors.')}</small>
+    </label>,
     venueSpecs: <div className="ih-site-copy">
       <p>{t('siteBuilder.venueDetailsPreview', 'Shows the venue details below on your public site when this section is enabled and published.')}</p>
       {profile.capacity != null && <p>{t('siteBuilder.venueCapacity', 'Capacity')}: {profile.capacity}</p>}
