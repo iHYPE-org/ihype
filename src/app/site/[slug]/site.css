@@ -189,7 +189,7 @@
 .ih-site[data-custom-accent] .ih-site-hero-text h1 { border-inline-start: 4px solid var(--site-custom-accent); padding-inline-start: 12px; }
 .ih-site-gallery { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
 .ih-site-gallery img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; }
-.ih-site-bottom-controls { position: sticky; bottom: 0; z-index: 3; }
+.ih-site-bottom-controls { position: sticky; bottom: var(--consent-inset, 0px); z-index: 3; }
 .ih-site-bottom-player {
   display: flex;
   align-items: center;
