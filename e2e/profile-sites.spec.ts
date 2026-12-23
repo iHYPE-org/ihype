@@ -189,6 +189,27 @@ test.describe('One-page site navigation and privacy', () => {
     }
   });
 
+  test('mobile quick actions only show sections available to visitors', async ({ browser }) => {
+    const ownerContext = await browser.newContext();
+    const guestContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true });
+    try {
+      const artist = await signedIn(ownerContext, 'quick-dock', 'ARTIST', true);
+      const owner = await ownerContext.newPage();
+      await owner.goto(`/app/me/sites/${artist.id}`);
+      await owner.getByRole('checkbox', { name: 'Show section: Hype' }).check();
+      await publishWebsite(owner);
+      const guest = await guestContext.newPage();
+      await guest.goto(`/site/${artist.slug}`);
+      const dock = guest.getByRole('navigation', { name: 'Quick actions' });
+      await expect(dock.getByRole('link', { name: 'Hype' })).toHaveAttribute('href', '#hype');
+      await expect(dock.getByRole('link', { name: /Shows/ })).toHaveCount(0);
+      await expect(dock.getByRole('link', { name: 'Contact' })).toHaveCount(0);
+    } finally {
+      await ownerContext.close();
+      await guestContext.close();
+    }
+  });
+
   test('verified artist and venue publish a shared show and the artist plays public-domain audio', async ({ page, context, browser }) => {
     test.setTimeout(90_000);
     const venueContext = await browser.newContext();
@@ -236,7 +257,9 @@ test.describe('One-page site navigation and privacy', () => {
         const site = visitor.locator('.ih-site:visible');
         await expect(site.getByRole('heading', { level: 1, name: profile.name })).toBeVisible();
         const tour = site.locator('#shows details');
-        if (await tour.getAttribute('open') === null) await tour.locator('summary').click();
+        if (await tour.getAttribute('open') !== null) await tour.locator('summary').click();
+        await site.getByRole('navigation', { name: 'Quick actions' }).getByRole('link', { name: 'Shows' }).click();
+        await expect(tour).toHaveAttribute('open', '');
         await expect(site.locator('#shows').getByRole('link', { name: new RegExp(showTitle) }))
           .toHaveAttribute('href', `/shows/${showSlug}`);
         await expect(site.locator('#contact')).toHaveCount(0);
