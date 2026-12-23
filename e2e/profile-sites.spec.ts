@@ -248,6 +248,29 @@ test.describe('One-page site navigation and privacy', () => {
     }
   });
 
+  test('venue opts into show pitches and receives a visitor proposal', async ({ browser }) => {
+    const venueContext = await browser.newContext();
+    const artistContext = await browser.newContext();
+    try {
+      const venue = await signedIn(venueContext, 'pitch-venue', 'VENUE', true);
+      await signedIn(artistContext, 'pitch-artist', 'ARTIST', true);
+      const owner = await venueContext.newPage();
+      await owner.goto(`/app/me/sites/${venue.id}`);
+      await owner.getByRole('checkbox', { name: 'Show section: Pitch a show' }).check();
+      await publishWebsite(owner);
+      const artist = await artistContext.newPage();
+      await artist.goto(`/site/${venue.slug}`);
+      await artist.getByLabel('Your show proposal').fill('A local show, Saturday, expected draw 75.');
+      await artist.getByRole('button', { name: 'Send proposal' }).click();
+      await expect(artist.locator('#pitch').getByRole('status')).toContainText('Your proposal was sent to the venue.');
+      await owner.goto(`/app/me/venues/${venue.slug}/booking-inbox`);
+      await expect(owner.getByText('A local show, Saturday, expected draw 75.')).toBeVisible();
+    } finally {
+      await venueContext.close();
+      await artistContext.close();
+    }
+  });
+
   test('mobile quick actions only show sections available to visitors', async ({ browser }) => {
     const ownerContext = await browser.newContext();
     const guestContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true });
@@ -376,3 +399,4 @@ test.describe('One-page site navigation and privacy', () => {
     expect(overflowing).toBe(false);
   });
 });
+

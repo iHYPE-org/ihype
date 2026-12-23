@@ -4,7 +4,7 @@ import { z } from 'zod';
 // Keeping the configuration small and enumerated prevents arbitrary HTML,
 // external scripts, and surprising public disclosure of private profile fields.
 export const siteThemes = ['spotlight', 'paper', 'electric'] as const;
-export const siteSectionIds = ['about', 'shows', 'music', 'videos', 'merch', 'contact', 'links', 'release', 'request', 'hype', 'gallery'] as const;
+export const siteSectionIds = ['about', 'shows', 'music', 'videos', 'merch', 'contact', 'links', 'release', 'request', 'hype', 'gallery', 'pitch'] as const;
 export const siteHeroLayouts = ['banner', 'centered', 'poster', 'compact'] as const;
 export const sitePrimaryDestinations = ['release', 'shows', 'music', 'contact', 'merch'] as const;
 export const sitePrimaryActions = ['automatic', ...sitePrimaryDestinations, 'none'] as const;
@@ -47,7 +47,7 @@ export function siteGraphicKey(profileId: string, file: string) {
 export const siteSectionLabels = {
   about: 'About', shows: 'Upcoming shows', music: 'Music', videos: 'Videos',
   merch: 'Merchandise', contact: 'Contact us', links: 'Links',
-  release: 'New release', request: 'Recommend', hype: 'Hype', gallery: 'Gallery',
+  release: 'New release', request: 'Recommend', hype: 'Hype', gallery: 'Gallery', pitch: 'Pitch a show',
 } satisfies Record<SiteSectionId, string>;
 
 const siteLinkSchema = z.object({
@@ -104,6 +104,7 @@ export const siteConfigSchema = z.object({
     request: z.boolean().default(false),
     hype: z.boolean().default(false),
     gallery: z.boolean().default(false),
+    pitch: z.boolean().default(false),
   }).strict(),
 }).strict();
 
@@ -149,6 +150,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     request: false,
     hype: false,
     gallery: false,
+    pitch: false,
     contact: false, // May contain a private phone/email — opt in to sharing.
   },
 };
@@ -321,7 +323,7 @@ export function firstFeatured<T>(items: readonly T[], match: (item: T) => boolea
 
 export function orderedSiteSections(order: readonly SiteSectionId[], type: string) {
   return [...new Set([...order, ...siteSectionIds])]
-    .filter((id) => type !== 'VENUE' || (id !== 'music' && id !== 'release'));
+    .filter((id) => (type !== 'VENUE' || (id !== 'music' && id !== 'release')) && (type === 'VENUE' || id !== 'pitch'));
 }
 
 export function moveSiteSection(order: SiteSectionId[], from: SiteSectionId, to: SiteSectionId) {
