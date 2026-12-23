@@ -64,6 +64,35 @@ test.describe('One-page site navigation and privacy', () => {
     expect((await request.delete('/api/site-videos/not-mine')).status()).toBe(401);
   });
 
+  test('switches between separate artist and venue drafts and visitor view', async ({ page, context }) => {
+    const seeded = await applySessionCookie(context, `e2e-microsite-modes-${RUN}@example.test`, {
+      profiles: [
+        { type: 'ARTIST', verified: true, name: 'Mode artist' },
+        { type: 'VENUE', verified: true, name: 'Mode venue' },
+      ],
+    });
+    await context.addInitScript(() => { localStorage.setItem('ihype_cookie_consent', 'accepted'); });
+    const [artist, venue] = seeded.profiles;
+    await page.goto(`/app/me/sites/${artist.id}`);
+    await expect(page.getByRole('button', { name: 'Artist', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByText('Appearance', { exact: true }).click();
+    await page.getByLabel('Headline or tagline').fill('Artist draft headline');
+    await expect(page.getByRole('button', { name: 'Venue', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+    await expect(page.getByText('Private draft saved.', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'User view', exact: true }).click();
+    await expect(page.frameLocator('iframe[title="Visitor preview"]').locator('.ih-site:visible')).toContainText('Artist draft headline');
+    await page.getByRole('button', { name: 'Page admin', exact: true }).click();
+    await page.getByRole('button', { name: 'Venue', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/app/me/sites/${venue.id}$`));
+    await page.getByText('Appearance', { exact: true }).click();
+    await expect(page.getByLabel('Headline or tagline')).not.toHaveValue('Artist draft headline');
+    await page.getByRole('button', { name: 'Artist', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/app/me/sites/${artist.id}$`));
+    await page.getByText('Appearance', { exact: true }).click();
+    await expect(page.getByLabel('Headline or tagline')).toHaveValue('Artist draft headline');
+  });
+
   test('verified artist navigates from My Page to editor, previews, publishes and returns', async ({ page, context, browser }) => {
     const artist = await signedIn(context, 'artist-owner', 'ARTIST', true);
     const privateEmail = `private-booking-${RUN}@example.test`;
@@ -97,6 +126,7 @@ test.describe('One-page site navigation and privacy', () => {
     await expect(preview.getByRole('heading', { level: 1 })).toHaveText(artist.name);
     await expect(preview.locator('.ih-site:visible')).toContainText('A new sound. Every night.');
     await expect(preview.locator('#contact')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Page admin', exact: true }).click();
     await publishWebsite(page);
     await expect(page.locator(`.ih-builder-live a[href="/site/${artist.slug}"]:visible`)).toBeVisible();
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
