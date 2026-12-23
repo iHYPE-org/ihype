@@ -229,7 +229,7 @@ test.describe('One-page site navigation and privacy', () => {
       await artist.goto(`/site/${venue.slug}`);
       await artist.getByLabel('Your show proposal').fill('A local show, Saturday, expected draw 75.');
       await artist.getByRole('button', { name: 'Send proposal' }).click();
-      await expect(artist.getByRole('status')).toContainText('Your proposal was sent to the venue.');
+      await expect(artist.locator('#pitch').getByRole('status')).toContainText('Your proposal was sent to the venue.');
       await owner.goto(`/app/me/venues/${venue.slug}/booking-inbox`);
       await expect(owner.getByText('A local show, Saturday, expected draw 75.')).toBeVisible();
     } finally {
