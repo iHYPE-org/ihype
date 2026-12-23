@@ -24,22 +24,24 @@ test.describe('Public application smoke', () => {
     await expect(page).toHaveURL(/\/login(?:\?|$)/, { timeout: 20_000 });
   });
 
-  test('anonymous landing has three sections and no playback controls', async ({ page }) => {
+  test('anonymous landing presents its mission and account links', async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('.site-dock')).toHaveCount(0);
     await expect(page.getByRole('button', { name: /play now|pause/i })).toHaveCount(0);
     const landing = page.locator('.fan-entry');
     const sections = landing.locator('section');
-    await expect(sections).toHaveCount(3);
+    await expect(sections).toHaveCount(1);
     expect(await sections.evaluateAll((elements) => elements.map(({ id }) => id))).toEqual([
-      'mission', 'story', 'transparency',
+      'mission',
     ]);
     const sectionNav = landing.getByRole('navigation', { name: 'On this page' });
     const links = sectionNav.getByRole('link');
-    await expect(links).toHaveText(['Mission', 'Our story', 'Transparency']);
+    await expect(links).toHaveText(['Mission', 'Transparency']);
     expect(await links.evaluateAll((elements) => elements.map((link) => link.getAttribute('href')))).toEqual([
-      '#mission', '#story', '#transparency',
+      '#mission', '/info?tab=transparency',
     ]);
+    await expect(landing.getByRole('link', { name: 'A 501(c)(3) nonprofit' })).toHaveAttribute('href', '/info?tab=transparency');
+    await expect(landing.getByRole('link', { name: 'Join free' })).toHaveAttribute('href', '/register');
     await expect(landing.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
     await expect(landing.locator('audio, form')).toHaveCount(0);
     await expect(page.locator('.search-bar-desktop')).toHaveCount(0);
