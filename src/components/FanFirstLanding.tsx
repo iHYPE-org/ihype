@@ -33,12 +33,11 @@ export async function FanFirstLanding() {
               {t('fanFirstLanding.missionExpanded', 'Local music brings people together, but the artists and venues creating it can be hard to discover. iHYPE helps fans find nearby music and shows, share what they love, and HYPE artists so their community can see the demand. Every discovery, share, and show helps a local scene grow.')}
             </p>
           </div>
-        </section>
-
-        <div className="fan-entry-section fan-entry-mission-detail">
+          <div className="fan-entry-section fan-entry-mission-detail">
           <p>{t('fanFirstLanding.storyBody', 'We started in Portland, Maine, to make it easier to find the music being made down the street. Now we’re building iHYPE city by city with the fans, artists, and venues who know their scenes best.')}</p>
           <p>{t('fanFirstLanding.missionAccess', 'iHYPE is a nonprofit, free for fans, artists, and venues to use. By connecting the people who make music with the people who love it, we want to make it easier for every local scene to thrive.')}</p>
-        </div>
+          </div>
+        </section>
 
         <footer aria-label={t('fanFirstLanding.footerLabel', 'Site information')} className="fan-entry-legal">
           <div className="fan-entry-legal-links">
