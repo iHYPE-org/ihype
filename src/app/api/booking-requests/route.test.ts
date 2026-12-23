@@ -125,6 +125,15 @@ describe('each profile reads its own inbox (row 513)', () => {
     requestFindMany.mockResolvedValue([]);
   });
 
+  it('does not attach an unrelated venue profile to a venue pitch', async () => {
+    requestFindMany.mockResolvedValueOnce([{
+      id: 'br-pitch', toProfile: { type: 'VENUE', name: 'Room' },
+      fromUser: { name: 'Sender', username: 'sender', profiles: [{ type: 'VENUE', name: 'Unrelated room' }] },
+    }]).mockResolvedValueOnce([]);
+    const response = await GET(new Request('https://ihype.org/api/booking-requests?profileId=p_one'));
+    expect((await response.json()).received[0].fromUser.profiles).toEqual([]);
+  });
+
   it('scopes received requests to the named profile', async () => {
     await GET(new Request('https://ihype.org/api/booking-requests?profileId=p_two'));
     expect(requestFindMany.mock.calls[0]![0].where).toEqual({ toProfileId: { in: ['p_two'] } });
