@@ -15,10 +15,14 @@ import { useI18n } from '@/components/I18nProvider';
  */
 export function FanMailButton({
   profileId,
+  senderName,
+  replyEmail,
   triggerClassName,
   label,
 }: {
   profileId: string;
+  senderName: string;
+  replyEmail: string | null;
   triggerClassName?: string;
   label?: string;
 }) {
@@ -89,6 +93,9 @@ export function FanMailButton({
               ) : (
                 <>
                   <p className="fm-hint">{t('fanMailButton.hint', 'This emails everyone currently following you (with notifications on). Limited to once every 7 days.')}</p>
+                  <p className="fm-hint">{t('fanMailButton.sender', 'From')}: {senderName} {t('fanMailButton.via', 'via iHYPE')}</p>
+                  <p className="fm-hint">{replyEmail ? <>{t('fanMailButton.replyTo', 'Replies go to')}: {replyEmail}</> : t('fanMailButton.verifyEmail', 'Verify your account email before sending.')}</p>
+                  <p className="fm-hint">{t('fanMailButton.privacy', 'Follower email addresses are private. If a fan replies, their email address will be visible to you.')}</p>
                   <label className="fm-field">
                     <span>{t('fanMailButton.subjectLabel', 'Subject')}</span>
                     <input
@@ -121,7 +128,7 @@ export function FanMailButton({
               ) : (
                 <>
                   <button className="fm-btn" disabled={submitting} onClick={close} type="button">{t('fanMailButton.cancel', 'Cancel')}</button>
-                  <button className="fm-btn fm-btn-primary" disabled={submitting} onClick={submit} type="button">
+                  <button className="fm-btn fm-btn-primary" disabled={submitting || !replyEmail} onClick={submit} type="button">
                     {submitting ? t('fanMailButton.sending', 'Sending…') : t('fanMailButton.send', 'Send')}
                   </button>
                 </>
