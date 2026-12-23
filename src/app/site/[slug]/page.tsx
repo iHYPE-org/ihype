@@ -31,6 +31,7 @@ const getSiteProfile = cache(async (slug: string) => {
       id: true, slug: true, name: true, type: true, headline: true, bio: true,
       aboutContent: true, city: true, stateRegion: true, heroImage: true,
       hypeCount: true, merchUrl: true, merchContent: true,
+      capacity: true, roomType: true, addressLine1: true, postalCode: true, country: true, hoursText: true,
       ownerId: true, siteConfig: true, verificationStatus: true, discoverable: true,
       owner: { select: { email: true, username: true } },
     },
@@ -117,6 +118,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
   const about = site.sections.about ? site.bio || profile.aboutContent || profile.bio : null;
   const tagline = site.tagline || profile.headline;
   const location = [profile.city, profile.stateRegion].filter(Boolean).join(', ');
+  const venueAddress = profile.addressLine1 ? [profile.addressLine1, profile.city, profile.stateRegion, profile.postalCode, profile.country].filter(Boolean).join(', ') : '';
   const merchUrl = isSafeSiteUrl(profile.merchUrl) ? profile.merchUrl : null;
 
   const visible: Record<SiteSectionId, boolean> = {
@@ -132,6 +134,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
     request: site.sections.request,
     hype: site.sections.hype,
     pitch: profile.type === 'VENUE' && site.sections.pitch,
+    venueSpecs: profile.type === 'VENUE' && site.sections.venueSpecs && Boolean(profile.capacity != null || profile.roomType || profile.hoursText || venueAddress),
   };
   const order = orderedSiteSections(site.sectionOrder, profile.type).filter((id) => visible[id]);
 
@@ -311,6 +314,18 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
                     </Link>
                   )}
                 </details>
+              )}
+              {id === 'venueSpecs' && (
+                <>
+                  <h2>{siteSectionLabels.venueSpecs}</h2>
+                  <dl className="ih-site-venue-details">
+                    {profile.capacity != null && <div><dt>Capacity</dt><dd>{formatNumber(locale, profile.capacity)}</dd></div>}
+                    {profile.roomType && <div><dt>Room</dt><dd>{profile.roomType}</dd></div>}
+                    {profile.hoursText && <div><dt>Hours</dt><dd>{profile.hoursText}</dd></div>}
+                    {venueAddress && <div><dt>Address</dt><dd>{venueAddress}</dd></div>}
+                  </dl>
+                  {venueAddress && <a className="ih-site-button" href={`https://www.openstreetmap.org/search?query=${encodeURIComponent(venueAddress)}`} target="_blank" rel="noopener noreferrer">Find on map ↗</a>}
+                </>
               )}
               {id === 'pitch' && (
                 <>

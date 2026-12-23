@@ -210,3 +210,8 @@
 .ih-site-pitch button { justify-self: start; cursor: pointer; }
 .ih-site-pitch button:disabled { opacity: .6; cursor: not-allowed; }
 .ih-site-pitch :focus-visible { outline: 3px solid var(--site-accent); outline-offset: 2px; }
+
+.ih-site-venue-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 12px; }
+.ih-site-venue-details div { padding: 16px; border-radius: 12px; background: var(--site-card); overflow-wrap: anywhere; }
+.ih-site-venue-details dt { color: var(--site-muted); }
+.ih-site-venue-details dd { margin: 4px 0 0; font-weight: 700; }

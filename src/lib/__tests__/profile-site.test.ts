@@ -31,7 +31,7 @@ describe('artist and venue public sites', () => {
     expect(order.slice(0, 3)).toEqual(['links', 'about', 'shows']);
     expect(moveSiteSection(order, 'links', 'shows').slice(0, 3)).toEqual(['about', 'shows', 'links']);
     expect(orderedSiteSections(['release', 'request', 'music', 'links'], 'VENUE'))
-      .toEqual(['request', 'links', 'about', 'shows', 'videos', 'merch', 'contact', 'hype', 'gallery', 'pitch']);
+      .toEqual(['request', 'links', 'about', 'shows', 'videos', 'merch', 'contact', 'hype', 'gallery', 'pitch', 'venueSpecs']);
     expect(siteConfigSchema.safeParse({ ...DEFAULT_SITE_CONFIG, sectionOrder: ['links', 'links'] }).success).toBe(false);
   });
   it('starts new artists and venues with their own module order', () => {
@@ -40,6 +40,9 @@ describe('artist and venue public sites', () => {
     expect(newProfileSite('VENUE').sectionOrder.slice(0, 2)).toEqual(['shows', 'contact']);
     expect(newProfileSite('VENUE').contactUrl).toBe('');
     expect(newProfileSite('VENUE').sections.pitch).toBe(false);
+    expect(newProfileSite('VENUE').sections.venueSpecs).toBe(false);
+    expect(orderedSiteSections([], 'ARTIST')).not.toContain('venueSpecs');
+    expect(orderedSiteSections([], 'VENUE')).toContain('venueSpecs');
     expect(orderedSiteSections([], 'ARTIST')).not.toContain('pitch');
     expect(orderedSiteSections([], 'VENUE')).toContain('pitch');
   });
