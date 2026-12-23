@@ -189,6 +189,29 @@ test.describe('One-page site navigation and privacy', () => {
     }
   });
 
+  test('venue opts into show pitches and receives a visitor proposal', async ({ browser }) => {
+    const venueContext = await browser.newContext();
+    const artistContext = await browser.newContext();
+    try {
+      const venue = await signedIn(venueContext, 'pitch-venue', 'VENUE', true);
+      await signedIn(artistContext, 'pitch-artist', 'ARTIST', true);
+      const owner = await venueContext.newPage();
+      await owner.goto(`/app/me/sites/${venue.id}`);
+      await owner.getByRole('checkbox', { name: 'Show section: Pitch a show' }).check();
+      await publishWebsite(owner);
+      const artist = await artistContext.newPage();
+      await artist.goto(`/site/${venue.slug}`);
+      await artist.getByLabel('Your show proposal').fill('A local show, Saturday, expected draw 75.');
+      await artist.getByRole('button', { name: 'Send proposal' }).click();
+      await expect(artist.getByRole('status')).toContainText('Your proposal was sent to the venue.');
+      await owner.goto(`/app/me/venues/${venue.slug}/booking-inbox`);
+      await expect(owner.getByText('A local show, Saturday, expected draw 75.')).toBeVisible();
+    } finally {
+      await venueContext.close();
+      await artistContext.close();
+    }
+  });
+
   test('verified artist and venue publish a shared show and the artist plays public-domain audio', async ({ page, context, browser }) => {
     test.setTimeout(90_000);
     const venueContext = await browser.newContext();

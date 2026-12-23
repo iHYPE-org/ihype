@@ -203,3 +203,10 @@
   border-block-start: 2px solid var(--site-custom-accent, var(--site-accent));
 }
 .ih-site-bottom-player audio { width: min(100%, 32rem); }
+
+.ih-site-pitch { display: grid; gap: 10px; max-width: 42rem; }
+.ih-site-pitch label { font-weight: 700; }
+.ih-site-pitch textarea { width: 100%; min-height: 9rem; padding: 12px; border: 1px solid var(--site-muted); border-radius: 10px; color: var(--site-ink); background: var(--site-card); font: inherit; resize: vertical; }
+.ih-site-pitch button { justify-self: start; cursor: pointer; }
+.ih-site-pitch button:disabled { opacity: .6; cursor: not-allowed; }
+.ih-site-pitch :focus-visible { outline: 3px solid var(--site-accent); outline-offset: 2px; }

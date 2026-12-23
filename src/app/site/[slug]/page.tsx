@@ -11,6 +11,7 @@ import { SiteBackgroundArt } from '@/components/SiteBackgroundArt';
 import { canManageOwnedResource } from '@/lib/permissions';
 import { SiteRecommend } from '@/components/SiteRecommend';
 import { HypeButton } from '@/components/HypeButton';
+import { SitePitchForm } from '@/components/SitePitchForm';
 import { getLocale } from '@/lib/i18n/server';
 import { formatCalendarDay, formatDate, formatDoorTime, formatNumber } from '@/lib/format-locale';
 import { notFound } from 'next/navigation';
@@ -96,7 +97,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
   const [locale, { events, tracks, videos, release, featuredShowId }, session] = await Promise.all([
     getLocale(),
     readProfileSiteContent(profile, site.sections, features),
-    !preview && (site.sections.hype || site.sections.request) ? auth() : Promise.resolve(null),
+    !preview && (site.sections.hype || site.sections.request || site.sections.pitch) ? auth() : Promise.resolve(null),
   ]);
 
   const viewerId = session?.user?.id;
@@ -130,6 +131,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
     release: Boolean(release),
     request: site.sections.request,
     hype: site.sections.hype,
+    pitch: profile.type === 'VENUE' && site.sections.pitch,
   };
   const order = orderedSiteSections(site.sectionOrder, profile.type).filter((id) => visible[id]);
 
@@ -309,6 +311,16 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
                     </Link>
                   )}
                 </details>
+              )}
+              {id === 'pitch' && (
+                <>
+                  <h2>{siteSectionLabels.pitch}</h2>
+                  <p className="ih-site-copy">Tell the venue about your show, including the date, expected draw, and links. Your request goes to their booking inbox.</p>
+                  {preview ? <button className="ih-site-button" type="button" disabled>Pitch a show</button>
+                    : viewerId && viewerId !== profile.ownerId ? <SitePitchForm profileId={profile.id} />
+                    : !viewerId ? <Link className="ih-site-button" href={`/login?callbackUrl=${encodeURIComponent(`/site/${profile.slug}#pitch`)}`}>Sign in to pitch a show</Link>
+                    : <p className="ih-site-copy">This is your venue.</p>}
+                </>
               )}
               {id === 'hype' && (
                 <>
