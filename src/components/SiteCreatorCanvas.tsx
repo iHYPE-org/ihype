@@ -26,7 +26,7 @@ function TrackCard({ track, artwork = true }: { track: PreviewTrack; artwork?: b
   return (
     <div className="ih-site-track">
       <div className="ih-site-track-heading">
-        {artwork && track.artworkUrl && <img src={track.artworkUrl} alt="" loading="lazy" />}
+        {artwork && (track.artworkUrl ? <img src={track.artworkUrl} alt="" loading="lazy" /> : <span className="ih-site-track-placeholder" aria-hidden="true">♫</span>)}
         <strong>{track.title}</strong>
       </div>
       <audio controls preload="none" src={`/api/public-media/${track.hexId}`} aria-label={track.title} />
@@ -61,6 +61,8 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
   const { locale, t } = useI18n();
   const returnTo = useRef<{ element: HTMLButtonElement; scroller: Element; top: number } | null>(null);
   const drag = useRef<SiteSectionId | null>(null);
+  const [canvasSize, setCanvasSize] = useState<'phone' | 'desktop'>('desktop');
+  const [announcement, setAnnouncement] = useState('');
   const [target, setTarget] = useState<{ id: SiteSectionId; list: 'organizer' | 'canvas' } | null>(null);
   const order = orderedSiteSections(site.sectionOrder, profile.type);
   const label = (id: SiteSectionId) => id === 'shows' && profile.type === 'ARTIST'
@@ -73,12 +75,18 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
     return card && list && list === card.closest('[data-site-sort-list]') && id && order.includes(id) ? id : null;
   }
 
+  function moveSection(from: SiteSectionId, to: SiteSectionId) {
+    if (from === to) return;
+    onReorder(from, to);
+    setAnnouncement(t('siteBuilder.sectionMoved', 'Moved {section} near {target}.').replace('{section}', label(from)).replace('{target}', label(to)));
+  }
+
   function finishDrag(event: PointerEvent<HTMLButtonElement>, cancelled = false) {
     const from = drag.current;
     const to = cancelled ? null : dropTarget(event);
     drag.current = null;
     setTarget(null);
-    if (from && to) onReorder(from, to);
+    if (from && to) moveSection(from, to);
   }
 
   function dragHandle(id: SiteSectionId, list: 'organizer' | 'canvas') {
@@ -116,8 +124,8 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
   function arrows(id: SiteSectionId, index: number) {
     return (
       <>
-        <button type="button" disabled={disabled || index === 0} aria-label={`${t('siteBuilder.moveUp', 'Move up')}: ${label(id)}`} onClick={() => onReorder(id, order[index - 1])}>↑</button>
-        <button type="button" disabled={disabled || index === order.length - 1} aria-label={`${t('siteBuilder.moveDown', 'Move down')}: ${label(id)}`} onClick={() => onReorder(id, order[index + 1])}>↓</button>
+        <button type="button" disabled={disabled || index === 0} aria-label={`${t('siteBuilder.moveUp', 'Move up')}: ${label(id)}`} onClick={() => moveSection(id, order[index - 1])}>↑</button>
+        <button type="button" disabled={disabled || index === order.length - 1} aria-label={`${t('siteBuilder.moveDown', 'Move down')}: ${label(id)}`} onClick={() => moveSection(id, order[index + 1])}>↓</button>
       </>
     );
   }
@@ -275,9 +283,21 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
 
   return (
     <section className="ih-builder-preview" aria-labelledby="ih-builder-canvas-heading">
+      <p className="ih-builder-sr-status" role="status" aria-live="polite">{announcement}</p>
       <h2 id="ih-builder-canvas-heading">{t('siteBuilder.pageCanvas', 'Page canvas')}</h2>
       <p className="ih-builder-note">{t('siteBuilder.reorderModules', 'Drag a section by its handle or use the arrows. Hidden sections stay visible here while you edit.')}</p>
       <Link href={editProfile}>{t('siteBuilder.editProfileContent', 'Edit profile content and artwork')}</Link>
+      <div className="ih-builder-canvas-controls" role="group" aria-label={t('siteBuilder.previewSize', 'Canvas size')}>
+        <button type="button" aria-pressed={canvasSize === 'desktop'} onClick={() => setCanvasSize('desktop')}>{t('siteBuilder.desktopPreview', 'Desktop')}</button>
+        <button type="button" aria-pressed={canvasSize === 'phone'} onClick={() => setCanvasSize('phone')}>{t('siteBuilder.phonePreview', 'Phone')}</button>
+      </div>
+      <div className="ih-builder-component-tray" aria-label={t('siteBuilder.sectionOrganizer', 'Section organizer')}>
+        {order.map(id => <div key={id} className="ih-builder-component-card"><button type="button" className="ih-builder-component" onClick={() => {
+          const section = document.getElementById(`edit-site-${id}`);
+          section?.focus({ preventScroll: true });
+          section?.scrollIntoView({ block: 'start', behavior: 'auto' });
+        }}><span aria-hidden="true" className="ih-builder-component-icon">{({ music: '♫', videos: '▶︎', gallery: '▧', shows: '◷', release: '◉', links: '↗', about: '✦', contact: '✉', merch: '◇', request: '✎', hype: '♥' } as Partial<Record<SiteSectionId, string>>)[id] ?? '◇'}</span><span>{label(id)}<small>{site.sections[id] ? t('siteBuilder.visibleSection', 'Visible') : t('siteBuilder.hiddenSection', 'Hidden')}</small></span></button><button type="button" className="ih-builder-component-toggle" disabled={disabled} aria-pressed={site.sections[id]} aria-label={`${site.sections[id] ? t('siteBuilder.hideSection', 'Hide section') : t('siteBuilder.addSection', 'Add section')}: ${label(id)}`} onClick={() => onVisibility(id, !site.sections[id])}>{site.sections[id] ? '−' : '+'}</button></div>)}
+      </div>
       {!content && <p role="status">{t('siteBuilder.previewContentUnavailable', 'Music and tour content could not be loaded. Reload to try again.')}</p>}
       <details className="ih-builder-organizer">
         <summary>{t('siteBuilder.sectionOrganizer', 'Section organizer')}</summary>
@@ -298,7 +318,7 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
           ))}
         </ol>
       </details>
-      <div className="ih-site ih-builder-canvas" data-custom-accent={site.accentColor || undefined} data-site-background={site.pageBackground} data-typography={site.typography} data-align={site.textAlign} data-spacing={site.spacing} data-site-sort-list="canvas" style={{ ...micrositeThemeVars(site.theme), '--site-custom-accent': site.accentColor || undefined } as CSSProperties}>
+      <div className="ih-site ih-builder-canvas" data-canvas-size={canvasSize} data-custom-accent={site.accentColor || undefined} data-site-background={site.pageBackground} data-typography={site.typography} data-align={site.textAlign} data-spacing={site.spacing} data-site-sort-list="canvas" style={{ ...micrositeThemeVars(site.theme), '--site-custom-accent': site.accentColor || undefined } as CSSProperties}>
         <SiteBackgroundArt site={site} profile={profile} target="page" />
         <header className="ih-site-hero" data-layout={site.heroLayout}>
           {hero && <img className="ih-site-hero-image" src={hero} alt="" style={siteHeroPosition(site)} />}
@@ -313,6 +333,7 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
           return (
             <section key={id} id={`edit-site-${id}`} tabIndex={-1} data-site-module={id} data-sort-section={id}
               data-drop-target={target?.list === 'canvas' && target.id === id || undefined}
+              data-hidden-section={!site.sections[id] || undefined}
               data-site-background={site.moduleBackgrounds[id] ?? 'theme'} className="ih-builder-module">
               <SiteBackgroundArt site={site} profile={profile} target={id} />
               <div className="ih-builder-module-toolbar">

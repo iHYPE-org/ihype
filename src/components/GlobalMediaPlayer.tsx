@@ -919,6 +919,7 @@ export function SitePlayerDock() {
   const [panel, setPanel] = useState<DockPanel>(null);
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const dockTouchStart = useRef<{ x: number; y: number } | null>(null);
 
   const progress = duration > 0 ? currentTime / duration : 0;
   const fmt = (s: number) => { const sec = Math.floor(s); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; };
@@ -1050,7 +1051,18 @@ export function SitePlayerDock() {
         </div>
       )}
 
-      <div className="site-dock-pill">
+      <div className="site-dock-pill"
+        onTouchStart={event => { const touch = event.touches[0]; if (touch) dockTouchStart.current = { x: touch.clientX, y: touch.clientY }; }}
+        onTouchEnd={event => {
+          const start = dockTouchStart.current;
+          dockTouchStart.current = null;
+          const touch = event.changedTouches[0];
+          if (!start || !touch) return;
+          const dx = touch.clientX - start.x;
+          const dy = touch.clientY - start.y;
+          if (Math.abs(dy) > 50 && Math.abs(dy) > Math.abs(dx) * 1.5) setExpanded(dy < 0);
+        }}>
+
         <button
           className="site-dock-open"
           onClick={() => setExpanded(v => !v)}
@@ -1078,6 +1090,11 @@ export function SitePlayerDock() {
               <span className="site-dock-artist">{currentTrack.artistName}</span>
             )}
           </span>
+        </button>
+        <button className="site-dock-key" type="button"
+          aria-label={t('globalMediaPlayer.toggleQueue', 'Toggle queue')}
+          onClick={() => { setExpanded(true); setPanel(previous => expanded && previous === 'queue' ? null : 'queue'); }}>
+          ≡ {upcomingTracks.length > 0 && <span>{upcomingTracks.length}</span>}
         </button>
         <div className="site-dock-transport">
           <button className="site-dock-key" onClick={playPrevious} aria-label={t('globalMediaPlayer.previous', 'Previous')} type="button"><DkSkipP /></button>

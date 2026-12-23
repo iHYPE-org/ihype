@@ -17,6 +17,7 @@ import { notFound } from 'next/navigation';
 import { db } from '@/lib/db';
 import { siteHeroImage, siteHeroPosition, siteGraphicKey, siteVideoEmbed, activeSiteFeatures, readProfileSiteConfig, readSiteWorkspace, isSafeSiteContactUrl, isSafeSiteUrl, isPublicSiteEligible, orderedSiteSections, resolveSitePrimaryAction, profileSiteShareCard, siteSectionLabels, type SiteSectionId } from '@/lib/profile-site';
 import { shouldHideDemoContent, isDemoUser } from '@/lib/runtime-flags';
+import { SiteMusicPlayer } from '@/components/SiteMusicPlayer';
 import { SiteVideoPlayer } from './SiteVideoPlayer';
 import './site.css';
 
@@ -234,17 +235,17 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
 
               {id === 'music' && (<>
                   <h2>Music</h2>
-                  <div className="ih-site-track-list">
+                  {audio ? <SiteMusicPlayer tracks={tracks} /> : <div className="ih-site-track-list">
                     {tracks.map(track => (
                       <div key={track.hexId} className="ih-site-track">
                         <div className="ih-site-track-heading">
-                          {track.artworkUrl && <img src={track.artworkUrl} alt="" loading="lazy" />}
+                          {track.artworkUrl ? <img src={track.artworkUrl} alt="" loading="lazy" /> : <span className="ih-site-track-placeholder" aria-hidden="true">♫</span>}
                           <strong>{track.title}</strong>
                         </div>
-                        {track.hexId !== audio?.hexId && <audio controls preload="none" src={`/api/public-media/${track.hexId}`} aria-label={`Play ${track.title}`} />}
+                        <audio controls preload="none" src={`/api/public-media/${track.hexId}`} aria-label={`Play ${track.title}`} />
                       </div>
                     ))}
-                  </div>
+                  </div>}
               </>)}
 
               {id === 'videos' && (<>
@@ -354,10 +355,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
           <Link prefetch={false} href="/">Discover iHYPE</Link>
         </footer>
       </div>
-      {audio && <div className="ih-site-bottom-player">
-        <strong>{audio.title}</strong>
-        <audio controls preload="none" src={`/api/public-media/${audio.hexId}`} aria-label={`Play ${audio.title}`} />
-      </div>}
+
     </main>
   );
 }

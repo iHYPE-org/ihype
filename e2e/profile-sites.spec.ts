@@ -75,6 +75,18 @@ test.describe('One-page site navigation and privacy', () => {
     const [artist, venue] = seeded.profiles;
     await page.goto(`/app/me/sites/${artist.id}`);
     await expect(page.getByRole('button', { name: 'Artist', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    const canvas = page.getByRole('region', { name: 'Page canvas' });
+    await canvas.getByRole('button', { name: 'Phone', exact: true }).click();
+    await expect(canvas.locator('.ih-builder-canvas')).toHaveAttribute('data-canvas-size', 'phone');
+    await canvas.getByRole('button', { name: 'Desktop', exact: true }).click();
+    await expect(canvas.locator('.ih-builder-canvas')).toHaveAttribute('data-canvas-size', 'desktop');
+    const addContact = canvas.getByRole('button', { name: 'Add section: Contact us' });
+    await expect(addContact).toBeVisible();
+    await addContact.click();
+    const hideContact = canvas.getByRole('button', { name: 'Hide section: Contact us' });
+    await expect(hideContact).toHaveAttribute('aria-pressed', 'true');
+    await hideContact.click();
+    await expect(canvas.getByRole('button', { name: 'Add section: Contact us' })).toHaveAttribute('aria-pressed', 'false');
     await page.getByText('Appearance', { exact: true }).click();
     await page.getByLabel('Headline or tagline').fill('Artist draft headline');
     await expect(page.getByRole('button', { name: 'Venue', exact: true })).toBeDisabled();
@@ -261,6 +273,10 @@ test.describe('One-page site navigation and privacy', () => {
       const visitor = await guest.newPage();
       for (const { ownerPage, profile } of [{ ownerPage: page, profile: artist }, { ownerPage: venuePage, profile: venue }]) {
         await ownerPage.goto(`/app/me/sites/${profile.id}`);
+        if (profile.type === 'ARTIST') {
+          await ownerPage.getByText('Website content and media', { exact: true }).click();
+          await ownerPage.getByLabel('Keep the latest published track in a bottom player').check();
+        }
         await publishWebsite(ownerPage);
         await visitor.goto(`/site/${profile.slug}`);
         const site = visitor.locator('.ih-site:visible');
@@ -273,6 +289,17 @@ test.describe('One-page site navigation and privacy', () => {
 
         if (profile.type === 'ARTIST') {
           const audio = site.locator('#music audio');
+          const player = site.locator('.ih-site-bottom-player');
+          await expect(player).toBeVisible();
+          const expandPlayer = player.getByRole('button', { name: /Open player/ });
+          await expect(expandPlayer).toHaveAttribute('aria-expanded', 'false');
+          await expect(expandPlayer).toHaveAttribute('aria-controls', /.+/);
+          await expandPlayer.click();
+          await expect(player.getByRole('button', { name: /Close/ }).first()).toHaveAttribute('aria-expanded', 'true');
+          await expect(player.getByText('Playing queue')).toBeVisible();
+          await expect(player.getByRole('button', { name: 'Previous track' })).toBeDisabled();
+          await expect(player.getByRole('button', { name: 'Next track' })).toBeDisabled();
+          await expect(player.getByRole('button', { name: new RegExp(trackTitle) }).last()).toHaveAttribute('aria-current', 'true');
           await expect(audio).toHaveAccessibleName(`Play ${trackTitle}`);
           await audio.evaluate(async element => { await (element as HTMLAudioElement).play(); });
           await expect.poll(() => audio.evaluate(element => (element as HTMLAudioElement).currentTime))
@@ -323,4 +350,23 @@ test.describe('One-page site navigation and privacy', () => {
       element.getBoundingClientRect().right > window.innerWidth + 2);
     expect(overflowing).toBe(false);
   });
+});
+
+test('My Pages opens the editor and protects unsaved changes when switching profiles', async ({ page, context }) => {
+  const seeded = await applySessionCookie(context, `e2e-pages-switch-${RUN}@example.test`, {
+    profiles: [
+      { type: 'ARTIST', verified: true, name: 'Switch artist' },
+      { type: 'VENUE', verified: true, name: 'Switch venue' },
+    ],
+  });
+  await page.goto(`/app/me/profiles?profile=${seeded.profiles[0].id}`);
+  const headline = page.getByPlaceholder('e.g. Indie rock from Portland');
+  await expect(headline).toBeVisible();
+  await headline.fill('Unsaved change');
+  page.once('dialog', dialog => dialog.dismiss());
+  await page.getByRole('button', { name: /Switch venue/ }).click();
+  await expect(headline).toHaveValue('Unsaved change');
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: /Switch venue/ }).click();
+  await expect(page.getByText(/EDITING · Switch venue/i)).toBeVisible();
 });

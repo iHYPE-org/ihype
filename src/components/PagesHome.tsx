@@ -175,7 +175,11 @@ export function PagesHome({
     [stationDigest],
   );
   const selectStation = useRef<(id: string) => void>(() => {});
-  selectStation.current = (id: string) => setTab(id as TabId);
+  selectStation.current = (id: string) => {
+    if (tab === 'mypage' && id !== 'mypage' && editorDirty && !window.confirm(t('pagesHome.discardEdits', 'You have unsaved changes. Switch pages and discard them?'))) return;
+    if (id !== 'mypage') setEditorDirty(false);
+    setTab(id as TabId);
+  };
   const onStationChange = useCallback((id: string) => selectStation.current(id), []);
 
   useRegisterStations({
@@ -189,6 +193,25 @@ export function PagesHome({
   });
   const [netFilter, setNetFilter] = useState<(typeof NET_FILTERS)[number]['id']>('all');
   const [selectedPageId, setSelectedPageId] = useState<string | null>(initialProfileId ?? null);
+  const [editorDirty, setEditorDirty] = useState(false);
+  const editorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!editorDirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [editorDirty]);
+  function openCreator() {
+    if (editorDirty && !window.confirm(t('pagesHome.discardEdits', 'You have unsaved changes. Switch pages and discard them?'))) return;
+    setEditorDirty(false);
+    setTab('creator');
+  }
+  function selectPage(id: string) {
+    if (id === (selectedPageId ?? data?.myProfiles[0]?.id)) return;
+    if (editorDirty && !window.confirm(t('pagesHome.discardEdits', 'You have unsaved changes. Switch pages and discard them?'))) return;
+    setEditorDirty(false);
+    setSelectedPageId(id);
+  }
   const [data, setData] = useState<PagesData | null>(null);
   const [signedOut, setSignedOut] = useState(false);
   /* The pages read FAILED. It used to be caught by manufacturing an empty
@@ -435,7 +458,7 @@ export function PagesHome({
               <p style={{ fontSize: '0.9375rem', color: 'var(--ink-a65)', marginBottom: 24 }}>
                 {t('pagesHome.noPagesYetHint', 'Create an artist or venue page to get started.')}
               </p>
-              <button onClick={() => setTab('creator')} style={{ display: 'inline-block', padding: '12px 24px', background: 'var(--accent)', color: 'var(--ink-on-accent)', borderRadius: 8, fontWeight: 700, fontSize: '0.9375rem', border: 'none', cursor: 'pointer' }} type="button">
+              <button onClick={openCreator} style={{ display: 'inline-block', padding: '12px 24px', background: 'var(--accent)', color: 'var(--ink-on-accent)', borderRadius: 8, fontWeight: 700, fontSize: '0.9375rem', border: 'none', cursor: 'pointer' }} type="button">
                 {t('pagesHome.createFirstPage', 'Create your first page →')}
               </button>
             </div>
@@ -449,8 +472,8 @@ export function PagesHome({
                     <div
                       key={p.id}
                       aria-current={selected ? 'true' : undefined}
-                      onClick={() => setSelectedPageId(p.id)}
-                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedPageId(p.id); } }}
+                      onClick={() => selectPage(p.id)}
+                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectPage(p.id); } }}
                       role="button"
                       tabIndex={0}
                       style={{
@@ -479,7 +502,7 @@ export function PagesHome({
                   );
                 })}
                 <button
-                  onClick={() => setTab('creator')}
+                  onClick={openCreator}
                   style={{
                     display: 'flex', alignItems: 'center', gap: 7, padding: '11px 16px', borderRadius: 12,
                     background: 'transparent', border: '1px dashed var(--hair-180)', cursor: 'pointer',
@@ -524,21 +547,25 @@ export function PagesHome({
                     display: 'flex', gap: 8, flexWrap: 'wrap',
                     flexShrink: 1, minWidth: 0, maxWidth: '100%',
                   }}>
-                    <Link href={profileRoute(selectedProfile.type, selectedProfile.slug)} style={bGhost}>
+                    <Link href={profileRoute(selectedProfile.type, selectedProfile.slug)} style={bGhost} onClick={event => { if (editorDirty && !window.confirm(t('pagesHome.discardEdits', 'You have unsaved changes. Switch pages and discard them?'))) event.preventDefault(); }}>
                       {t('pagesHome.view', 'View')}
                     </Link>
                     {(selectedProfile.type === 'ARTIST' || selectedProfile.type === 'VENUE') && (
-                      <Link href={`/app/me/sites/${selectedProfile.id}`} style={bGhost}>
+                      <Link href={`/app/me/sites/${selectedProfile.id}`} style={bGhost} onClick={event => { if (editorDirty && !window.confirm(t('pagesHome.discardEdits', 'You have unsaved changes. Switch pages and discard them?'))) event.preventDefault(); }}>
                         {t('pagesHome.websiteAndVideo', 'Website + video')}
                       </Link>
                     )}
-                    <button onClick={() => setTab('creator')} style={bSolid} type="button">
+                    <button onClick={() => editorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })} style={bSolid} type="button">
                       {t('pagesHome.editPage', 'Edit page')}
                     </button>
                   </div>
                 </div>
               )}
 
+              {selectedProfile && <div ref={editorRef}>
+                <div className="mmm-profiles-eyebrow">{t('pagesHome.editingLabel', 'EDITING')} · {selectedProfile.name}</div>
+                <PageEditor initialSection={initialEditorSection} key={selectedProfile.id} profileId={selectedProfile.id} onDirtyChange={setEditorDirty} />
+              </div>}
               {selectedProfile && (
                 <PageRoleModules
                   key={selectedProfile.id}

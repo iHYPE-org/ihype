@@ -150,3 +150,28 @@
 .ih-builder[data-view-mode="user"] > :not(.ih-builder-modes):not(.ih-builder-visitor-preview) { display: none; }
 .ih-builder[data-view-mode="user"] .ih-builder-preview-scroll iframe { min-height: 75vh; }
 @media (max-width: 480px) { .ih-builder-modes { grid-template-columns: 1fr; } }
+/* Keep creator controls and the live canvas distinct without hiding content. */
+
+.ih-builder-theme, .ih-builder-drag, .ih-builder-canvas [data-sort-section] { transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease; }
+@media (hover: hover) {
+  .ih-builder-theme:hover, .ih-builder-canvas [data-sort-section]:hover { transform: translateY(-2px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ih-builder-theme, .ih-builder-drag, .ih-builder-canvas [data-sort-section] { transition: none; }
+  .ih-builder-theme:hover, .ih-builder-canvas [data-sort-section]:hover { transform: none; }
+}
+
+.ih-builder-canvas-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 16px 8px; }
+.ih-builder-canvas-controls button[aria-pressed="true"] { border-color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent-text); }
+.ih-builder-canvas[data-canvas-size="phone"] { max-width: 390px; margin-inline: auto; }
+.ih-builder-component-tray { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 8px; margin-block: 12px; }
+.ih-builder .ih-builder-component { display: flex; align-items: center; gap: 8px; text-align: start; min-width: 0; padding: 10px; }
+.ih-builder-component-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 10px; background: var(--bg); font-size: 1.2rem; }
+.ih-builder-component span:last-child { min-width: 0; overflow-wrap: anywhere; }
+
+.ih-builder-component-card { display: flex; align-items: stretch; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.ih-builder .ih-builder-component-card .ih-builder-component { flex: 1; border: 0; border-radius: 0; }
+.ih-builder .ih-builder-component-toggle { flex: none; min-width: 44px; border: 0; border-inline-start: 1px solid var(--line); border-radius: 0; padding: 4px; font-size: 1.2rem; }
+
+.ih-builder-sr-status { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ih-builder-module[data-hidden-section] { border-style: dashed; }
