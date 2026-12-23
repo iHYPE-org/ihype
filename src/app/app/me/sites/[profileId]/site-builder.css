@@ -146,7 +146,7 @@
 .ih-builder .ih-builder-mode-group button { flex: 1 1 0; min-width: 0; padding-inline: 6px; }
 .ih-builder .ih-builder-mode-group button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--ink-on-accent); }
 .ih-builder-profile-picker, .ih-builder-mode-hint { grid-column: 1 / -1; }
-.ih-builder-mode-hint { margin: 0; color: var(--ink-a65); font-size: .9rem; }
+.ih-builder-mode-hint { margin: 0; color: var(--ink-a65); font-size: .9375rem; }
 .ih-builder[data-view-mode="user"] > :not(.ih-builder-modes):not(.ih-builder-visitor-preview) { display: none; }
 .ih-builder[data-view-mode="user"] .ih-builder-preview-scroll iframe { min-height: 75vh; }
 @media (max-width: 480px) { .ih-builder-modes { grid-template-columns: 1fr; } }
