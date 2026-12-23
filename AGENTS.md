@@ -13,6 +13,13 @@ This repository contains a production-oriented Next.js app for local-music disco
 - Keep authentication redirects pointed at `/app/map`. Treat `/listen`, `/home`, `/workbench`, and `/dashboard` only as compatibility aliases that redirect into the canonical Music · Map · Me application; they must never render an alternate or legacy authenticated experience.
 - Delete or port every implementation of `ModuleDeckMockup`, the older full-screen module deck, or another superseded design. Do not retain legacy shell components, styles, fixtures, or browser contracts as dormant code; compatibility routes may contain redirects only.
 
+
+## ChatGPT and project history
+- Use ChatGPT/Codex for AI-assisted project work. Do not depend on Claude services or Claude-specific hooks to complete a task.
+- Consult `CLAUDE.md` as a historical project reference when relevant, particularly its records of backend wiring, design decisions, and prior regressions. Verify claims against current code; the user's latest decisions and this file take precedence over stale or conflicting instructions.
+- Before UI changes, read the existing implementation and preserve its authentication, API calls, database queries, state, and error handling. Check `DESIGN_SYNC.md` for relevant pending changes and run the existing design guard.
+- The old Claude session-start design audit does not run automatically in Codex. When working on design synchronization, inspect `DESIGN_SYNC.md` and relevant design changes directly.
+
 ## Stack expectations
 - Framework: Next.js App Router
 - Language: TypeScript
