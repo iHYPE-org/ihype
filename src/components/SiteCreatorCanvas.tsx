@@ -387,3 +387,4 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
     </section>
   );
 }
+

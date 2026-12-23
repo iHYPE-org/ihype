@@ -12,6 +12,7 @@ import { canManageOwnedResource } from '@/lib/permissions';
 import { SiteRecommend } from '@/components/SiteRecommend';
 import { HypeButton } from '@/components/HypeButton';
 import { SitePitchForm } from '@/components/SitePitchForm';
+import { SiteQuickDock } from '@/components/SiteQuickDock';
 import { getLocale } from '@/lib/i18n/server';
 import { formatCalendarDay, formatDate, formatDoorTime, formatNumber } from '@/lib/format-locale';
 import { notFound } from 'next/navigation';
@@ -395,10 +396,15 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
           <Link prefetch={false} href="/">Discover iHYPE</Link>
         </footer>
       </div>
-      {audio && <div className="ih-site-bottom-player">
-        <strong>{audio.title}</strong>
-        <audio controls preload="none" src={`/api/public-media/${audio.hexId}`} aria-label={`Play ${audio.title}`} />
+      {(audio || visible.hype || visible.shows || visible.contact) && <div className="ih-site-bottom-controls">
+        {audio && <div className="ih-site-bottom-player">
+          <strong>{audio.title}</strong>
+          <audio controls preload="none" src={`/api/public-media/${audio.hexId}`} aria-label={`Play ${audio.title}`} />
+        </div>}
+        <SiteQuickDock hype={visible.hype} shows={visible.shows} tickets={events.some(event => event.kind === 'show' && event.isTicketed)} contact={visible.contact} />
       </div>}
     </main>
   );
 }
+
+
