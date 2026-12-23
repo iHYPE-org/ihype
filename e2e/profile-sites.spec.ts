@@ -112,6 +112,7 @@ test.describe('One-page site navigation and privacy', () => {
     const scanner = page.getByRole('link', { name: /Scan tickets/ });
     await expect(scanner).toHaveAttribute('href', `/app/me/shows/${showSlug}/scan`);
     await expect(scanner).toHaveAttribute('target', '_blank');
+    await expect(scanner).toHaveAttribute('rel', 'noopener noreferrer');
     await page.getByRole('button', { name: 'User view' }).click();
     await expect(scanner).toBeHidden();
   });
