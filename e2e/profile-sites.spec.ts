@@ -118,6 +118,10 @@ test.describe('One-page site navigation and privacy', () => {
     await expect(page).toHaveURL(new RegExp(`/app/me/sites/${artist.id}$`));
     await expect(page.getByRole('heading', { name: /Website \+ Video/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /Back to profiles/i })).toBeVisible();
+    const fanMail = page.getByRole('region', { name: 'Email my followers' });
+    await fanMail.getByRole('button', { name: 'Email my followers', exact: true }).click();
+    await expect(fanMail.getByText(/Follower email addresses are private\./)).toBeVisible();
+    await fanMail.getByRole('button', { name: 'Cancel', exact: true }).click();
     // The workspace backstop must not add a conflicting second back link.
     await expect(page.locator('.mmm-me-route-back')).toHaveCount(0);
     const contactSection = page.locator('#edit-site-contact');
@@ -138,6 +142,7 @@ test.describe('One-page site navigation and privacy', () => {
     await expect(preview.getByRole('heading', { level: 1 })).toHaveText(artist.name);
     await expect(preview.locator('.ih-site:visible')).toContainText('A new sound. Every night.');
     await expect(preview.locator('#contact')).toHaveCount(0);
+    await expect(preview.getByRole('button', { name: 'Email my followers', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Page admin', exact: true }).click();
     await publishWebsite(page);
     await expect(page.locator(`.ih-builder-live a[href="/site/${artist.slug}"]:visible`)).toBeVisible();
@@ -154,6 +159,7 @@ test.describe('One-page site navigation and privacy', () => {
       await phone.goto(sharedUrl, { waitUntil: 'domcontentloaded' });
       await expect(phone.locator('.ih-site h1:visible')).toHaveText(artist.name);
       await expect(phone.locator('#contact')).toHaveCount(0);
+      await expect(phone.getByRole('button', { name: 'Email my followers', exact: true })).toHaveCount(0);
       await phone.waitForFunction(() => performance.getEntriesByName('first-contentful-paint').length > 0);
     } finally {
       await guest.close();
