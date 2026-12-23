@@ -42,24 +42,40 @@ test.describe('Public application smoke', () => {
     ]);
     await expect(landing.locator('.fan-entry-legal')).toHaveText('© 2026 iHYPE');
     await expect(landing.locator('.fan-entry-legal a')).toHaveCount(0);
-    await expect(landing.getByRole('link', { name: 'Join free' })).toHaveAttribute('href', '/register');
+    await expect(landing.getByRole('link', { name: 'Sign up' })).toHaveAttribute('href', '/register');
     await expect(landing.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
     await expect(landing.locator('audio, form')).toHaveCount(0);
     await expect(page.locator('.search-bar-desktop')).toHaveCount(0);
   });
 
   test('mission, transparency and advertising share public navigation', async ({ page }) => {
-    for (const path of ['/mission', '/info?tab=transparency', '/advertise']) {
+    for (const path of ['/mission', '/info?tab=transparency', '/advertise', '/login', '/register']) {
       const response = await page.goto(path);
       expect(response?.status(), path).toBeLessThan(400);
       const shell = page.locator('.fan-entry');
       await expect(shell.getByRole('navigation', { name: 'Explore iHYPE' }).getByRole('link')).toHaveText(['Transparency', 'Mission', 'Advertise']);
+      await expect(shell.getByRole('navigation', { name: 'Account' }).getByRole('link')).toHaveText(['Sign in', 'Sign up']);
+      await expect(shell.getByRole('button', { name: 'Open accessibility preferences' })).toBeVisible();
       await expect(shell.locator('.fan-entry-legal')).toHaveText('© 2026 iHYPE');
       await expect(shell.locator('.fan-entry-legal a')).toHaveCount(0);
     }
     await page.goto('/mission');
+    await page.getByRole('button', { name: 'Open accessibility preferences' }).click();
+    await expect(page.getByRole('region', { name: 'Accessibility settings' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'For the artists' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'For the venues' })).toBeVisible();
+  });
+
+  test('public header fits a narrow screen', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 740 });
+    await page.goto('/');
+    const shell = page.locator('.fan-entry');
+    const accessibility = await shell.getByRole('button', { name: 'Open accessibility preferences' }).boundingBox();
+    const logo = await shell.getByRole('link', { name: 'iHYPE home' }).boundingBox();
+    const account = await shell.getByRole('navigation', { name: 'Account' }).boundingBox();
+    expect(accessibility && logo && account).toBeTruthy();
+    expect(accessibility!.x + accessibility!.width).toBeLessThanOrEqual(logo!.x);
+    expect(logo!.x + logo!.width).toBeLessThanOrEqual(account!.x);
   });
 
   test('public health endpoint reports a truthful liveness probe', async ({ request }) => {
