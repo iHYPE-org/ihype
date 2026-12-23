@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { IhypeMark } from '@/components/brand/IhypeMark';
 import { getServerT } from '@/lib/i18n/server';
+import { AccessibilityControls } from '@/components/AccessibilityControls';
 import './fan-first-landing.css';
 
 export async function PublicLandingShell({ children, active }: { children: ReactNode; active?: 'transparency' | 'mission' | 'advertise' }) {
@@ -9,10 +10,12 @@ export async function PublicLandingShell({ children, active }: { children: React
   return (
     <div className="fan-entry">
       <header aria-label="iHYPE" className="fan-entry-header">
+        <AccessibilityControls />
         <Link aria-label={t('fanFirstLanding.home', 'iHYPE home')} className="fan-entry-logo" href="/"><IhypeMark size={24} /></Link>
         <nav aria-label={t('fanFirstLanding.accountNav', 'Account')} className="fan-entry-nav">
-          <Link className="fan-entry-signin" href="/register">{t('headerAuthLinks.joinFree', 'Join free')}</Link>
           <Link className="fan-entry-signin" href="/login">{t('fanFirstLanding.signIn', 'Sign in')}</Link>
+          <span aria-hidden="true" className="fan-entry-account-divider">|</span>
+          <Link className="fan-entry-signin" href="/register">{t('publicLanding.signUp', 'Sign up')}</Link>
         </nav>
       </header>
       <nav className="fan-entry-subnav" aria-label={t('publicLanding.navigation', 'Explore iHYPE')}><ul>
