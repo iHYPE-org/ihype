@@ -13,9 +13,9 @@ export async function PublicLandingShell({ children, active }: { children: React
         <AccessibilityControls />
         <Link aria-label={t('fanFirstLanding.home', 'iHYPE home')} className="fan-entry-logo" href="/"><IhypeMark size={24} /></Link>
         <nav aria-label={t('fanFirstLanding.accountNav', 'Account')} className="fan-entry-nav">
-          <Link className="fan-entry-signin" href="/login">{t('fanFirstLanding.signIn', 'Sign in')}</Link>
+          <Link className="fan-entry-signin" href="/login">{t('publicLanding.signIn', 'Sign In')}</Link>
           <span aria-hidden="true" className="fan-entry-account-divider">|</span>
-          <Link className="fan-entry-signin" href="/register">{t('publicLanding.signUp', 'Sign up')}</Link>
+          <Link className="fan-entry-signin" href="/register">{t('publicLanding.signUp', 'Sign Up')}</Link>
         </nav>
       </header>
       <nav className="fan-entry-subnav" aria-label={t('publicLanding.navigation', 'Explore iHYPE')}><ul>
