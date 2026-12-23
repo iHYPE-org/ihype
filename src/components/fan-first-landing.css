@@ -9,8 +9,18 @@
 }
 
 .fan-entry .fan-entry-nav {
-  width: 100%;
-  justify-content: space-between;
+  width: auto;
+  gap: 4px;
+  margin-inline-start: auto;
+}
+
+.fan-entry .nav-a11y-button { min-height: 44px; padding-inline: 8px; }
+.fan-entry .nav-a11y-button::before { display: none; }
+.fan-entry .a11y-panel:not(.a11y-panel-inline) { left: 0; right: auto; }
+.fan-entry-account-divider { color: var(--ink-2); }
+@media (max-width: 720px) {
+  .fan-entry .a11y-panel:not(.a11y-panel-inline) { left: 12px; right: 12px; }
+  .fan-entry .fan-entry-logo .ihype-mark { --ihype-mark-size: clamp(16px, 5vw, 24px) !important; }
 }
 
 .fan-entry .fan-entry-subnav ul,
