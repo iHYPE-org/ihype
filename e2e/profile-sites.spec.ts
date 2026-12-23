@@ -103,6 +103,7 @@ test.describe('One-page site navigation and privacy', () => {
         slug: showSlug, title: 'Creator scan show', startsAt: new Date(Date.now() + 86_400_000),
         timeZone: 'America/New_York', creatorId: ownerId, venueProfileId: venue.id,
         status: 'SCHEDULED', moderationStatus: 'APPROVED', isTicketed: true,
+        ticketingOpensAt: new Date(Date.now() - 60_000),
       } });
     } finally {
       await prisma.$disconnect();
