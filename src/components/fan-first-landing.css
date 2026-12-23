@@ -1,6 +1,16 @@
 .fan-entry .fan-entry-header {
-  justify-content: center;
-  gap: clamp(16px, 4vw, 32px);
+  justify-content: space-between;
+}
+
+.fan-entry .fan-entry-logo {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.fan-entry .fan-entry-nav {
+  width: 100%;
+  justify-content: space-between;
 }
 
 .fan-entry .fan-entry-subnav ul,
@@ -136,4 +146,8 @@
 
 .fan-entry .fan-entry-legal p {
   margin: 0;
+}
+
+.fan-entry .fan-entry-mission-detail {
+  display: block;
 }
