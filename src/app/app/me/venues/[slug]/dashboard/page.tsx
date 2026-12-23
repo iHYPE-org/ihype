@@ -33,7 +33,7 @@ export default async function VenueDashboardPage({ params }: { params: Promise<{
 
   const profile = await db.profile.findUnique({
     where: { slug },
-    select: { id: true, slug: true, name: true, type: true, ownerId: true },
+    select: { id: true, slug: true, name: true, type: true, ownerId: true, owner: { select: { email: true, emailVerified: true } } },
   });
   if (!profile || profile.type !== 'VENUE') return notFound();
 
@@ -177,6 +177,8 @@ export default async function VenueDashboardPage({ params }: { params: Promise<{
             <FanMailButton
               label={t('venuesSlugDashboardPage.sendFanMail', 'Email my followers')}
               profileId={profile.id}
+              senderName={profile.name}
+              replyEmail={profile.owner.emailVerified ? profile.owner.email : null}
               triggerClassName="vdash-action"
             />
           </div>
