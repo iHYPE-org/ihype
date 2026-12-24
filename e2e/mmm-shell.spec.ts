@@ -524,6 +524,65 @@ test.describe('Music · Map · Me shell', () => {
     });
   }
 
+  test('swipe opens the player and preserves the loaded audio and queue across navigation', async ({ page, context }) => {
+    const listener = await applySessionCookie(context, 'e2e-mmm-player-retention@ihype.org', { profiles: [] });
+    const warmed = await seedPlayableStation({ fanUserId: listener.user.id, key: 'player-retention', includeNeighbour: true });
+    await context.addInitScript(() => {
+      try {
+        localStorage.setItem('ihype_cookie_consent', 'accepted');
+        // Repeat the existing one-second chime to avoid racing its natural
+        // end. The test never enables radio autoplay.
+        localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+      } catch { /* storage may be unavailable */ }
+    });
+    await page.setViewportSize({ width: 393, height: 852 });
+    await page.goto(`/app/playlists/${warmed.playlistId}`);
+    await expect(page.locator('.mmm-frame:visible')).toHaveCount(1);
+    await page.getByRole('button', { name: `Play ${warmed.title}`, exact: true }).click();
+
+    const pill = page.locator('.mmm-mini:visible');
+    await expect(pill).toHaveCount(1);
+    await expect(pill.locator('.mmm-mini-title')).toHaveText(warmed.title);
+    const audio = page.locator('audio').first();
+    await expect.poll(() => audio.evaluate((element) => !(element as HTMLAudioElement).paused && (element as HTMLAudioElement).readyState >= 2)).toBe(true);
+    // Mark the actual audio element: matching src alone cannot distinguish
+    // a remount from uninterrupted ownership by the root media provider.
+    await audio.evaluate((element) => { (element as HTMLAudioElement).dataset.retentionProbe = 'same-element'; });
+
+    const open = pill.locator('.mmm-mini-open');
+    const box = await open.boundingBox();
+    expect(box).not.toBeNull();
+    const x = Math.round(box!.x + box!.width / 2);
+    const y = Math.round(box!.y + box!.height / 2);
+    const cdp = await context.newCDPSession(page);
+    try {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - 70 }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } finally { await cdp.detach(); }
+
+    const full = page.locator('.mmm-full:visible');
+    await expect(full).toHaveCount(1);
+    await expect(full.getByRole('region', { name: 'Up next' }).getByText(warmed.neighbourTitle)).toBeVisible();
+    await expect(full.getByText('Lyrics unavailable')).toBeVisible();
+    await full.getByRole('button', { name: 'Shrink back to the mini player' }).click();
+
+    // A Next Link, not page.goto: browsing the shell must leave the same
+    // audio element alive, still playing the same track with its queue.
+    await page.locator('.adaptive-site-header .site-nav-links').getByRole('link', { name: 'Me', exact: true }).click();
+    await expect(page).toHaveURL(/\\/app\\/me(\\?|\\/|$)/);
+    await expect(pill.locator('.mmm-mini-title')).toHaveText(warmed.title);
+    await expect(audio).toHaveAttribute('data-retention-probe', 'same-element');
+    await expect.poll(() => audio.evaluate((element) => !(element as HTMLAudioElement).paused && (element as HTMLAudioElement).readyState >= 2)).toBe(true);
+    await open.click();
+    await expect(full.getByRole('region', { name: 'Up next' }).getByText(warmed.neighbourTitle)).toBeVisible();
+    // Selecting the remaining track from the queue must use the same provider.
+    await full.getByRole('region', { name: 'Up next' }).getByRole('button', { name: new RegExp(warmed.neighbourTitle) }).click();
+    await expect(full.locator('.mmm-full-title')).toHaveText(warmed.neighbourTitle);
+    await expect(full.getByRole('region', { name: 'Up next' }).getByText('Queue is empty.')).toBeVisible();
+    await expect(audio).toHaveAttribute('data-retention-probe', 'same-element');
+  });
+
   /* The full player's HYPE, for the artist of the track that is PLAYING.
      Until 2026-09-22 the shell gated that control on NO track being loaded —
      `canHype = !currentTrack && …` — while the player can only be opened from
