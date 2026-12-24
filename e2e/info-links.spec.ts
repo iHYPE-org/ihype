@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { applySessionCookie, canSeedSession } from './fixtures/session';
+import { expectAdvertiseLandingPhoneFit } from './fixtures/advertise-landing';
 
 test('the charter privacy link opens and scrolls to the privacy policy', async ({ page }) => {
   await page.goto('/info?tab=charter');
@@ -38,4 +39,16 @@ test('signed-in Transparency publishes the same organization phone on mobile', a
   await page.goto('/app/me/info/transparency');
   await expect(page.locator('.mmm-frame:visible')).toBeVisible();
   await expectOrganizationPhone(page);
+});
+
+test.describe('signed-in advertiser landing mobile fit', () => {
+  test.use({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 });
+  test('a signed-in member sees the same reachable advertiser landing actions', async ({ page, context }) => {
+    test.skip(!canSeedSession(), 'Needs a scratch database and auth secret to seed a session.');
+    await applySessionCookie(context, 'e2e-advertise-landing@ihype.org');
+    await context.addInitScript(() => localStorage.setItem('ihype_cookie_consent', 'accepted'));
+    await page.goto('/advertise');
+    await expect(page).toHaveURL(/\/advertise$/);
+    await expectAdvertiseLandingPhoneFit(page);
+  });
 });
