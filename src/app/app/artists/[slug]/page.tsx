@@ -1,5 +1,5 @@
 import { showTrailLabel, ticketPriceLabel } from '@/lib/i18n-enum-labels';
-import { formatCalendarDay, formatDate } from '@/lib/format-locale';
+import { formatCalendarDay, formatDate, formatDoorTime } from '@/lib/format-locale';
 import Link from 'next/link';
 import { getSimilarArtists, type SimilarArtist } from '@/lib/sounds-like';
 import { SimilarArtistsRow } from '@/components/SimilarArtistsRow';
@@ -355,8 +355,9 @@ export default async function MmmArtistPage({
           </div>
 
           <ProfileQuickActions
-            showsHref={`/app/artists/${profile.slug}?tab=tour`}
-            showTab="tour"
+            shows={upcomingRead === null ? null : upcoming.slice(0, 3).map(show => ({ id: show.id, title: show.title, href: `/app/shows/${show.slug}`, dateTime: show.startsAt.toISOString(), date: formatDoorTime(locale, show.startsAt, show.timeZone, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }))}
+            emptyLabel={t('profilePane.noUpcomingShows', 'No upcoming shows yet.')}
+            unavailableLabel={t('profilePane.unavailable', 'This section could not be loaded just now. Refresh to try again.')}
             showsLabel={t('venuesSlugCalendarPage.upcomingShowsHeading', 'Upcoming shows')}
             ownerActions={isOwner ? { editHref: `/app/me/profiles?profile=${profile.id}`, editLabel: t('pagesHome.editPage', 'Edit page'), analyticsHref: `/app/me/artists/${profile.slug}/analytics`, analyticsLabel: t('pageRoleModules.analyticsTitle', 'Analytics') } : undefined}
           >

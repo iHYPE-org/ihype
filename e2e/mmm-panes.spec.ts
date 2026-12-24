@@ -178,7 +178,7 @@ test.describe('MMM detail panes', () => {
   });
 });
 
-test('profile quick actions link to the actual role calendar and real released media', async ({ context, page }) => {
+test('profile quick actions reveal actual shows and real released media', async ({ context, page }) => {
   const seeded = await signIn(context);
   const media = await seedPlayableStation({ fanUserId: seeded.user.id, key: 'profile-quick-actions' });
   const show = await seedShowWithTicket({ buyerUserId: seeded.user.id, buyerEmail: seeded.user.email, key: 'quick-actions' });
@@ -188,17 +188,28 @@ test('profile quick actions link to the actual role calendar and real released m
   const quick = hero.locator('.profile-quick-actions');
   const play = quick.getByRole('button', { name: /^Play E2E Station Track$/ });
   await expect(play).toBeVisible();
-  await expect(quick.getByRole('link', { name: 'Upcoming shows' })).toHaveAttribute('href', /\?tab=tour$/);
+  const summary = quick.locator('summary');
+  await expect(summary).toHaveText('Upcoming shows');
+  await summary.focus();
+  await summary.press('Space');
+  await expect(quick.getByText('No upcoming shows yet.')).toBeVisible();
+  await summary.press('Space');
+  await expect(quick.getByText('No upcoming shows yet.')).toBeHidden();
   await expect(quick.getByRole('link', { name: 'Analytics' })).toHaveCount(0);
   expect((await play.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   await play.click();
   await expect(page.locator('.mmm-mini:visible')).toHaveCount(1);
   await page.goto(`/app/venues/${show.venueSlug}?tab=info`);
   await expect(quick.getByRole('button', { name: /^Play/ })).toHaveCount(0);
-  await expect(quick.getByRole('link', { name: 'Upcoming shows' })).toBeVisible();
-  await quick.getByRole('link', { name: 'Upcoming shows' }).click();
-  await expect(page).toHaveURL(new RegExp(`/app/venues/${show.venueSlug}(?:\\?tab=calendar)?$`));
-  await expect(page.locator('#tunerpanel-calendar:visible')).toBeVisible();
+  await expect(summary).toBeVisible();
+  await summary.click();
+  const showLink = quick.getByRole('link', { name: new RegExp(show.title) });
+  await expect(showLink).toBeVisible();
+  await expect(showLink).toHaveAttribute('href', `/app/shows/${show.slug}`);
+  expect((await summary.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await showLink.click();
+  await expect(page).toHaveURL(new RegExp(`/app/shows/${show.slug}$`));
+  await expect(page.locator('.mmm-show-title:visible')).toContainText(show.title);
   await page.goto(`/app/artists/${show.artistSlug}`);
   await expect(quick.getByRole('button', { name: /^Play/ })).toHaveCount(0);
   const own = await applySessionCookie(context, 'e2e-profile-quick-owner@ihype.test', { profiles: [{ type: 'ARTIST', name: 'Quick owner', verified: true }] });

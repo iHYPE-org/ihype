@@ -1,35 +1,33 @@
-'use client';
-
-import { useRouter } from 'next/navigation';
-import { useRegisteredStations } from '@/components/mmm/MmmStations';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import './profile-quick-actions.css';
 
 type OwnerActions = { editHref: string; editLabel: string; analyticsHref: string; analyticsLabel: string };
+type UpcomingShow = { id: string; title: string; href: string; date: string; dateTime: string };
 
-/** Shared visitor action row; the role's existing public reads determine what can play. */
-export function ProfileQuickActions({ showsHref, showsLabel, showTab, children, ownerActions }: {
-  showsHref: string;
+/** Shared actionable visitor preview, driven by the same public data as the full calendar. */
+export function ProfileQuickActions({ shows, showsLabel, emptyLabel, unavailableLabel, children, ownerActions }: {
+  shows: UpcomingShow[] | null;
   showsLabel: string;
-  showTab: 'tour' | 'calendar';
+  emptyLabel: string;
+  unavailableLabel: string;
   children?: ReactNode;
   ownerActions?: OwnerActions;
 }) {
-  const router = useRouter();
-  const registered = useRegisteredStations();
   return (
     <div className="profile-quick-actions">
       <div className="profile-quick-visitor">
         {children}
-        <Link href={showsHref} onClick={event => {
-          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-          event.preventDefault();
-          // Follow the same in-shell section transition as the profile's tuner,
-          // rather than tearing down the media provider on a full-page load.
-          if (registered?.stations.some(tab => tab.id === showTab)) registered.onChange(showTab);
-          else router.replace(showsHref, { scroll: false });
-        }}>{showsLabel} <span aria-hidden="true">→</span></Link>
+        <details>
+          <summary>{showsLabel}</summary>
+          {shows === null ? <p role="status">{unavailableLabel}</p> : shows.length === 0 ? <p>{emptyLabel}</p> : (
+            <ul>
+              {shows.map(show => <li key={show.id}>
+                <Link href={show.href}><span>{show.title}</span><time dateTime={show.dateTime}>{show.date}</time></Link>
+              </li>)}
+            </ul>
+          )}
+        </details>
       </div>
       {ownerActions && <div className="profile-quick-owner">
         <Link href={ownerActions.editHref}>{ownerActions.editLabel}</Link>
