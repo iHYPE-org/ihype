@@ -18,7 +18,7 @@ import { useI18n } from '@/components/I18nProvider';
 import { resolvePlaybackFailure } from '@/lib/player-recovery';
 import { TrackLyrics } from '@/components/TrackLyrics';
 import { resolvePlaybackGain } from '@/lib/track-gain';
-import { PLAYER_NAVIGATION_RESCUE_EVENT, PLAYER_NAVIGATION_RESCUE_KEY, matchesPlayerNavigationRecovery, recoverySeek, type PlayerNavigationRecovery } from '@/lib/player-navigation-recovery';
+import { PLAYER_NAVIGATION_RESCUE_EVENT, PLAYER_NAVIGATION_RESCUE_KEY, PLAYER_NAVIGATION_RECOVERY_MAX_AGE_MS, matchesPlayerNavigationRecovery, recoverySeek, type PlayerNavigationRecovery } from '@/lib/player-navigation-recovery';
 
 /* Loaded only when the public pages' player sheet opens (2026-09-24, DESIGN_SYNC
    row 513). Both render inside the `expanded &&` branch of SitePlayerDock,
@@ -661,24 +661,44 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
       discard();
       return;
     }
+    let attempts = 0;
+    let finished = false;
+    // Metadata can precede the actual seekable range. Wait for data/progress
+    // and confirm the browser reached the requested position rather than
+    // declaring a successful seek simply because assignment did not throw.
+    const finish = () => { if (!finished) { finished = true; discard(); } };
     const restore = () => {
-      if (audio.src === resolveMediaUrl(currentTrack.url) &&
-          matchesPlayerNavigationRecovery(navigationRecovery, memberId, currentTrack.id, window.location.pathname, Date.now())) {
-        const seconds = recoverySeek(navigationRecovery.seconds, audio.duration);
-        if (seconds !== null) {
-          try { audio.currentTime = seconds; setCurrentTime(seconds); } catch { /* media not seekable */ }
-        }
+      if (finished) return;
+      if (audio.src !== resolveMediaUrl(currentTrack.url)) return;
+      if (!matchesPlayerNavigationRecovery(navigationRecovery, memberId, currentTrack.id, window.location.pathname, Date.now())) {
+        finish();
+        return;
       }
-      discard();
+      const seconds = recoverySeek(navigationRecovery.seconds, audio.duration);
+      if (seconds === null || audio.seeking) return;
+      if (Math.abs(audio.currentTime - seconds) < 0.05) {
+        setCurrentTime(audio.currentTime);
+        finish();
+        return;
+      }
+      let seekable = false;
+      for (let index = 0; index < audio.seekable.length; index++) {
+        if (audio.seekable.start(index) <= seconds && audio.seekable.end(index) >= seconds &&
+            audio.seekable.end(index) > audio.seekable.start(index)) { seekable = true; break; }
+      }
+      if (!seekable || attempts >= 3) return;
+      attempts += 1;
+      try { audio.currentTime = seconds; } catch { /* await another media event */ }
     };
-    if (audio.readyState >= 1) restore();
-    else {
-      audio.addEventListener('loadedmetadata', restore, { once: true });
-      audio.addEventListener('error', discard, { once: true });
-    }
+    const events = ['loadedmetadata', 'loadeddata', 'durationchange', 'canplay', 'progress', 'seeked'] as const;
+    for (const name of events) audio.addEventListener(name, restore);
+    audio.addEventListener('error', finish, { once: true });
+    const timer = setTimeout(finish, Math.max(0, navigationRecovery.at + PLAYER_NAVIGATION_RECOVERY_MAX_AGE_MS - Date.now()));
+    restore();
     return () => {
-      audio.removeEventListener('loadedmetadata', restore);
-      audio.removeEventListener('error', discard);
+      clearTimeout(timer);
+      for (const name of events) audio.removeEventListener(name, restore);
+      audio.removeEventListener('error', finish);
     };
   }, [navigationRecovery, memberId, memberSessionStatus, currentTrack, isPlaying]);
 

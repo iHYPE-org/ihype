@@ -632,12 +632,41 @@ test.describe('Music · Map · Me shell', () => {
     expect(seconds, 'actual paused playback offset before the rescue').toBeGreaterThan(0.1);
     await audio.evaluate((element) => { (element as HTMLAudioElement).dataset.retentionProbe = 'old-document'; });
     await full.getByRole('button', { name: 'Shrink back to the mini player' }).click();
+    await page.evaluate(() => {
+      // Registered after the provider's listener; capture only whether its
+      // marker was actually written and the measured seek range, not IDs.
+      window.addEventListener('ihype-player-navigation-rescue', () => {
+        const raw = sessionStorage.getItem('ihype-player-navigation-rescue');
+        const audio = document.querySelector('audio');
+        sessionStorage.setItem('e2e-player-rescue-capture', JSON.stringify({
+          markerWritten: Boolean(raw),
+          seconds: raw ? JSON.parse(raw).seconds : null,
+          seekable: audio ? Array.from({ length: audio.seekable.length }, (_, j) => [audio.seekable.start(j), audio.seekable.end(j)]) : [],
+        }));
+      }, { once: true });
+    });
     await page.locator('.adaptive-site-header .site-nav-links').getByRole('link', { name: 'Me', exact: true }).click();
     await expect(page).toHaveURL(new RegExp('/app/me(?:[?/#]|$)'));
     expect(stalled).toBe(true);
     await expect(pill.locator('.mmm-mini-title')).toHaveText(warmed.title);
     await expect(audio).not.toHaveAttribute('data-retention-probe', 'old-document');
-    await expect.poll(async () => Math.abs(await audio.evaluate((element) => (element as HTMLAudioElement).currentTime) - seconds)).toBeLessThan(0.1);
+    const capture = await page.evaluate(() => {
+      const raw = sessionStorage.getItem('e2e-player-rescue-capture');
+      sessionStorage.removeItem('e2e-player-rescue-capture');
+      return raw ? JSON.parse(raw) : null;
+    });
+    expect(capture, 'the explicit header rescue reached the live provider').toMatchObject({ markerWritten: true });
+    expect(Math.abs(capture.seconds - seconds)).toBeLessThan(0.1);
+    try {
+      await expect.poll(async () => Math.abs(await audio.evaluate((element) => (element as HTMLAudioElement).currentTime) - seconds)).toBeLessThan(0.1);
+    } catch (error) {
+      console.error('Rescue seek diagnostics', { capture, media: await audio.evaluate((element) => {
+        const a = element as HTMLAudioElement;
+        return { currentTime: a.currentTime, duration: a.duration, readyState: a.readyState, seeking: a.seeking,
+          seekable: Array.from({ length: a.seekable.length }, (_, j) => [a.seekable.start(j), a.seekable.end(j)]) };
+      }) });
+      throw error;
+    }
     await expect.poll(() => audio.evaluate((element) => (element as HTMLAudioElement).paused)).toBe(true);
     expect(await page.evaluate(() => sessionStorage.getItem('ihype-player-navigation-rescue'))).toBeNull();
     await pill.getByRole('button', { name: 'Play', exact: true }).click();

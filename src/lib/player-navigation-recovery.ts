@@ -2,7 +2,7 @@
  * Not a general playback history or a playback authorization. */
 export const PLAYER_NAVIGATION_RESCUE_EVENT = 'ihype-player-navigation-rescue';
 export const PLAYER_NAVIGATION_RESCUE_KEY = 'ihype-player-navigation-rescue';
-const MAX_AGE_MS = 15_000;
+export const PLAYER_NAVIGATION_RECOVERY_MAX_AGE_MS = 15_000;
 
 export type PlayerNavigationRecovery = {
   memberId: string;
@@ -17,7 +17,7 @@ export function matchesPlayerNavigationRecovery(value: unknown, memberId: string
   const v = value as Partial<PlayerNavigationRecovery>;
   return Boolean(memberId && trackId && path.startsWith('/app/') &&
     v.memberId === memberId && v.trackId === trackId && v.path === path &&
-    typeof v.at === 'number' && Number.isFinite(v.at) && now >= v.at && now - v.at <= MAX_AGE_MS &&
+    typeof v.at === 'number' && Number.isFinite(v.at) && now >= v.at && now - v.at <= PLAYER_NAVIGATION_RECOVERY_MAX_AGE_MS &&
     typeof v.seconds === 'number' && Number.isFinite(v.seconds) && v.seconds > 0);
 }
 
