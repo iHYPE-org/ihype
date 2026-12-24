@@ -218,22 +218,6 @@ test('profile quick actions reveal actual shows and real released media', async 
   await expect(showLink).toBeVisible();
   await expect(showLink).toHaveAttribute('href', `/app/shows/${show.slug}`);
   expect((await summary.boundingBox())?.height).toBeGreaterThanOrEqual(44);
-  await showLink.evaluate(link => {
-    const click = (event: Event) => {
-      const target = event.target instanceof Element ? event.target.closest('a') : null;
-      if (target !== link) return;
-      queueMicrotask(() => console.info('profile-quick-link activation', JSON.stringify({
-        href: (link as HTMLAnchorElement).getAttribute('href'),
-        focused: document.activeElement === link,
-        prevented: event.defaultPrevented,
-        path: location.pathname,
-      })));
-    };
-    window.addEventListener('click', click, { capture: true, once: true });
-  });
-  page.on('console', event => {
-    if (event.text().startsWith('profile-quick-link activation')) console.info(event.text());
-  });
   await showLink.click();
   await expect(page).toHaveURL(new RegExp(`/app/shows/${show.slug}$`));
   await expect(page.locator('.mmm-show-title:visible')).toContainText(show.title);

@@ -1,5 +1,8 @@
+'use client';
+
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react';
+import { usePathname } from 'next/navigation';
 import './profile-quick-actions.css';
 
 type OwnerActions = { editHref: string; editLabel: string; analyticsHref: string; analyticsLabel: string };
@@ -14,6 +17,26 @@ export function ProfileQuickActions({ shows, showsLabel, emptyLabel, unavailable
   children?: ReactNode;
   ownerActions?: OwnerActions;
 }) {
+  const pathname = usePathname();
+  const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (pending.current) clearTimeout(pending.current);
+    pending.current = null;
+    return () => { if (pending.current) clearTimeout(pending.current); };
+  }, [pathname]);
+
+  // Match AdaptiveSiteHeader's tested soft-navigation rescue: Link handles the
+  // usual transition (and preserves playback); a stuck commit is rescued once.
+  // A modified/new-tab click must never navigate the current document.
+  function armCommitGuard(event: MouseEvent<HTMLAnchorElement>, href: string) {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (pending.current) clearTimeout(pending.current);
+    pending.current = setTimeout(() => {
+      pending.current = null;
+      if (window.location.pathname !== new URL(href, window.location.origin).pathname) window.location.assign(href);
+    }, 1200);
+  }
+
   return (
     <div className="profile-quick-actions">
       <div className="profile-quick-visitor">
@@ -23,15 +46,15 @@ export function ProfileQuickActions({ shows, showsLabel, emptyLabel, unavailable
           {shows === null ? <p role="status">{unavailableLabel}</p> : shows.length === 0 ? <p>{emptyLabel}</p> : (
             <ul>
               {shows.map(show => <li key={show.id}>
-                <Link href={show.href}><span>{show.title}</span><time dateTime={show.dateTime}>{show.date}</time></Link>
+                <Link href={show.href} onClick={event => armCommitGuard(event, show.href)}><span>{show.title}</span><time dateTime={show.dateTime}>{show.date}</time></Link>
               </li>)}
             </ul>
           )}
         </details>
       </div>
       {ownerActions && <div className="profile-quick-owner">
-        <Link href={ownerActions.editHref}>{ownerActions.editLabel}</Link>
-        <Link href={ownerActions.analyticsHref}>{ownerActions.analyticsLabel}</Link>
+        <Link href={ownerActions.editHref} onClick={event => armCommitGuard(event, ownerActions.editHref)}>{ownerActions.editLabel}</Link>
+        <Link href={ownerActions.analyticsHref} onClick={event => armCommitGuard(event, ownerActions.analyticsHref)}>{ownerActions.analyticsLabel}</Link>
       </div>}
     </div>
   );
