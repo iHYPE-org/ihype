@@ -791,3 +791,53 @@
   .ops-main .admin-health-grid,
   .ops-main .admin-metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* A grid's implicit auto track has an intrinsic minimum. Give each
+   command-center track a zero minimum so a long metric/timestamp or the
+   detail links cannot grow the panel wider than the phone. Do not clip
+   content: labels, values, and navigation wrap inside the available space. */
+.admin-oversight {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.admin-oversight > * {
+  min-width: 0;
+}
+.admin-oversight .admin-list {
+  grid-template-columns: minmax(0, 1fr);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.admin-oversight .admin-list-row {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.admin-oversight .admin-list-row > :is(a, span, strong, small) {
+  min-width: 0;
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+.admin-oversight .admin-list-row > a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+.admin-oversight .admin-export-row > a {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .ops-main .admin-oversight.admin-console-panel .admin-list {
+    max-height: none;
+    overflow-y: visible;
+  }
+  .admin-oversight .admin-list-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

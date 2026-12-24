@@ -19,7 +19,7 @@ const DAY = 24 * 60 * 60 * 1000;
 // Counts distinct active users via a DB-side COUNT(DISTINCT), rather than
 // pulling every HypeEvent/ShowRsvp/MediaListen row (unbounded, including a
 // full-table "ever active" scan) into Node just to dedupe in JS.
-async function countDistinctActiveUsers(since: Date | null, excludeUserIds: string[]): Promise<number> {
+export async function countDistinctActiveUsers(since: Date | null, excludeUserIds: string[]): Promise<number> {
   const sinceSql = since ? Prisma.sql`AND "createdAt" >= ${since}` : Prisma.empty;
   const excludeSql = excludeUserIds.length
     ? Prisma.sql`AND "userId" NOT IN (${Prisma.join(excludeUserIds)})`
