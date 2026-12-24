@@ -99,12 +99,12 @@
   padding: 8px 12px 0;
 }
 .fan-entry .fan-entry-subnav ul {
-  display: flex;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  overscroll-behavior-inline: contain;
-  scrollbar-width: thin;
-  max-width: 900px;
+  display: grid;
+  grid-template-columns: minmax(44px, 1fr) minmax(44px, max-content) minmax(44px, 1fr);
+  align-items: stretch;
+  touch-action: pan-y;
+  user-select: none;
+  max-width: 536px;
   box-sizing: border-box;
   margin: 0 auto;
   padding: 3px;
@@ -114,15 +114,19 @@
   background: var(--bg-2);
   list-style: none;
 }
-.fan-entry .fan-entry-subnav li { flex: 0 0 auto; }
+.fan-entry .fan-entry-subnav li { min-width: 0; }
+.fan-entry .fan-entry-subnav li[data-carousel-position="center"] {
+  max-width: max(44px, calc(100vw - 132px));
+}
 .fan-entry .fan-entry-subnav a {
   display: flex;
   align-items: center;
   justify-content: center;
   text-align: center;
   box-sizing: border-box;
+  min-width: 44px;
   min-height: 48px;
-  padding: 4px 12px;
+  padding: 4px 8px;
   font-size: 0.9375rem;
   font-weight: 650;
   line-height: 1.2;
@@ -132,9 +136,15 @@
   text-decoration: none;
   transition: color .16s ease, background .16s ease;
 }
+.fan-entry .fan-entry-subnav a span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .fan-entry .fan-entry-subnav a:focus-visible,
 .fan-entry .fan-entry-subnav a:hover { color: var(--accent-text); }
-.fan-entry .fan-entry-subnav a[aria-current="page"] {
+.fan-entry .fan-entry-subnav li[data-carousel-position="center"] a {
   color: var(--ink-on-accent);
   background: var(--accent);
   font-weight: 750;
