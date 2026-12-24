@@ -16,6 +16,7 @@ import { profileMicrositeThemePalettes } from '@/lib/profile-design';
 
 type OwnerProfile = {
   id: string; slug: string; name: string; type: string; headline: string | null;
+  capacity: number | null; roomType: string | null; addressLine1: string | null; city: string | null; stateRegion: string | null; country: string | null; postalCode: string | null; hoursText: string | null;
   bio: string | null; aboutContent: string | null; merchUrl: string | null; merchContent: string | null; heroImage: string | null; verificationStatus: string; discoverable: boolean;
 };
 type OwnerVideo = {
@@ -873,3 +874,4 @@ function FeatureSchedule({ section, pinned, disabled, schedule, onChange }: {
     </form>
   );
 }
+
