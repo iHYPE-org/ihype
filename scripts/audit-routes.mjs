@@ -45,7 +45,7 @@
 
 import { readFileSync } from 'node:fs';
 import { globSync } from 'glob';
-import ts from 'typescript';
+import { parse } from '@babel/parser';
 
 const ARGS = process.argv.slice(2);
 const WANT_LIST = ARGS.includes('--list');
@@ -106,14 +106,23 @@ function routes() {
 function isRedirectOnly(file) {
   const source = readFileSync(file, 'utf8');
   if (!/from ['"]next\/navigation['"]/.test(source) || !/\bredirect\s*\(/.test(source)) return false;
-  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let tree;
+  try {
+    tree = parse(source, { sourceType: 'module', plugins: ['typescript', 'jsx'] });
+  } catch {
+    return false; // An unreadable page is not proven to be redirect-only.
+  }
   let hasJsx = false;
   const visit = (node) => {
-    if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node)) {
+    if (!node || typeof node.type !== 'string' || hasJsx) return;
+    if (node.type === 'JSXElement' || node.type === 'JSXFragment') {
       hasJsx = true;
       return;
     }
-    ts.forEachChild(node, visit);
+    for (const child of Object.values(node)) {
+      if (Array.isArray(child)) child.forEach(visit);
+      else if (child && typeof child === 'object') visit(child);
+    }
   };
   visit(tree);
   return !hasJsx;

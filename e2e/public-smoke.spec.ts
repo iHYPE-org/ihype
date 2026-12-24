@@ -290,11 +290,21 @@ test.describe('Public application smoke', () => {
         await expect(center).toHaveText('Transparency');
         await expect(tabs.getByRole('link')).toHaveCount(3);
         for (const link of await tabs.getByRole('link').all()) {
-          expect(await link.locator('span').evaluate((node) => {
+          const result = await link.locator('span').evaluate((node) => {
             const range = new Range();
             range.selectNodeContents(node);
-            return range.getClientRects().length;
-          })).toBe(1);
+            const rects = [...range.getClientRects()];
+            const style = getComputedStyle(node);
+            return {
+              label: node.textContent,
+              whiteSpace: style.whiteSpace,
+              verticalSpread: Math.max(...rects.map(rect => rect.top)) - Math.min(...rects.map(rect => rect.top)),
+            };
+          });
+          // Chromium can return multiple rectangles for an ellipsized single
+          // line. Check baselines instead of the raw rectangle count.
+          expect(result.whiteSpace).toBe('nowrap');
+          expect(result.verticalSpread, `${result.label} at ${width}px/${textScale}x`).toBeLessThanOrEqual(2);
         }
         for (const target of [...await tabs.getByRole('link').all(), account]) {
           const box = await target.boundingBox();
