@@ -4,7 +4,12 @@
   column-gap: 4px;
   height: auto;
   min-height: 74px;
+  border-bottom: 1px solid var(--hair-100);
 }
+
+/* The account capsule can grow taller on a narrow screen; anchor the rule
+   to the header itself, not the old fixed-height decorative hairline. */
+.fan-entry-anonymous::before { display: none; }
 
 .fan-entry .a11y-menu {
   min-width: 0;
@@ -16,12 +21,19 @@
   justify-self: center;
 }
 
-.fan-entry .fan-entry-nav {
+.fan-entry .fan-entry-account-pill {
   min-width: 0;
-  width: auto;
-  gap: 4px;
+  max-width: 100%;
+  width: fit-content;
+  box-sizing: border-box;
+  justify-self: end;
+  gap: 2px;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  justify-content: center;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card, 18px);
+  background: var(--bg-2);
 }
 
 .fan-entry .nav-a11y-button {
@@ -37,23 +49,33 @@
 .fan-entry .a11y-panel:not(.a11y-panel-inline) { left: 0; right: auto; }
 .fan-entry-account-divider { color: var(--ink-2); }
 .fan-entry .fan-entry-nav a {
-  text-transform: capitalize;
+  text-transform: none;
   white-space: normal;
-  min-width: 44px;
+  /* Leave a cushion above the 44px floor for fractional layout. */
+  min-width: 48px;
+  min-height: 48px;
   max-width: 100%;
   overflow-wrap: anywhere;
   text-align: center;
+  line-height: 1.2;
+  padding-inline: 8px;
 }
 @media (max-width: 720px) {
   .fan-entry .fan-entry-header { min-height: 64px; padding: 8px 12px; }
   .fan-entry .nav-a11y-button { padding-inline: 4px; }
   .fan-entry .a11y-panel:not(.a11y-panel-inline) { left: 12px; right: 12px; }
   .fan-entry .fan-entry-logo .ihype-mark { --ihype-mark-size: clamp(16px, 5vw, 24px) !important; }
-}
-@media (max-width: 360px) {
+  .fan-entry .fan-entry-account-pill {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
   .fan-entry-account-divider { display: none; }
-  .fan-entry .fan-entry-nav { gap: 0; }
-  .fan-entry .fan-entry-nav a { padding-inline: 2px; }
+  .fan-entry .fan-entry-nav a { width: 100%; padding-inline: 4px; }
+  .fan-entry .fan-entry-nav a + .fan-entry-account-divider + a {
+    border-top: 1px solid var(--line);
+    border-radius: 0 0 var(--radius-card, 18px) var(--radius-card, 18px);
+  }
 }
 
 .fan-entry .fan-entry-subnav ul,
