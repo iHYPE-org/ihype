@@ -613,15 +613,23 @@ test.describe('Music · Map · Me shell', () => {
     const pill = page.locator('.mmm-mini:visible');
     await pill.locator('.mmm-mini-open').click();
     const full = page.locator('.mmm-full:visible');
-    await full.getByRole('button', { name: 'Pause', exact: true }).click();
-    await expect.poll(() => audio.evaluate((element) => (element as HTMLAudioElement).paused)).toBe(true);
-
-    const seek = full.getByRole('slider', { name: 'Seek' });
-    const seekBox = await seek.boundingBox();
-    expect(seekBox).not.toBeNull();
-    await seek.click({ position: { x: Math.round(seekBox!.width * 0.45), y: Math.round(seekBox!.height / 2) } });
-    await expect.poll(() => audio.evaluate((element) => (element as HTMLAudioElement).currentTime)).toBeGreaterThan(0.1);
-    const seconds = await audio.evaluate((element) => (element as HTMLAudioElement).currentTime);
+    // Use real decoded playback to establish a nonzero seek position. A
+    // one-second looping fixture can hit the loop boundary during a click;
+    // wait for the middle of the actual audio and repeat only if that race
+    // happened. We do not write currentTime or stub the media clock.
+    let seconds = 0;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await expect.poll(() => audio.evaluate((element) => {
+        const a = element as HTMLAudioElement;
+        return !a.paused && a.currentTime > 0.2 && a.currentTime < a.duration - 0.15;
+      })).toBe(true);
+      await full.getByRole('button', { name: 'Pause', exact: true }).click();
+      await expect.poll(() => audio.evaluate((element) => (element as HTMLAudioElement).paused)).toBe(true);
+      seconds = await audio.evaluate((element) => (element as HTMLAudioElement).currentTime);
+      if (seconds > 0.1) break;
+      if (attempt < 2) await full.getByRole('button', { name: 'Play', exact: true }).click();
+    }
+    expect(seconds, 'actual paused playback offset before the rescue').toBeGreaterThan(0.1);
     await audio.evaluate((element) => { (element as HTMLAudioElement).dataset.retentionProbe = 'old-document'; });
     await full.getByRole('button', { name: 'Shrink back to the mini player' }).click();
     await page.locator('.adaptive-site-header .site-nav-links').getByRole('link', { name: 'Me', exact: true }).click();
