@@ -2534,7 +2534,13 @@ fieldset.authcard-field { border: 0; padding: 0; }
   background: var(--hair-30);
   margin-bottom: 16px;
 }
-.authcard-check-row input { margin-top: 3px; }
+.authcard-check-row input {
+  flex: 0 0 auto;
+  inline-size: 44px;
+  block-size: 44px;
+  margin: 0;
+  accent-color: var(--accent);
+}
 .authcard-check-row span { font-size: 0.9375rem; color: var(--ink-3); line-height: 1.45; }
 
 .authcard-btn-primary {
@@ -2597,7 +2603,18 @@ fieldset.authcard-field { border: 0; padding: 0; }
   line-height: 1.55;
   color: var(--ink-3);
 }
-.authcard-consent a { color: var(--accent-text); text-decoration: underline; }
+.authcard-consent a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  padding-inline: 4px;
+  overflow-wrap: anywhere;
+  color: var(--accent-text);
+  text-decoration: underline;
+}
 .authcard-consent a:hover { text-decoration: underline; }
 .authcard-privacy-promise {
   margin: 4px 0 14px;
