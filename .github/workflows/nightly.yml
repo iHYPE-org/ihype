@@ -59,9 +59,9 @@ permissions:
   actions: read
 
 concurrency:
-  # A run still going when the next fires means something hung. Cancel the old
-  # one: two nightlies against one database is a flake factory.
-  group: nightly
+  # Repeated runs of the same ref supersede a hung run, but a feature-branch
+  # scratch rehearsal must never cancel the main production-health check.
+  group: ${{ github.ref == 'refs/heads/main' && 'nightly' || format('nightly-{0}', github.ref) }}
   cancel-in-progress: true
 
 jobs:
