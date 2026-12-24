@@ -583,6 +583,59 @@ test.describe('Music · Map · Me shell', () => {
     await expect(audio).toHaveAttribute('data-retention-probe', 'same-element');
   });
 
+  test('document navigation rescue restores the same seek position paused, never autoplaying', async ({ page, context }) => {
+    const listener = await applySessionCookie(context, 'e2e-mmm-player-rescue@ihype.org', { profiles: [] });
+    const warmed = await seedPlayableStation({ fanUserId: listener.user.id, key: 'player-rescue' });
+    await context.addInitScript(() => {
+      try {
+        localStorage.setItem('ihype_cookie_consent', 'accepted');
+        if (!localStorage.getItem('ihype-global-media-player')) {
+          localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+        }
+      } catch { /* storage may be unavailable */ }
+    });
+
+    // Stall only a client RSC fetch; the real document navigation remains
+    // available so the header's 1.2s recovery is driven exactly as shipped.
+    let stalled = false;
+    await page.route((url) => url.pathname === '/app/me', async (route) => {
+      if (route.request().isNavigationRequest()) { await route.continue(); return; }
+      stalled = true;
+      await new Promise((resolve) => setTimeout(resolve, 3500));
+      await route.abort().catch(() => {});
+    });
+    await page.setViewportSize({ width: 393, height: 852 });
+    await page.goto(`/app/playlists/${warmed.playlistId}`);
+    await expect(page.locator('.mmm-frame:visible')).toHaveCount(1);
+    await page.getByRole('button', { name: `Play ${warmed.title}`, exact: true }).click();
+    const audio = page.locator('audio').first();
+    await expect.poll(() => audio.evaluate((element) => !(element as HTMLAudioElement).paused && (element as HTMLAudioElement).readyState >= 2)).toBe(true);
+    const pill = page.locator('.mmm-mini:visible');
+    await pill.locator('.mmm-mini-open').click();
+    const full = page.locator('.mmm-full:visible');
+    await full.getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect.poll(() => audio.evaluate((element) => (element as HTMLAudioElement).paused)).toBe(true);
+
+    const seek = full.getByRole('slider', { name: 'Seek' });
+    const seekBox = await seek.boundingBox();
+    expect(seekBox).not.toBeNull();
+    await seek.click({ position: { x: Math.round(seekBox!.width * 0.45), y: Math.round(seekBox!.height / 2) } });
+    await expect.poll(() => audio.evaluate((element) => (element as HTMLAudioElement).currentTime)).toBeGreaterThan(0.1);
+    const seconds = await audio.evaluate((element) => (element as HTMLAudioElement).currentTime);
+    await audio.evaluate((element) => { (element as HTMLAudioElement).dataset.retentionProbe = 'old-document'; });
+    await full.getByRole('button', { name: 'Shrink back to the mini player' }).click();
+    await page.locator('.adaptive-site-header .site-nav-links').getByRole('link', { name: 'Me', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp('/app/me(?:[?/#]|$)'));
+    expect(stalled).toBe(true);
+    await expect(pill.locator('.mmm-mini-title')).toHaveText(warmed.title);
+    await expect(audio).not.toHaveAttribute('data-retention-probe', 'old-document');
+    await expect.poll(async () => Math.abs(await audio.evaluate((element) => (element as HTMLAudioElement).currentTime) - seconds)).toBeLessThan(0.1);
+    await expect.poll(() => audio.evaluate((element) => (element as HTMLAudioElement).paused)).toBe(true);
+    expect(await page.evaluate(() => sessionStorage.getItem('ihype-player-navigation-rescue'))).toBeNull();
+    await pill.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect.poll(() => audio.evaluate((element) => !(element as HTMLAudioElement).paused)).toBe(true);
+  });
+
   /* The full player's HYPE, for the artist of the track that is PLAYING.
      Until 2026-09-22 the shell gated that control on NO track being loaded —
      `canHype = !currentTrack && …` — while the player can only be opened from

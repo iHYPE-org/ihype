@@ -18,6 +18,7 @@ import { useI18n } from '@/components/I18nProvider';
 import { resolvePlaybackFailure } from '@/lib/player-recovery';
 import { TrackLyrics } from '@/components/TrackLyrics';
 import { resolvePlaybackGain } from '@/lib/track-gain';
+import { PLAYER_NAVIGATION_RESCUE_EVENT, PLAYER_NAVIGATION_RESCUE_KEY, matchesPlayerNavigationRecovery, recoverySeek, type PlayerNavigationRecovery } from '@/lib/player-navigation-recovery';
 
 /* Loaded only when the public pages' player sheet opens (2026-09-24, DESIGN_SYNC
    row 513). Both render inside the `expanded &&` branch of SitePlayerDock,
@@ -162,6 +163,9 @@ function shuffleAfter<T>(arr: T[], fromIndex: number): T[] {
 }
 
 export function MediaPlayerProvider({ children }: { children: ReactNode }) {
+  const { data: memberSession, status: memberSessionStatus } = useSession();
+  const memberId = memberSession?.user?.id;
+  const [navigationRecovery, setNavigationRecovery] = useState<unknown>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const preloadRef = useRef<HTMLAudioElement | null>(null);
   const completedMediaIdsRef = useRef<Set<string>>(new Set());
@@ -238,6 +242,13 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
   // ── Restore persisted state ────────────────────────────────────────────────
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    // Consume on the first document mount, even for malformed or mismatched
+    // markers. It cannot become a general resume history on a later visit.
+    try {
+      const marker = window.sessionStorage.getItem(PLAYER_NAVIGATION_RESCUE_KEY);
+      window.sessionStorage.removeItem(PLAYER_NAVIGATION_RESCUE_KEY);
+      if (marker) setNavigationRecovery(JSON.parse(marker) as unknown);
+    } catch { /* storage unavailable or invalid */ }
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return;
     try {
@@ -270,6 +281,34 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     }, 500);
   }, [queue, currentIndex, currentTrack, repeatMode, isShuffle, playbackRate, isAutoplay, isMuted]);
+
+  // A hard navigation rescue destroys the audio element itself. The header
+  // signals this specific path synchronously, before window.location.assign.
+  // Snapshot the existing queue (rather than racing the debounce) and a
+  // short-lived seek marker. The marker has no URL, media bytes or credential.
+  useEffect(() => {
+    const capture = (event: Event) => {
+      try {
+        window.sessionStorage.removeItem(PLAYER_NAVIGATION_RESCUE_KEY);
+        const target: unknown = (event as CustomEvent<unknown>).detail;
+        const audio = audioRef.current;
+        if (memberSessionStatus !== 'authenticated' || !memberId || !currentTrack?.mediaId ||
+            currentTrack.adClipId || !audio || typeof target !== 'string' || !target.startsWith('/app/') ||
+            !Number.isFinite(audio.currentTime) || audio.currentTime <= 0 ||
+            audio.src !== resolveMediaUrl(currentTrack.url)) return;
+        const path = new URL(target, window.location.origin).pathname;
+        const payload: PersistedPlayerState = {
+          queue: queue.map(persistableTrack), currentIndex, currentTrack: persistableTrack(currentTrack),
+          repeatMode, isShuffle, playbackRate, isAutoplay, isMuted,
+        };
+        const marker: PlayerNavigationRecovery = { memberId, trackId: currentTrack.id, path, at: Date.now(), seconds: audio.currentTime };
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+        window.sessionStorage.setItem(PLAYER_NAVIGATION_RESCUE_KEY, JSON.stringify(marker));
+      } catch { /* a storage failure must never prevent the navigation */ }
+    };
+    window.addEventListener(PLAYER_NAVIGATION_RESCUE_EVENT, capture);
+    return () => window.removeEventListener(PLAYER_NAVIGATION_RESCUE_EVENT, capture);
+  }, [memberId, memberSessionStatus, currentTrack, queue, currentIndex, repeatMode, isShuffle, playbackRate, isAutoplay, isMuted]);
 
   /**
    * Build the boost graph, once, on the first track that needs it. Returns
@@ -608,6 +647,40 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
       audio.pause();
     }
   }, [currentTrack, isPlaying]);
+
+  // On the rescued destination, restore position once after metadata loads.
+  // Never set isPlaying here: the document has changed and the member must
+  // choose Play again. New visits, signout, track changes and expiry cannot
+  // use this marker.
+  useEffect(() => {
+    if (!navigationRecovery || memberSessionStatus === 'loading') return;
+    const audio = audioRef.current;
+    const discard = () => setNavigationRecovery(null);
+    if (memberSessionStatus !== 'authenticated' || !memberId || !currentTrack || !audio || isPlaying ||
+        !matchesPlayerNavigationRecovery(navigationRecovery, memberId, currentTrack.id, window.location.pathname, Date.now())) {
+      discard();
+      return;
+    }
+    const restore = () => {
+      if (audio.src === resolveMediaUrl(currentTrack.url) &&
+          matchesPlayerNavigationRecovery(navigationRecovery, memberId, currentTrack.id, window.location.pathname, Date.now())) {
+        const seconds = recoverySeek(navigationRecovery.seconds, audio.duration);
+        if (seconds !== null) {
+          try { audio.currentTime = seconds; setCurrentTime(seconds); } catch { /* media not seekable */ }
+        }
+      }
+      discard();
+    };
+    if (audio.readyState >= 1) restore();
+    else {
+      audio.addEventListener('loadedmetadata', restore, { once: true });
+      audio.addEventListener('error', discard, { once: true });
+    }
+    return () => {
+      audio.removeEventListener('loadedmetadata', restore);
+      audio.removeEventListener('error', discard);
+    };
+  }, [navigationRecovery, memberId, memberSessionStatus, currentTrack, isPlaying]);
 
   /* ── Ad impressions ─────────────────────────────────────────────────────────
      An advertising break that actually starts playing is what spends an
