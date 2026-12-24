@@ -345,7 +345,8 @@ test.describe('Public application smoke', () => {
         const releaseX = after.frames[Math.max(0, after.release - 1)]?.x ?? before.x;
         expect(after.frames.slice(after.release).some(frame =>
           Math.abs(frame.x - releaseX) > 1 && Math.abs(frame.x - after.end) > 1),
-          'release must continue native movement').toBe(true);
+          'release must continue native movement: ' + JSON.stringify({ width, direction, releaseX, end: after.end,
+            frames: after.frames.slice(after.release - 2).map(frame => Math.round(frame.x)) })).toBe(true);
         for (let i = 1; i < after.frames.length; i++) {
           const previous = after.frames[i - 1], current = after.frames[i];
           // A long CI scheduling gap may contain multiple browser frames.

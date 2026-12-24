@@ -117,6 +117,10 @@ export function PublicNavigation({ label, items }: { label: string; items: Item[
       scheduleSettle();
       return;
     }
+    // The manual mouse drag's programmatic release must finish with snap
+    // disabled; only restore snap at the already-centered position. Enabling
+    // it on pointerup lets the browser jump the remaining fraction instantly.
+    track.current?.removeAttribute('data-dragging');
     select(index);
     const user = intent.current === 'user';
     intent.current = 'sync';
@@ -222,6 +226,11 @@ export function PublicNavigation({ label, items }: { label: string; items: Item[
     // Touch uses the browser's scrolling and momentum, except when motion
     // has explicitly been disabled. Mouse/pen get equivalent drag support.
     if (event.pointerType === 'touch' && !reduced) return;
+    // A new drag can catch the previous release in flight. Cancel at its
+    // actual position while snap is disabled, rather than jumping back to
+    // the old center or letting an earlier animation outrun the pointer.
+    const list = track.current;
+    if (list?.dataset.dragging === 'true') list.scrollTo({ left: list.scrollLeft, behavior: 'auto' });
     drag.current = {
       id: event.pointerId, x: event.clientX, y: event.clientY,
       start: offset(), index: nearest(), axis: 'pending', reduced,
@@ -255,8 +264,11 @@ export function PublicNavigation({ label, items }: { label: string; items: Item[
     const start = drag.current;
     if (!start || event.pointerId !== start.id) return;
     drag.current = null;
-    track.current?.removeAttribute('data-dragging');
-    if (start.axis !== 'horizontal') return;
+    if (start.axis !== 'horizontal') {
+      if (track.current?.dataset.dragging === 'true') scheduleSettle();
+      return;
+    }
+    if (start.reduced) track.current?.removeAttribute('data-dragging');
     suppressClick.current = true;
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;

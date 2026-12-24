@@ -191,7 +191,7 @@ if (pages.length === 0) {
 
 const rows = [];
 for (const page of pages) {
-  const route = '/' + page.replace(/^src\/app\//, '').replace(/\/?page\.tsx$/, '').replace(/(^|\/)\([^/]+\)(?=\/|$)/g, '');
+  const route = '/' + page.replace(/^src\/app\//, '').replace(/\/?page\.tsx$/, '').split('/').filter(segment => !/^\([^/]+\)$/.test(segment)).join('/');
   const files = await closure(bySpecifier.get(page) ?? page);
   // A public route group's persistent shell is rendered for each of these
   // pages even though it is no longer imported by the page component itself.
