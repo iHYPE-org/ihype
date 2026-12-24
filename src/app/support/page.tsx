@@ -15,7 +15,7 @@ export default async function SupportPage({
 }) {
   const t = await getServerT();
   const params = await searchParams;
-  const feedbackModule = /^(map|discover|radio|dashboard|settings|community)$/.test(params.module ?? '')
+  const feedbackModule = /^(map|discover|radio|dashboard|settings|community)$/.test(params?.module ?? '')
     ? params?.module
     : undefined;
   return (
