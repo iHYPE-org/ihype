@@ -553,7 +553,7 @@ test.describe('Music · Map · Me shell', () => {
       if (surface === '/app/music/radio') {
         const trigger = page.getByRole('button', { name: /Sections in MUSIC: Radio/i });
         await trigger.focus();
-        await page.evaluate(() => window.addEventListener('keydown', event => { document.documentElement.dataset.playerShortcutProbe = String(event.defaultPrevented); }, { once: true }));
+        await page.evaluate(() => window.addEventListener('keydown', event => { setTimeout(() => { document.documentElement.dataset.playerShortcutProbe = String(event.defaultPrevented); }, 0); }, { once: true }));
         await page.keyboard.press('Space');
         await expect(page.locator('html')).toHaveAttribute('data-player-shortcut-probe', 'false');
         await expect(page.getByRole('tablist', { name: /Sections in MUSIC/i })).toBeVisible();
@@ -568,7 +568,7 @@ test.describe('Music · Map · Me shell', () => {
         await page.evaluate(() => {
           document.body.tabIndex = -1;
           document.body.focus();
-          window.addEventListener('keydown', event => { document.documentElement.dataset.playerShortcutProbe = String(event.defaultPrevented); }, { once: true });
+          window.addEventListener('keydown', event => { setTimeout(() => { document.documentElement.dataset.playerShortcutProbe = String(event.defaultPrevented); }, 0); }, { once: true });
         });
         await page.keyboard.press('Space');
         await expect(page.locator('html')).toHaveAttribute('data-player-shortcut-probe', 'true');
