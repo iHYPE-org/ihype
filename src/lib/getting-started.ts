@@ -7,26 +7,26 @@
  * each id through literal `t()` calls, because a lib that hands English to a
  * member surface renders untranslated (DESIGN_SYNC row 425).
  *
- * Which guide a member gets is decided by the profiles they OWN, not by the
- * session role: an artist or venue page is what has information to fill in,
- * and it is the owner of one who most needs to be quick about it. A member who
- * owns both sees the venue guide first only when they own no artist page —
- * the first-created creator profile wins, the rule `/welcome` already uses.
+ * Guides follow owned creator profiles and the advertiser account row, never
+ * a mutable session role. The first-created creator remains the default;
+ * the existing popup offers other available role guides in place.
  *
  * `done` is `null` for a step that has no measurable end (a fan's "find
  * music"), so the popup draws a number rather than a tick that could never
  * light. A creator step is done only on a fact the database holds.
  */
 
-export type GuideRole = 'FAN' | 'ARTIST' | 'VENUE';
+export type GuideRole = 'FAN' | 'ARTIST' | 'VENUE' | 'ADVERTISER';
+export type GuideVerification = 'UNVERIFIED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
 
 export type GuideSummary = {
   role: GuideRole;
-  /** The creator profile the guide is about; null for a fan. */
+  /** The creator profile the guide is about; null for a fan or advertiser. */
   profile: { id: string; slug: string; name: string } | null;
   hasPhoto: boolean;
   hasBio: boolean;
-  trackCount: number;
+  trackCount: number | null;
+  verificationStatus: GuideVerification | null;
   /** Venue: an address, a city and a capacity are all on the page. */
   hasVenueDetails: boolean;
   /** Venue: Stripe setup finished, so it can take a charge. */
@@ -35,13 +35,16 @@ export type GuideSummary = {
       artist needs no Stripe account since 2026-09-27 (row 528): the venue
       pays each act directly under the split agreement the act signs. */
   payoutMethodSet: boolean;
-  /** Shows naming this profile as headliner or venue, cancelled ones excluded. */
-  showCount: number;
+  /** Created or booked shows; for venues, only published/approved shows. */
+  showCount: number | null;
   /** The guided setup wizard reported finishing. */
   onboarded: boolean;
 };
 
 export type GuideStepId =
+  | 'creator-verification'
+  | 'advertiser-dashboard'
+  | 'advertiser-terms'
   | 'artist-about'
   | 'artist-track'
   | 'artist-payouts'
@@ -58,7 +61,7 @@ export type GuideStepId =
   | 'fan-quiz'
   | 'fan-experience';
 
-export type GuideStep = { id: GuideStepId; href: string; done: boolean | null };
+export type GuideStep = { id: GuideStepId; href: string; done: boolean | null; reviewStatus?: GuideVerification | null };
 
 export type Guide = {
   role: GuideRole;
@@ -72,8 +75,27 @@ function editorHref(profileId: string, section: string): string {
   return `/app/me/profiles?profile=${encodeURIComponent(profileId)}&editor=${section}`;
 }
 
+export type NamedGuide = { guide: Guide; name: string | null };
+
+/** Keep creator-first default stable while allowing a member to select other owned roles. */
+export function orderedGuides(creators: { entry: NamedGuide; createdAt: Date }[], advertiser: NamedGuide | null, fan: NamedGuide): NamedGuide[] {
+  return [...creators].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+    .map(({ entry }) => entry).concat(advertiser ? [advertiser, fan] : [fan]);
+}
+
 export function buildGuide(summary: GuideSummary): Guide {
   const { role, profile } = summary;
+
+  if (role === 'ADVERTISER') {
+    return {
+      role, wizardHref: null,
+      // Neither visiting the dashboard nor spending money is a required task.
+      steps: [
+        { id: 'advertiser-dashboard', href: '/app/me/advertising', done: null },
+        { id: 'advertiser-terms', href: '/info?tab=terms', done: null },
+      ],
+    };
+  }
 
   if (role === 'FAN' || !profile) {
     return {
@@ -94,6 +116,12 @@ export function buildGuide(summary: GuideSummary): Guide {
     ? null
     : `/app/me/${role === 'VENUE' ? 'venues' : 'artists'}/${encodeURIComponent(profile.slug)}/onboarding`;
   const about = summary.hasPhoto && summary.hasBio;
+  const verification: GuideStep = {
+    id: 'creator-verification', href: `/verify?profileId=${encodeURIComponent(profile.id)}`,
+    done: summary.verificationStatus === 'VERIFIED', reviewStatus: summary.verificationStatus,
+  };
+  const hasTracks = summary.trackCount === null ? null : summary.trackCount > 0;
+  const hasShows = summary.showCount === null ? null : summary.showCount > 0;
 
   if (role === 'VENUE') {
     return {
@@ -101,9 +129,10 @@ export function buildGuide(summary: GuideSummary): Guide {
       wizardHref,
       steps: [
         { id: 'venue-about', href: editorHref(profile.id, 'about'), done: about },
+        verification,
         { id: 'venue-details', href: editorHref(profile.id, 'eventinfo'), done: summary.hasVenueDetails },
         { id: 'venue-payouts', href: '/app/me/payouts?tab=settings', done: summary.payoutsReady },
-        { id: 'venue-event', href: '/app/me/events/new', done: summary.showCount > 0 },
+        { id: 'venue-event', href: '/app/me/events/new', done: hasShows },
         { id: 'venue-demand', href: '/app/me/booking', done: null },
       ],
     };
@@ -114,9 +143,10 @@ export function buildGuide(summary: GuideSummary): Guide {
     wizardHref,
     steps: [
       { id: 'artist-about', href: editorHref(profile.id, 'about'), done: about },
-      { id: 'artist-track', href: editorHref(profile.id, 'media'), done: summary.trackCount > 0 },
+      verification,
+      { id: 'artist-track', href: editorHref(profile.id, 'media'), done: hasTracks },
       { id: 'artist-payouts', href: '/app/me/payouts?tab=settings', done: summary.payoutMethodSet },
-      { id: 'artist-show', href: '/app/me/events/new', done: summary.showCount > 0 },
+      { id: 'artist-show', href: '/app/me/events/new', done: hasShows },
     ],
   };
 }
@@ -137,6 +167,8 @@ export function guideProgress(guide: Guide): { done: number; total: number } {
 export function guideHiddenKey(userId: string): string {
   return `ihype:getting-started:hidden:${userId}`;
 }
-export const GUIDE_SEEN_THIS_SESSION_KEY = 'ihype:getting-started:seen';
+export function guideSeenKey(userId: string): string {
+  return `ihype:getting-started:seen:${userId}`;
+}
 /** `?guide=1` on any /app URL reopens the guide (the ME info row links it). */
 export const GUIDE_OPEN_PARAM = 'guide';
