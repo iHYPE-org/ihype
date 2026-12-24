@@ -18,7 +18,7 @@ export default async function ArtistVenueSiteCreator({
   const { profileId } = await params;
   const profile = await db.profile.findUnique({
     where: { id: profileId },
-    select: { ownerId: true, type: true },
+    select: { ownerId: true, type: true, owner: { select: { email: true, emailVerified: true } } },
   });
   if (!profile || !['ARTIST', 'VENUE'].includes(profile.type) || !canManageOwnedResource(session, profile.ownerId)) notFound();
   const profiles = await db.profile.findMany({
@@ -26,5 +26,5 @@ export default async function ArtistVenueSiteCreator({
     select: { id: true, name: true, type: true },
     orderBy: [{ name: 'asc' }, { id: 'asc' }],
   });
-  return <ProfileSiteBuilder key={profileId} profileId={profileId} profiles={profiles} />;
+  return <ProfileSiteBuilder key={profileId} profileId={profileId} profiles={profiles} fanMail={session.user.id === profile.ownerId ? { replyEmail: profile.owner.emailVerified ? profile.owner.email : null } : null} />;
 }
