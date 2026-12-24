@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useI18n } from '@/components/I18nProvider';
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { DEFAULT_SITE_CONFIG, DEFAULT_SITE_FRAME, SITE_GRAPHIC_FIELD, isSafeSiteContactUrl, isSafeSiteUrl, parseHousePlaylistUrl, orderedSiteSections, moveSiteSection, siteBackgroundImage, siteVideoEmbed, siteHasChanges, profileSiteShareCard, publishSiteSection, sitePreviewAudiences, siteSectionLabels, siteHeroLayouts, sitePrimaryActions, siteThemes, type SiteAction, type SiteConfig, type SiteFrame, type SiteGraphicTarget, type SiteSectionId } from '@/lib/profile-site';
+import { FanMailButton } from '@/components/FanMailButton';
 import { SiteStarterLayouts } from '@/components/SiteStarterLayouts';
 import { SiteMediaSettings } from '@/components/SiteMediaSettings';
 import { SiteBackgroundSelect } from '@/components/SiteBackgroundSelect';
@@ -26,7 +27,7 @@ type OwnerVideo = {
 type SavedSite = { site: SiteConfig; revision: string | null; hasPublished: boolean; canUndo?: boolean; draftDiffers: boolean; draftSavedAt?: string | null; draftHistory?: { id: string; savedAt: string }[] };
 type SitePayload = SavedSite & { profile: OwnerProfile; content: SitePreviewContent | null };
 type VideoPayload = { videos: OwnerVideo[]; enabled: boolean };
-export function ProfileSiteBuilder({ profileId, profiles }: { profileId: string; profiles: { id: string; name: string; type: string }[] }) {
+export function ProfileSiteBuilder({ profileId, profiles, fanMail }: { profileId: string; profiles: { id: string; name: string; type: string }[]; fanMail: { replyEmail: string | null } | null }) {
   const router = useRouter();
   const [viewMode, setViewMode] = useState<'admin' | 'user'>('admin');
   const { t, locale } = useI18n();
@@ -427,10 +428,10 @@ export function ProfileSiteBuilder({ profileId, profiles }: { profileId: string;
           <button type="button" aria-pressed={viewMode === 'user'} disabled={editingLocked || uploading} onClick={() => void saveSite('draft', true)}>{t('siteBuilder.userView', 'User view')}</button>
           <button type="button" aria-pressed={viewMode === 'admin'} onClick={() => { setViewMode('admin'); setPreviewUrl(''); }}>{t('siteBuilder.pageAdmin', 'Page admin')}</button>
         </div>
-        {profiles.filter(item => item.type === profile.type).length > 1 && <label className="ih-builder-profile-picker">
+        {profiles.length > 1 && <label className="ih-builder-profile-picker">
           {t('siteBuilder.chooseProfile', 'Choose profile')}
           <select value={profileId} disabled={hasUnsavedChanges || editingLocked || uploading} onChange={event => router.push(`/app/me/sites/${encodeURIComponent(event.currentTarget.value)}`)}>
-            {profiles.filter(item => item.type === profile.type).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            {profiles.map(item => <option key={item.id} value={item.id}>{item.name} · {item.type === 'ARTIST' ? t('siteBuilder.artistType', 'Artist') : t('siteBuilder.venueType', 'Venue')}</option>)}
           </select>
         </label>}
         {hasUnsavedChanges && <p className="ih-builder-mode-hint">{t('siteBuilder.saveBeforeSwitching', 'Save your changes before switching profiles.')}</p>}
@@ -542,6 +543,12 @@ export function ProfileSiteBuilder({ profileId, profiles }: { profileId: string;
           <button type="button" onClick={copyPublicLink}>{t('siteBuilder.copyLink', 'Copy link')}</button>
         </div>
       )}
+      {fanMail && <section className="ih-builder-editor" aria-label={t('artistsSlugDashboardPage.sendFanMail', 'Email my followers')}>
+        <h2>{t('artistsSlugDashboardPage.sendFanMail', 'Email my followers')}</h2>
+        <p>{t('fanMailButton.hint', 'This emails everyone currently following you (with notifications on). Limited to once every 7 days.')}</p>
+        <FanMailButton profileId={profile.id} senderName={profile.name} replyEmail={fanMail.replyEmail}
+          label={t('artistsSlugDashboardPage.sendFanMail', 'Email my followers')} />
+      </section>}
       <div className="ih-builder-grid">
         <details className="ih-builder-editor ih-builder-appearance" id="ih-builder-appearance">
           <summary>{t('siteBuilder.appearancePanel', 'Appearance')}</summary>

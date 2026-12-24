@@ -75,6 +75,18 @@ test.describe('One-page site navigation and privacy', () => {
     const [artist, venue] = seeded.profiles;
     await page.goto(`/app/me/sites/${artist.id}`);
     await expect(page.getByRole('button', { name: 'Artist', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    const canvas = page.getByRole('region', { name: 'Page canvas' });
+    await canvas.getByRole('button', { name: 'Phone', exact: true }).click();
+    await expect(canvas.locator('.ih-builder-canvas')).toHaveAttribute('data-canvas-size', 'phone');
+    await canvas.getByRole('button', { name: 'Desktop', exact: true }).click();
+    await expect(canvas.locator('.ih-builder-canvas')).toHaveAttribute('data-canvas-size', 'desktop');
+    const addContact = canvas.getByRole('button', { name: 'Add section: Contact us' });
+    await expect(addContact).toBeVisible();
+    await addContact.click();
+    const hideContact = canvas.getByRole('button', { name: 'Hide section: Contact us' });
+    await expect(hideContact).toHaveAttribute('aria-pressed', 'true');
+    await hideContact.click();
+    await expect(canvas.getByRole('button', { name: 'Add section: Contact us' })).toHaveAttribute('aria-pressed', 'false');
     await page.getByText('Appearance', { exact: true }).click();
     await page.getByLabel('Headline or tagline').fill('Artist draft headline');
     await expect(page.getByRole('button', { name: 'Venue', exact: true })).toBeDisabled();
@@ -131,6 +143,10 @@ test.describe('One-page site navigation and privacy', () => {
     await expect(page).toHaveURL(new RegExp(`/app/me/sites/${artist.id}$`));
     await expect(page.getByRole('heading', { name: /Website \+ Video/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /Back to profiles/i })).toBeVisible();
+    const fanMail = page.getByRole('region', { name: 'Email my followers' });
+    await fanMail.getByRole('button', { name: 'Email my followers', exact: true }).click();
+    await expect(fanMail.getByText(/Follower email addresses are private\./)).toBeVisible();
+    await fanMail.getByRole('button', { name: 'Cancel', exact: true }).click();
     // The workspace backstop must not add a conflicting second back link.
     await expect(page.locator('.mmm-me-route-back')).toHaveCount(0);
     await page.getByText('Manage your profile', { exact: true }).click();
@@ -156,6 +172,7 @@ test.describe('One-page site navigation and privacy', () => {
     await expect(preview.getByRole('heading', { level: 1 })).toHaveText(artist.name);
     await expect(preview.locator('.ih-site:visible')).toContainText('A new sound. Every night.');
     await expect(preview.locator('#contact')).toHaveCount(0);
+    await expect(preview.getByRole('button', { name: 'Email my followers', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Page admin', exact: true }).click();
     await publishWebsite(page);
     await expect(page.locator(`.ih-builder-live a[href="/site/${artist.slug}"]:visible`)).toBeVisible();
@@ -172,6 +189,7 @@ test.describe('One-page site navigation and privacy', () => {
       await phone.goto(sharedUrl, { waitUntil: 'domcontentloaded' });
       await expect(phone.locator('.ih-site h1:visible')).toHaveText(artist.name);
       await expect(phone.locator('#contact')).toHaveCount(0);
+      await expect(phone.getByRole('button', { name: 'Email my followers', exact: true })).toHaveCount(0);
       await phone.waitForFunction(() => performance.getEntriesByName('first-contentful-paint').length > 0);
     } finally {
       await guest.close();
@@ -431,6 +449,10 @@ test.describe('One-page site navigation and privacy', () => {
       const visitor = await guest.newPage();
       for (const { ownerPage, profile } of [{ ownerPage: page, profile: artist }, { ownerPage: venuePage, profile: venue }]) {
         await ownerPage.goto(`/app/me/sites/${profile.id}`);
+        if (profile.type === 'ARTIST') {
+          await ownerPage.getByText('Website content and media', { exact: true }).click();
+          await ownerPage.getByLabel('Keep the latest published track in a bottom player').check();
+        }
         await publishWebsite(ownerPage);
         await visitor.goto(`/site/${profile.slug}`);
         const site = visitor.locator('.ih-site:visible');
@@ -445,6 +467,17 @@ test.describe('One-page site navigation and privacy', () => {
 
         if (profile.type === 'ARTIST') {
           const audio = site.locator('#music audio');
+          const player = site.locator('.ih-site-bottom-player');
+          await expect(player).toBeVisible();
+          const expandPlayer = player.getByRole('button', { name: /Open player/ });
+          await expect(expandPlayer).toHaveAttribute('aria-expanded', 'false');
+          await expect(expandPlayer).toHaveAttribute('aria-controls', /.+/);
+          await expandPlayer.click();
+          await expect(player.getByRole('button', { name: /Close/ }).first()).toHaveAttribute('aria-expanded', 'true');
+          await expect(player.getByText('Playing queue')).toBeVisible();
+          await expect(player.getByRole('button', { name: 'Previous track' })).toBeDisabled();
+          await expect(player.getByRole('button', { name: 'Next track' })).toBeDisabled();
+          await expect(player.getByRole('button', { name: `${trackTitle} · Now playing`, exact: true })).toHaveAttribute('aria-current', 'true');
           await expect(audio).toHaveAccessibleName(`Play ${trackTitle}`);
           await audio.evaluate(async element => { await (element as HTMLAudioElement).play(); });
           await expect.poll(() => audio.evaluate(element => (element as HTMLAudioElement).currentTime))
@@ -497,4 +530,49 @@ test.describe('One-page site navigation and privacy', () => {
   });
 });
 
-
+test('My Pages opens the editor and protects unsaved changes when switching profiles', async ({ page, context }) => {
+  const seeded = await applySessionCookie(context, `e2e-pages-switch-${RUN}@example.test`, {
+    profiles: [
+      { type: 'ARTIST', verified: true, name: 'Switch artist' },
+      { type: 'VENUE', verified: true, name: 'Switch venue' },
+    ],
+  });
+  await page.goto(`/app/me/profiles?profile=${seeded.profiles[0].id}`);
+  const headline = page.getByPlaceholder('e.g. Indie rock from Portland');
+  await expect(headline).toBeVisible();
+  await headline.fill('Unsaved change');
+  page.once('dialog', dialog => dialog.dismiss());
+  await page.getByRole('button', { name: /Switch venue/ }).click();
+  await expect(headline).toHaveValue('Unsaved change');
+  // A submitted save may settle after switching to the other keyed editor.
+  // Hold the source profile's response without touching real data.
+  let releaseSave!: () => void;
+  const saveGate = new Promise<void>(resolve => { releaseSave = resolve; });
+  await page.route('**/api/profile-editor', async route => {
+    if (route.request().method() !== 'PATCH') return route.continue();
+    await saveGate;
+    await route.fulfill({ json: {} });
+  });
+  try {
+    const pendingRequest = page.waitForRequest(request => request.url().endsWith('/api/profile-editor') && request.method() === 'PATCH');
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+    const request = await pendingRequest;
+    expect(request.postDataJSON().profileId).toBe(seeded.profiles[0].id);
+    page.once('dialog', dialog => dialog.accept());
+    await page.getByRole('button', { name: /Switch venue/ }).click();
+    await expect(page.getByText(/EDITING · Switch venue/i)).toBeVisible();
+    await expect(headline).toBeVisible();
+    await headline.fill('Venue draft');
+    const savedResponse = page.waitForResponse(response => response.url().endsWith('/api/profile-editor') && response.request().method() === 'PATCH');
+    releaseSave();
+    await (await savedResponse).finished();
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    page.once('dialog', dialog => dialog.dismiss());
+    await page.getByRole('button', { name: /Switch artist/ }).click();
+    await expect(page.getByText(/EDITING · Switch venue/i)).toBeVisible();
+    await expect(headline).toHaveValue('Venue draft');
+  } finally {
+    releaseSave();
+    await page.unroute('**/api/profile-editor');
+  }
+});
