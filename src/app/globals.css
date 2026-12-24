@@ -5120,7 +5120,7 @@ html.native-ios { --safe-top: 0px; }
    and a rule that fades from one brand colour into another is decoration
    pretending to be structure. `--hair-100` is what every other rule in this
    product separates a header from a page with. */
-.fan-entry::before {
+.fan-entry-anonymous::before {
   content: "";
   position: absolute;
   inset: 74px 0 auto;
@@ -5210,14 +5210,14 @@ html.native-ios { --safe-top: 0px; }
   text-underline-offset: 5px;
 }
 .fan-entry-secondary:hover { color: var(--fan-entry-paper); }
-body:has(.fan-entry) { background: var(--bg); }
-body:has(.fan-entry) .adaptive-site-header,
-body:has(.fan-entry) .site-background,
-body:has(.fan-entry) .site-dock,
-body:has(.fan-entry) .ihype-cookie-consent,
-body:has(.fan-entry) .site-shell > footer { display: none !important; }
-body:has(.fan-entry) .site-shell { padding: 0 !important; }
-body:has(.fan-entry) #main-content { width: 100%; }
+.fan-entry-member { min-height: 0; }
+body:has(.fan-entry-anonymous) { background: var(--bg); }
+body:has(.fan-entry-anonymous) .adaptive-site-header,
+body:has(.fan-entry-anonymous) .site-background,
+body:has(.fan-entry-anonymous) .site-dock,
+body:has(.fan-entry-anonymous) .site-shell > footer { display: none !important; }
+body:has(.fan-entry-anonymous) .site-shell { padding: 0 !important; }
+body:has(.fan-entry-anonymous) #main-content { width: 100%; }
 
 /* The fourteen `html[data-theme="light"] .fan-entry*` rules that used to sit
    here are GONE, and their absence is the fix rather than a side effect of it.
@@ -5239,7 +5239,7 @@ body:has(.fan-entry) #main-content { width: 100%; }
   .fan-entry-copy h1 { max-width: 12ch; }
 }
 @media (max-width: 680px) {
-  .fan-entry::before { top: 64px; }
+  .fan-entry-anonymous::before { top: 64px; }
   .fan-entry-header { height: 64px; padding: 8px 12px; }
   .fan-entry-nav { gap: 8px; }
   .fan-entry-nav a { min-height: 44px; font-size: 0.9375rem; }
