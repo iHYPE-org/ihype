@@ -21,20 +21,27 @@
   justify-self: center;
 }
 
-.fan-entry .fan-entry-account-pill {
-  min-width: 0;
-  max-width: 100%;
-  width: fit-content;
-  box-sizing: border-box;
+.fan-entry .fan-entry-account {
+  position: relative;
   justify-self: end;
-  gap: 0;
-  display: grid;
-  grid-template-columns: auto auto;
-  padding: 2px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card, 18px);
-  background: var(--bg-2);
+  min-width: 0;
 }
+.fan-entry .fan-entry-account-popover {
+  position: absolute;
+  inset-block-start: calc(100% + 8px);
+  inset-inline-end: 0;
+  box-sizing: border-box;
+  width: min(280px, calc(100vw - 24px));
+  padding: 8px;
+  gap: 4px;
+  background: var(--bg-2);
+  border: 1px solid var(--hair-100);
+  border-radius: var(--radius-card, 18px);
+  box-shadow: 0 8px 24px var(--hair-100);
+  display: grid;
+  z-index: 100;
+}
+.fan-entry .fan-entry-account-popover[hidden] { display: none; }
 
 .fan-entry .nav-a11y-button-compact {
   position: relative;
@@ -75,23 +82,10 @@
   box-shadow: 0 1px 2px var(--hair-100);
   border-radius: calc(var(--radius-card, 18px) - 3px);
 }
-.fan-entry .fan-entry-join-short { display: none; }
 @media (max-width: 880px) {
   .fan-entry .fan-entry-header { min-height: 62px; padding: 8px 12px; }
   .fan-entry .a11y-panel:not(.a11y-panel-inline) { left: 12px; right: 12px; }
   .fan-entry .fan-entry-logo .ihype-mark { --ihype-mark-size: clamp(16px, 5vw, 24px) !important; }
-  .fan-entry .fan-entry-account-pill {
-    grid-template-columns: minmax(44px, 1fr) minmax(44px, 1fr);
-    width: min(100%, 148px);
-  }
-  .fan-entry .fan-entry-nav a { width: 100%; padding-inline: 3px; }
-  .fan-entry .fan-entry-join-full { display: none; }
-  .fan-entry .fan-entry-join-short { display: inline; }
-}
-/* At extreme zoom, let the account strip flow onto a second row. */
-@media (max-width: 285px) {
-  .fan-entry .fan-entry-header { row-gap: 4px; }
-  .fan-entry .fan-entry-account-pill { grid-column: 1 / -1; justify-self: center; width: 100%; }
 }
 
 .fan-entry .fan-entry-section {
@@ -105,9 +99,12 @@
   padding: 8px 12px 0;
 }
 .fan-entry .fan-entry-subnav ul {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  max-width: 536px;
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+  max-width: 900px;
   box-sizing: border-box;
   margin: 0 auto;
   padding: 3px;
@@ -117,7 +114,7 @@
   background: var(--bg-2);
   list-style: none;
 }
-.fan-entry .fan-entry-subnav li { min-width: 0; }
+.fan-entry .fan-entry-subnav li { flex: 0 0 auto; }
 .fan-entry .fan-entry-subnav a {
   display: flex;
   align-items: center;
@@ -125,11 +122,11 @@
   text-align: center;
   box-sizing: border-box;
   min-height: 48px;
-  padding: 4px 8px;
+  padding: 4px 12px;
   font-size: 0.9375rem;
   font-weight: 650;
   line-height: 1.2;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
   color: var(--ink-2);
   border-radius: calc(var(--radius-card, 18px) - 4px);
   text-decoration: none;

@@ -1,11 +1,11 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useI18n } from '@/components/I18nProvider';
 
-import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { infoTabLabel } from '@/lib/i18n-enum-labels';
 import { formatDate } from '@/lib/format-locale';
 import { LEGAL_LAST_UPDATED, PRIVACY, TERMS } from '@/lib/legal-document';
@@ -38,66 +38,21 @@ function InfoTabs({ trustPanel, transparencyPanel }: InfoTabsProps) {
   const rawTab = searchParams.get('tab');
   const wantsPrivacy = rawTab === 'privacy';
   const paramTab = wantsPrivacy ? 'terms' : rawTab;
-  const urlTab = TABS.find((tab) => tab.id === paramTab)?.id ?? 'trust';
-  const [tab, setTab] = useState<TabId>(urlTab);
+  const tab = TABS.find((item) => item.id === paramTab)?.id ?? 'trust';
   const { t, locale } = useI18n();
+  const tabLabel = (id: TabId) => infoTabLabel(t, TABS.find((item) => item.id === id)!.label);
 
-  // Arriving at /info?tab=privacy from somewhere else on /info is a soft nav:
-  // the route is unchanged, so React keeps this component mounted and the
-  // useState initialiser above never runs again. Without this the tab silently
-  // stays where it was — which is what the charter tab's own "Privacy Policy"
-  // link did.
-  useEffect(() => {
-    setTab(urlTab);
-  }, [paramTab, urlTab]);
-
-  // Wait until the terms panel is visible on same-page navigation.
+  // The combined public rail uses real links. Keep the legacy privacy URL
+  // landing at the privacy clauses after the selected document renders.
   useEffect(() => {
     if (wantsPrivacy && tab === 'terms') {
       document.getElementById('legal-privacy')?.scrollIntoView({ block: 'start' });
     }
   }, [wantsPrivacy, tab]);
 
-  const activeIndex = TABS.findIndex((tb) => tb.id === tab);
-  const tabLabel = (i: number) => infoTabLabel(t, TABS[i].label);
-
-  // Roving focus, per the design system's ARIA-patterns card: a tablist is one
-  // tab stop and the arrow keys move within it. Home/End jump to the ends.
-  const onTabKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
-    const delta = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
-    let next = -1;
-    if (delta !== 0) next = (activeIndex + delta + TABS.length) % TABS.length;
-    else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = TABS.length - 1;
-    if (next < 0) return;
-    event.preventDefault();
-    setTab(TABS[next].id);
-    document.getElementById(`legal-tab-${TABS[next].id}`)?.focus();
-  };
-
   return (
     <div className="legal-wrap">
-      {/* The selected tab names the document visually. Preserve a real page
-          heading for assistive technology and native browser printing. */}
-      <h1 className="legal-h1 sr-only">{tabLabel(activeIndex)}</h1>
-      <div className="legal-seg" role="tablist" aria-label={t('fanFirstLanding.transparency', 'Transparency')}>
-        {TABS.map((tb, i) => (
-          <button
-            key={tb.id}
-            id={`legal-tab-${tb.id}`}
-            role="tab"
-            type="button"
-            aria-selected={tab === tb.id}
-            aria-controls={`legal-panel-${tb.id}`}
-            tabIndex={tab === tb.id ? 0 : -1}
-            className={`legal-seg-btn${tab === tb.id ? ' active' : ''}`}
-            onClick={() => setTab(tb.id)}
-            onKeyDown={onTabKeyDown}
-          >
-            {tabLabel(i)}
-          </button>
-        ))}
-      </div>
+      <h1 className="legal-h1 sr-only">{tabLabel(tab)}</h1>
 
       {/* The policies are translated into 12 locales and only one of them is
           the text that binds. Specified by `templates/legal/` (`lgTransNotice`)
@@ -108,15 +63,15 @@ function InfoTabs({ trustPanel, transparencyPanel }: InfoTabsProps) {
         </div>
       )}
 
-      <div className={`legal-doc${tab === 'trust' ? ' active' : ''}`} role="tabpanel" id="legal-panel-trust" aria-labelledby="legal-tab-trust">
+      <div className={`legal-doc${tab === 'trust' ? ' active' : ''}`} role="region" id="legal-panel-trust" aria-label={tabLabel('trust')}>
         {trustPanel}
       </div>
 
-      <div className={`legal-doc${tab === 'transparency' ? ' active' : ''}`} role="tabpanel" id="legal-panel-transparency" aria-labelledby="legal-tab-transparency">
+      <div className={`legal-doc${tab === 'transparency' ? ' active' : ''}`} role="region" id="legal-panel-transparency" aria-label={tabLabel('transparency')}>
         {transparencyPanel}
       </div>
 
-      <div className={`legal-doc legal-doc-prose${tab === 'terms' ? ' active' : ''}`} role="tabpanel" id="legal-panel-terms" aria-labelledby="legal-tab-terms">
+      <div className={`legal-doc legal-doc-prose${tab === 'terms' ? ' active' : ''}`} role="region" id="legal-panel-terms" aria-label={tabLabel('terms')}>
         <p className="legal-updated">{t('mmmLegal.lastUpdatedLabel', 'Last updated')} {formatDate(locale, new Date(`${LEGAL_LAST_UPDATED}T12:00:00Z`), { dateStyle: 'long', timeZone: 'UTC' })}</p>
         {/* The clauses are English on every locale; the notice about that is
             the translated part. Same text and same reasoning as the signed-in
@@ -145,7 +100,7 @@ function InfoTabs({ trustPanel, transparencyPanel }: InfoTabsProps) {
         <p><a href="mailto:admin@ihype.org">admin@ihype.org</a></p>
       </div>
 
-      <div className={`legal-doc legal-doc-prose${tab === 'charter' ? ' active' : ''}`} role="tabpanel" id="legal-panel-charter" aria-labelledby="legal-tab-charter">
+      <div className={`legal-doc legal-doc-prose${tab === 'charter' ? ' active' : ''}`} role="region" id="legal-panel-charter" aria-label={tabLabel('charter')}>
         <h2>{t('legalPage.charter.problemTitle', 'The problem we built this to fix')}</h2>
         <p>{t('legalPage.charter.problemBody', "We built iHYPE after living this problem as a band that went to New York City to try to make it. We had to pay to play, accept exposure-only gigs, find fans ourselves, find venues ourselves, and watch everyone take a piece. That system asks musicians to do every job except make music, while fans still struggle to discover them. iHYPE connects local discovery, genuine fan demand, booking, and ticket income so artists, venues, and DJs can spend less time fighting the system and more time building the scene.")}</p>
         <h2>{t('legalPage.charter.constraintTitle', 'The founding constraint')}</h2>
@@ -203,7 +158,7 @@ function InfoTabs({ trustPanel, transparencyPanel }: InfoTabsProps) {
         </p>
       </div>
 
-      <div className={`legal-doc legal-doc-prose${tab === 'dmca' ? ' active' : ''}`} role="tabpanel" id="legal-panel-dmca" aria-labelledby="legal-tab-dmca">
+      <div className={`legal-doc legal-doc-prose${tab === 'dmca' ? ' active' : ''}`} role="region" id="legal-panel-dmca" aria-label={tabLabel('dmca')}>
         <h2>{t('legalPage.dmca.title', 'DMCA & copyright takedown')}</h2>
         <p>{t('legalPage.dmca.intro', 'iHYPE is built for independent music, so rights handling is clear and serious. Do not upload songs, artwork, samples, or logos unless you own them or have permission to use them on iHYPE. Uploads are screened by AI on submission, and rights holders can report unauthorized media at any time.')}</p>
         <h2>{t('legalPage.dmca.howToFileTitle', 'How to file a takedown')}</h2>
@@ -224,17 +179,6 @@ function InfoTabs({ trustPanel, transparencyPanel }: InfoTabsProps) {
            measure below — a caveat about the whole page, not a section of one. */
         .legal-trans-notice { border: 1px solid var(--line); border-radius: var(--radius-card, 18px); background: rgba(var(--surface-tint-rgb),.04); padding: 14px 16px; margin-bottom: 2rem; }
         .legal-trans-notice p { font-size: 0.9375rem; color: var(--ink-2); line-height: 1.6; margin: 0; }
-        /* A deliberate grid, not a large padded card. Terms spans the two
-           mobile columns; all five targets stay readable and keyboard-operable. */
-        .legal-seg { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; width: 100%; padding: 0; margin: 0 0 16px; box-sizing: border-box; }
-        .legal-seg-btn { min-width: 0; min-height: 48px; padding: 6px 8px; border: 1px solid var(--hair-100); border-radius: var(--radius-card, 18px); background: var(--bg); color: var(--ink-2); font-family: var(--f-d); font-weight: 650; font-size: 0.9375rem; cursor: pointer; transition: color .15s, background .15s, border-color .15s; white-space: normal; overflow-wrap: anywhere; line-height: 1.25; display: flex; align-items: center; justify-content: center; text-align: center; }
-        @media (max-width: 640px) {
-          .legal-seg { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-          #legal-tab-terms { grid-column: 1 / -1; }
-        }
-        .legal-seg-btn.active { background: rgba(var(--accent-rgb),.08); border-color: var(--accent-text); color: var(--accent-text); font-weight: 750; }
-        @media (prefers-reduced-motion: reduce) { .legal-seg-btn { transition: none; } }
-        html.a11y-reduce-motion .legal-seg-btn { transition: none; }
         /* /info nests the shared marketing panels. Remove the double hero
            padding/gap here only, not from the standalone public pages. */
         .legal-wrap .lp-wrap { padding: 0; gap: 24px; }
@@ -244,8 +188,14 @@ function InfoTabs({ trustPanel, transparencyPanel }: InfoTabsProps) {
         .legal-wrap .lp-hype-eyebrow { margin: 0; }
         .legal-wrap .org-facts { margin: 0; }
         .legal-wrap .lp-stats { margin: 0; }
-        .legal-wrap .transparency-report .lp-stats { gap: 8px; }
-        .legal-wrap .transparency-report .lp-stat { padding: 12px; border: 1px solid var(--hair-100); border-radius: var(--radius-card, 18px); background: var(--bg-2); min-width: 0; }
+        .legal-wrap .transparency-report .lp-stats { gap: 0 24px; grid-template-columns: repeat(2,minmax(0,1fr)); grid-template-rows: repeat(3,auto); grid-auto-flow: column; padding: 8px 12px; border: 1px solid var(--hair-100); border-radius: var(--radius-card,18px); background: var(--bg-2); }
+        .legal-wrap .transparency-report .lp-stat { flex-direction: row-reverse; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--hair-100); min-width: 0; }
+        .legal-wrap .transparency-report .lp-stat:nth-child(1), .legal-wrap .transparency-report .lp-stat:nth-child(4) { border-top: 0; }
+        .legal-wrap .transparency-report .lp-hero .lp-hype-eyebrow { letter-spacing: .04em; line-height: 1.35; }
+        @media (max-width: 640px) {
+          .legal-wrap .transparency-report .lp-stats { grid-template-columns: minmax(0,1fr); grid-template-rows: none; grid-auto-flow: row; }
+          .legal-wrap .transparency-report .lp-stat:nth-child(4) { border-top: 1px solid var(--hair-100); }
+        }
         .legal-wrap .transparency-report .lp-stat-val { font-size: clamp(1.5rem, 5vw, 2.4rem); font-weight: 800; font-variant-numeric: tabular-nums; color: var(--ink); }
         .legal-wrap .transparency-report .lp-stat-label { font-size: 0.9375rem; line-height: 1.4; }
         .legal-wrap .transparency-report .lp-stat:first-child .lp-stat-val,
@@ -318,7 +268,6 @@ function InfoTabs({ trustPanel, transparencyPanel }: InfoTabsProps) {
         .charter-callout p { margin: 0 !important; color: var(--ink) !important; font-family: var(--f-s, 'Instrument Serif', serif); font-style: italic; font-size: 1.12rem !important; line-height: 1.55 !important; }
         .charter-inline-link { font-family: var(--f-m, 'JetBrains Mono', monospace); font-size: 0.9375rem; letter-spacing: .04em; border-bottom: 1px solid currentColor; }
         @media print {
-          .legal-seg { display: none !important; }
           html, body { background: #fff !important; color: #111 !important; }
           .legal-wrap { max-width: 100% !important; padding: 1.5rem !important; }
           .legal-h1 { position: static; width: auto; height: auto; margin: 0 0 1rem; overflow: visible; clip: auto; white-space: normal; color: #111 !important; }
