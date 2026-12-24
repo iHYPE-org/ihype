@@ -132,7 +132,15 @@ test.describe('Public application smoke', () => {
       await expect(transparency.getByText('Artists on platform', { exact: true })).toBeVisible();
     }
 
-    await page.getByRole('link', { name: 'Trust & Safety', exact: true }).click();
+    const trustLink = page.getByRole('link', { name: 'Trust & Safety', exact: true });
+    // Browser focus/scrollIntoView can reposition a native scroller before
+    // clicking a side link. That passive scroll must not commit a different
+    // legal document; the explicitly clicked href is the selected route.
+    await trustLink.scrollIntoViewIfNeeded();
+    await trustLink.click();
+    await expect(page).toHaveURL(/\/info\?tab=trust$/);
+    await expect(page.getByRole('navigation', { name: 'Explore iHYPE' }).locator('[data-carousel-position="center"] a'))
+      .toHaveAttribute('href', '/info?tab=trust');
     const trust = page.getByRole('region', { name: 'Trust & Safety' });
     if (health.status() === 503) {
       await expect(trust.getByRole('status')).toHaveText(unavailable);
@@ -142,7 +150,30 @@ test.describe('Public application smoke', () => {
     }
 
     await page.getByRole('link', { name: 'Terms and privacy', exact: true }).click();
+    await expect(page).toHaveURL(/\/info\?tab=terms$/);
     await expect(page.getByRole('heading', { name: 'Terms of service', exact: true })).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/info\?tab=trust$/);
+    await expect(trust.getByRole('heading', { name: 'Trust & safety report' })).toBeVisible();
+    // Two quick keys must advance two destinations, even while an earlier
+    // native scroll is still settling. The address and document must agree.
+    const center = page.getByRole('navigation', { name: 'Explore iHYPE' }).locator('[data-carousel-position="center"] a');
+    await center.focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await expect(page).toHaveURL(/\/info\?tab=charter$/);
+    await expect(page.getByRole('region', { name: 'The Charter' })).toBeVisible();
+    await center.focus();
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowLeft');
+    await expect(page).toHaveURL(/\/info\?tab=trust$/);
+    await expect(trust.getByRole('heading', { name: 'Trust & safety report' })).toBeVisible();
+    if (health.status() === 503) {
+      await expect(trust.getByRole('status')).toHaveText(unavailable);
+      await expect(trust.locator('.lp-stat-val')).toHaveCount(0);
+    } else {
+      await expect(trust.getByText('Reports received (all time)', { exact: true })).toBeVisible();
+    }
   });
 
   test('transparency documents open directly without the old masthead or print action', async ({ page }) => {

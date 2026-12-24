@@ -57,6 +57,7 @@ export function PublicNavigation({ label, items }: { label: string; items: Item[
   const suppressClick = useRef(false);
   const focusOnSettle = useRef(false);
   const intent = useRef<'sync' | 'user'>('sync');
+  const target = useRef<{ index: number; force: boolean; started: number; attempt: number } | null>(null);
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const routeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pending = useRef(new Set<string>());
@@ -82,6 +83,7 @@ export function PublicNavigation({ label, items }: { label: string; items: Item[
 
   const sync = (index: number) => {
     intent.current = 'sync';
+    target.current = null;
     const at = middle(index);
     select(at);
     move(at, 'auto');
@@ -109,6 +111,24 @@ export function PublicNavigation({ label, items }: { label: string; items: Item[
     if (settleTimer.current !== null) clearTimeout(settleTimer.current);
     settleTimer.current = null;
     let index = nearest();
+    const programmed = target.current;
+    if (programmed) {
+      // Scrolling a focused link into view can queue an old scrollend before
+      // the clicked link's smooth motion begins. It must never commit that
+      // old lane as the route. Keep the explicit destination until its
+      // actual center is reached; a new real gesture cancels this target.
+      if (Math.abs(offset() - position(programmed.index)) > 1) {
+        const now = Date.now();
+        if (now - programmed.attempt > SETTLE_MS * 2) {
+          programmed.attempt = now;
+          move(programmed.index, reducedMotion() || now - programmed.started > 1800 ? 'auto' : 'smooth');
+        }
+        scheduleSettle();
+        return;
+      }
+      index = programmed.index;
+      target.current = null;
+    }
     // A scrollend event (or the inactivity fallback) may arrive fractionally
     // off the snap point. Correct only the remainder, never restart movement
     // while the finger, wheel or native momentum is still active.
@@ -124,7 +144,12 @@ export function PublicNavigation({ label, items }: { label: string; items: Item[
     select(index);
     const user = intent.current === 'user';
     intent.current = 'sync';
-    if (user) navigate(items[mod(index, count)].href);
+    if (user) navigate(items[mod(index, count)].href, programmed?.force ?? false);
+    else if (!latestRequest.current && mod(index, count) !== actual.current.index) {
+      // Passive browser focus/scrollIntoView is not a navigation gesture.
+      sync(actual.current.index);
+      return;
+    }
     // The same item and flanking lanes appear in every copy. Rebase only at
     // rest, well before the physical ends; the highlighted logical item is
     // identical before/after the jump and the visible geometry is unchanged.
@@ -140,7 +165,9 @@ export function PublicNavigation({ label, items }: { label: string; items: Item[
     if (focusOnSettle.current || focusHidden) {
       focusOnSettle.current = false;
       requestAnimationFrame(() => {
-        if (list?.isConnected) list.children[index]?.querySelector<HTMLAnchorElement>('a')?.focus({ preventScroll: true });
+        if (list?.isConnected && selectedRef.current === index && !touchActive.current && !drag.current && !target.current) {
+          list.children[index]?.querySelector<HTMLAnchorElement>('a')?.focus({ preventScroll: true });
+        }
       });
     }
   };
@@ -161,6 +188,7 @@ export function PublicNavigation({ label, items }: { label: string; items: Item[
       if (step <= 0 || (Math.abs(step - metrics.current.step) < 0.01 && sign === metrics.current.sign)) return;
       metrics.current = { step, sign };
       intent.current = 'sync';
+      target.current = null;
       move(selectedRef.current, 'auto');
     };
     measure();
@@ -170,6 +198,7 @@ export function PublicNavigation({ label, items }: { label: string; items: Item[
       latestRequest.current = null;
       pending.current.clear();
       intent.current = 'sync';
+      target.current = null;
       if (routeTimer.current !== null) clearTimeout(routeTimer.current);
     };
     window.addEventListener('popstate', onHistory);
@@ -205,16 +234,19 @@ export function PublicNavigation({ label, items }: { label: string; items: Item[
     sync(routeIndex);
   }, [ready, routeKey, routeHref, routeIndex]);
 
-  const go = (index: number, focus = false) => {
+  const go = (index: number, focus = false, force = false) => {
     intent.current = 'user';
     focusOnSettle.current = focus;
-    const target = clamped(index);
+    const at = clamped(index);
+    const now = Date.now();
+    target.current = { index: at, force, started: now, attempt: now };
     if (reducedMotion()) {
-      move(target, 'auto');
-      select(target);
+      move(at, 'auto');
+      select(at);
       settle();
+      if (target.current) scheduleSettle();
     } else {
-      move(target, 'smooth');
+      move(at, 'smooth');
       scheduleSettle();
     }
   };
@@ -226,6 +258,9 @@ export function PublicNavigation({ label, items }: { label: string; items: Item[
     // Touch uses the browser's scrolling and momentum, except when motion
     // has explicitly been disabled. Mouse/pen get equivalent drag support.
     if (event.pointerType === 'touch' && !reduced) return;
+    target.current = null;
+    focusOnSettle.current = false;
+    intent.current = 'sync';
     // A new drag can catch the previous release in flight. Cancel at its
     // actual position while snap is disabled, rather than jumping back to
     // the old center or letting an earlier animation outrun the pointer.
@@ -288,11 +323,15 @@ export function PublicNavigation({ label, items }: { label: string; items: Item[
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (!ready || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
     event.preventDefault();
-    go(nearest() + (event.key === 'ArrowRight' ? 1 : -1) * metrics.current.sign, true);
+    // Repeated keys advance the intended selection, not a partially
+    // scrolled frame. A second key must not accidentally commit the first.
+    go((target.current?.index ?? selectedRef.current) + (event.key === 'ArrowRight' ? 1 : -1) * metrics.current.sign, true);
   };
 
   const onWheel = (event: WheelEvent<HTMLElement>) => {
     if (Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
+    target.current = null;
+    focusOnSettle.current = false;
     intent.current = 'user';
     if (!reducedMotion()) return; // native trackpad movement, no snap interruption
     const now = Date.now();
@@ -309,10 +348,10 @@ export function PublicNavigation({ label, items }: { label: string; items: Item[
     <nav className="fan-entry-subnav" aria-label={label} onPointerDown={onPointerDown} onPointerMove={onPointerMove}
       onPointerUp={finishDrag} onPointerCancel={(event) => finishDrag(event, true)}
       onClickCapture={onClickCapture} onWheel={onWheel} onKeyDown={onKeyDown}
-      onTouchStart={() => { touchActive.current = true; intent.current = 'user'; }}
+      onTouchStart={() => { target.current = null; focusOnSettle.current = false; touchActive.current = true; intent.current = 'user'; }}
       onTouchEnd={() => { touchActive.current = false; scheduleSettle(); }}
       onTouchCancel={() => { touchActive.current = false; scheduleSettle(); }}>
-      <ul ref={track} onScroll={() => { if (ready) { select(nearest()); scheduleSettle(); } }} onScrollEnd={settle}>
+      <ul ref={track} onScroll={() => { if (ready) { if (intent.current === 'user') select(nearest()); scheduleSettle(); } }} onScrollEnd={settle}>
         {indices.map((index) => {
           const item = items[mod(index, count)];
           const relative = index - selected;
@@ -327,8 +366,7 @@ export function PublicNavigation({ label, items }: { label: string; items: Item[
                   if (!ready || event.defaultPrevented || event.button !== 0 ||
                     event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                   event.preventDefault();
-                  if (index === selectedRef.current && !hasCurrent) { navigate(item.href, true); return; }
-                  go(index, event.detail === 0);
+                  go(index, event.detail === 0, index === selectedRef.current && !hasCurrent);
                 }}>
                 <span>{item.text}</span>
               </Link>
