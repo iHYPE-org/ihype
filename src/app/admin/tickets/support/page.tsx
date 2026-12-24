@@ -4,6 +4,7 @@ import { adminAuth as auth } from '@/lib/auth';
 import { isAdminSession } from '@/lib/permissions';
 import { WORKBENCH_PATH } from '@/lib/auth-redirects';
 import { db } from '@/lib/db';
+import { AdminPrivacyRequestActions } from '@/components/AdminPrivacyRequestActions';
 
 export const metadata = {
   title: 'Tickets · Support | Admin | iHYPE',
@@ -32,19 +33,25 @@ function age(from: Date): string {
 export default async function AdminSupportTicketsPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ status?: string; page?: string }>;
+  searchParams?: Promise<{ status?: string; page?: string; queue?: string }>;
 }) {
   const session = await auth();
   if (!session?.user?.id) redirect('/admin/login');
   if (!isAdminSession(session)) redirect(WORKBENCH_PATH);
 
   const sp = searchParams ? await searchParams : {};
-  const page = Math.max(1, parseInt(sp.page ?? '1', 10));
+  const requestedPage = Number.parseInt(sp.page ?? '1', 10);
+  const page = Number.isSafeInteger(requestedPage) ? Math.max(1, requestedPage) : 1;
   // Default to the queue that needs a human, not to everything ever filed.
-  const status = sp.status ?? 'OPEN';
+  const status = sp.status === 'ALL' || sp.status === 'CLOSED' || sp.status === 'DONE' ? sp.status : 'OPEN';
+  const queue = sp.queue === 'privacy' || sp.queue === 'other' ? sp.queue : 'all';
+  const links = (nextStatus: string, nextPage = 1, nextQueue = queue) =>
+    `/admin/tickets/support?status=${nextStatus}&queue=${nextQueue}&page=${nextPage}`;
 
   const where: Record<string, unknown> = {};
   if (status !== 'ALL') where.status = status;
+  if (queue === 'privacy') where.type = { startsWith: 'PRIVACY_' };
+  if (queue === 'other') where.NOT = { type: { startsWith: 'PRIVACY_' } };
 
   const [requests, total, open, urgent, closed] = await Promise.all([
     db.supportRequest.findMany({
@@ -76,6 +83,7 @@ export default async function AdminSupportTicketsPage({
   const FILTERS: Array<[string, string]> = [
     ['OPEN', 'Open'],
     ['CLOSED', 'Closed'],
+    ['DONE', 'Done'],
     ['ALL', 'All'],
   ];
 
@@ -107,13 +115,21 @@ export default async function AdminSupportTicketsPage({
           {FILTERS.map(([value, label]) => (
             <Link
               key={value}
-              href={`/admin/tickets/support?status=${value}`}
+              href={links(value)}
               className={`button small ${status === value ? '' : 'secondary'}`}
             >
               {label}
             </Link>
           ))}
         </div>
+
+        <nav aria-label="Support queue categories" className="admin-export-row" style={{ marginBottom: 16 }}>
+          {(['all', 'privacy', 'other'] as const).map((item) => (
+            <Link key={item} aria-current={queue === item ? 'page' : undefined} className={`button small ${queue === item ? '' : 'secondary'}`} href={links(status, 1, item)}>
+              {item === 'privacy' ? 'Privacy requests' : item === 'other' ? 'Other support' : 'All categories'}
+            </Link>
+          ))}
+        </nav>
 
         {requests === null ? (
           <div className="empty">Requests could not be read. That is a failed query, not an empty queue.</div>
@@ -133,6 +149,7 @@ export default async function AdminSupportTicketsPage({
                 <small>
                   {r.priority} · {r.status}
                 </small>
+                {r.type.startsWith('PRIVACY_') && r.status === 'OPEN' && <AdminPrivacyRequestActions requestId={r.id} requestType={r.type} />}
               </div>
             ))}
           </div>
@@ -141,13 +158,13 @@ export default async function AdminSupportTicketsPage({
         {totalPages > 1 && (
           <div className="admin-export-row" style={{ marginTop: 16 }}>
             {page > 1 && (
-              <Link className="button small secondary" href={`/admin/tickets/support?status=${status}&page=${page - 1}`}>
+              <Link className="button small secondary" href={links(status, page - 1)}>
                 ‹ Previous
               </Link>
             )}
             <span className="meta">Page {page} of {totalPages}</span>
             {page < totalPages && (
-              <Link className="button small secondary" href={`/admin/tickets/support?status=${status}&page=${page + 1}`}>
+              <Link className="button small secondary" href={links(status, page + 1)}>
                 Next ›
               </Link>
             )}
