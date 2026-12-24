@@ -19,7 +19,7 @@ const DAY = 24 * 60 * 60 * 1000;
 // Counts distinct active users via a DB-side COUNT(DISTINCT), rather than
 // pulling every HypeEvent/ShowRsvp/MediaListen row (unbounded, including a
 // full-table "ever active" scan) into Node just to dedupe in JS.
-async function countDistinctActiveUsers(since: Date | null, excludeUserIds: string[]): Promise<number> {
+export async function countDistinctActiveUsers(since: Date | null, excludeUserIds: string[]): Promise<number> {
   const sinceSql = since ? Prisma.sql`AND "createdAt" >= ${since}` : Prisma.empty;
   const excludeSql = excludeUserIds.length
     ? Prisma.sql`AND "userId" NOT IN (${Prisma.join(excludeUserIds)})`
@@ -33,15 +33,15 @@ async function countDistinctActiveUsers(since: Date | null, excludeUserIds: stri
       UNION
       SELECT "userId" FROM "MediaListen" WHERE true ${sinceSql} ${excludeSql}
     ) AS active_users
-  `).catch(() => [{ count: 0n }]);
+  `);
   return Number(rows[0]?.count ?? 0);
 }
 
 /**
- * Beta launch metrics for the admin console, computed from real activity
+ * Production growth metrics for the admin console, computed from real activity
  * tables only (HypeEvent / ShowRsvp / MediaListen / Show / AuditLog) —
  * never estimates. Demo accounts are excluded from every number so the
- * dashboard reflects actual beta participants. Activation = a user has
+ * dashboard reflects actual members. Activation = a user has
  * ever hyped, RSVP'd, or listened; weekly active = did one of those in
  * the last 7 days. Invite channels group the last 30 days of signups by
  * the invite code recorded in the account_registered audit event.
@@ -54,20 +54,21 @@ export async function getBetaMetrics(): Promise<BetaMetrics> {
   const demoUsers = await db.user.findMany({
     where: { email: { in: demoUserEmails } },
     select: { id: true },
-  }).catch(() => [] as { id: string }[]);
+  });
   const demoIds = new Set(demoUsers.map((u) => u.id));
 
   const excludeDemoIds = [...demoIds];
   const [totalUsers, signups7d, activatedUsers, weeklyActiveUsers, registrationAudits] = await Promise.all([
-    db.user.count({ where: { id: { notIn: excludeDemoIds } } }).catch(() => 0),
-    db.user.count({ where: { createdAt: { gte: week }, id: { notIn: excludeDemoIds } } }).catch(() => 0),
+    db.user.count({ where: { id: { notIn: excludeDemoIds } } }),
+    db.user.count({ where: { createdAt: { gte: week }, id: { notIn: excludeDemoIds } } }),
     countDistinctActiveUsers(null, excludeDemoIds),
     countDistinctActiveUsers(week, excludeDemoIds),
     db.auditLog.findMany({
       where: { action: 'account_registered', createdAt: { gte: month } },
       select: { metadata: true, actorUserId: true },
+      orderBy: { createdAt: 'desc' },
       take: 2000,
-    }).catch(() => []),
+    }),
   ]);
 
   const channelMap = new Map<string, BetaInviteChannel>();
@@ -76,7 +77,7 @@ export async function getBetaMetrics(): Promise<BetaMetrics> {
     const meta = row.metadata && typeof row.metadata === 'object' && !Array.isArray(row.metadata)
       ? row.metadata as Record<string, unknown>
       : {};
-    const code = typeof meta.inviteCode === 'string' && meta.inviteCode ? meta.inviteCode : '(no code)';
+    const code = typeof meta.inviteCode === 'string' && meta.inviteCode ? meta.inviteCode : 'Public signup';
     const kind = typeof meta.inviteKind === 'string' && meta.inviteKind ? meta.inviteKind : '—';
     const entry = channelMap.get(code) ?? { code, kind, signups: 0 };
     entry.signups += 1;

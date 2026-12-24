@@ -1,6 +1,5 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
-import { isInviteCodeRequiredRuntime } from '@/lib/runtime-flags';
 import { getServerT } from '@/lib/i18n/server';
 import { joinRoleHelp, joinRoleLabel } from '@/lib/i18n-enum-labels';
 
@@ -25,11 +24,10 @@ const ROLES = [
 ];
 
 export default async function JoinChooserPage() {
-  const inviteOnly = await isInviteCodeRequiredRuntime();
   const t = await getServerT();
   return (
     <div className="join-wrap">
-      <div className="join-eyebrow">{inviteOnly ? t('joinPage.requestBeta', 'Request Beta') : t('joinPage.joinIhype', 'Join iHYPE')}</div>
+      <div className="join-eyebrow">{t('joinPage.joinIhype', 'Join iHYPE')}</div>
       <h1 className="join-h1">{t('joinPage.heading', 'Choose how you join the scene.')}</h1>
       <p className="join-sub">
         {t('joinPage.subheading', "Fans, Artists, and Venues build the scene. Music-only Advertisers use a private campaign account. Pick the role that fits you.")}

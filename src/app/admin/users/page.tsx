@@ -5,11 +5,10 @@ import { adminAuth as auth } from '@/lib/auth';
 import { WORKBENCH_PATH } from '@/lib/auth-redirects';
 import { db } from '@/lib/db';
 import { isAdminSession } from '@/lib/permissions';
-import { approveAccessRequestAction, deleteAccessRequestAction, promoteToAdminAction, suspendUserAction } from './actions';
+import { deleteAccessRequestAction, promoteToAdminAction, suspendUserAction } from './actions';
 import { getServerT } from '@/lib/i18n/server';
 import { ImpersonateButton } from '@/components/admin/ImpersonateButton';
 import {
-  canApproveAccessRequest,
   describeAccessRequestState,
   orderAccessRequests,
   type AccessRequestState,
@@ -93,7 +92,7 @@ export default async function AdminUsersPage({ searchParams }: { searchParams?: 
   const waitingCount = requests?.filter((r) => r.state === 'waiting').length ?? 0;
 
   const STATE_LABEL: Record<AccessRequestState, string> = {
-    waiting: t('adminUsersPage.reqWaiting', 'Waiting'),
+    waiting: t('adminUsersPage.reqWaiting', 'Not invited before launch'),
     approved: t('adminUsersPage.reqApproved', 'Invited'),
     'signed-up': t('adminUsersPage.reqSignedUp', 'Signed up'),
     declined: t('adminUsersPage.reqDeclined', 'Declined'),
@@ -141,7 +140,7 @@ export default async function AdminUsersPage({ searchParams }: { searchParams?: 
             {t('adminUsersPage.tabRoles', 'Roles')}
           </Link>
           <Link className={`button small ${tab === 'requests' ? '' : 'secondary'}`} href="/admin/users?tab=requests">
-            {t('adminUsersPage.tabRequests', 'Access requests')}
+            {t('adminUsersPage.tabRequests', 'Historical access requests')}
           </Link>
           <Link className={`button small ${tab === 'stats' ? '' : 'secondary'}`} href="/admin/users?tab=stats">
             {t('adminUsersPage.tabStats', 'Stats')}
@@ -217,14 +216,14 @@ export default async function AdminUsersPage({ searchParams }: { searchParams?: 
             </div>
           ) : requests.length === 0 ? (
             <div className="empty">
-              {t('adminUsersPage.reqEmpty', 'No access requests yet. They arrive from the request form on the landing page.')}
+              {t('adminUsersPage.reqEmpty', 'No historical access requests.')}
             </div>
           ) : (
             <>
               <p className="meta" style={{ marginBottom: 12 }}>
-                {waitingCount} {t('adminUsersPage.reqWaitingSuffix', 'waiting')} · {requests.length} {t('adminUsersPage.reqTotalSuffix', 'in the last 200')}
+                {waitingCount} {t('adminUsersPage.reqWaitingSuffix', 'not invited before launch')} · {requests.length} {t('adminUsersPage.reqTotalSuffix', 'in the last 200')}
                 {' — '}
-                {t('adminUsersPage.reqApproveNote', 'Approving mints a single-use invite code and emails it to them.')}
+                {t('adminUsersPage.reqApproveNote', 'Registration is public; these are historical requests.')}
               </p>
               <div className="admin-list">
                 {requests.map((req) => (
@@ -240,12 +239,6 @@ export default async function AdminUsersPage({ searchParams }: { searchParams?: 
                     {req.inviteCode && <small><code>{req.inviteCode}</code></small>}
                     {req.note && <small style={{ flexBasis: '100%', opacity: 0.8 }}>{req.note}</small>}
                     <div style={{ display: 'flex', gap: 6, marginLeft: 'auto' }}>
-                      {canApproveAccessRequest(req.state) && (
-                        <form action={approveAccessRequestAction}>
-                          <input type="hidden" name="requestId" value={req.id} />
-                          <button className="button small" type="submit">{t('adminUsersPage.reqApprove', 'Approve')}</button>
-                        </form>
-                      )}
                       <form action={deleteAccessRequestAction}>
                         <input type="hidden" name="requestId" value={req.id} />
                         <button className="button small secondary" type="submit">{t('adminUsersPage.reqDelete', 'Delete')}</button>

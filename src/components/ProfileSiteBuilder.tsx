@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useI18n } from '@/components/I18nProvider';
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
-import { DEFAULT_SITE_CONFIG, DEFAULT_SITE_FRAME, SITE_GRAPHIC_FIELD, isSafeSiteContactUrl, isSafeSiteUrl, orderedSiteSections, moveSiteSection, siteBackgroundImage, siteVideoEmbed, siteHasChanges, profileSiteShareCard, publishSiteSection, sitePreviewAudiences, siteSectionLabels, siteHeroLayouts, sitePrimaryActions, siteThemes, type SiteAction, type SiteConfig, type SiteFrame, type SiteGraphicTarget, type SiteSectionId } from '@/lib/profile-site';
+import { DEFAULT_SITE_CONFIG, DEFAULT_SITE_FRAME, SITE_GRAPHIC_FIELD, isSafeSiteContactUrl, isSafeSiteUrl, parseHousePlaylistUrl, orderedSiteSections, moveSiteSection, siteBackgroundImage, siteVideoEmbed, siteHasChanges, profileSiteShareCard, publishSiteSection, sitePreviewAudiences, siteSectionLabels, siteHeroLayouts, sitePrimaryActions, siteThemes, type SiteAction, type SiteConfig, type SiteFrame, type SiteGraphicTarget, type SiteSectionId } from '@/lib/profile-site';
+import { FanMailButton } from '@/components/FanMailButton';
 import { SiteStarterLayouts } from '@/components/SiteStarterLayouts';
 import { SiteMediaSettings } from '@/components/SiteMediaSettings';
 import { SiteBackgroundSelect } from '@/components/SiteBackgroundSelect';
@@ -26,7 +27,7 @@ type OwnerVideo = {
 type SavedSite = { site: SiteConfig; revision: string | null; hasPublished: boolean; canUndo?: boolean; draftDiffers: boolean; draftSavedAt?: string | null; draftHistory?: { id: string; savedAt: string }[] };
 type SitePayload = SavedSite & { profile: OwnerProfile; content: SitePreviewContent | null };
 type VideoPayload = { videos: OwnerVideo[]; enabled: boolean };
-export function ProfileSiteBuilder({ profileId, profiles }: { profileId: string; profiles: { id: string; name: string; type: string }[] }) {
+export function ProfileSiteBuilder({ profileId, profiles, fanMail }: { profileId: string; profiles: { id: string; name: string; type: string }[]; fanMail: { replyEmail: string | null } | null }) {
   const router = useRouter();
   const [viewMode, setViewMode] = useState<'admin' | 'user'>('admin');
   const { t, locale } = useI18n();
@@ -131,6 +132,10 @@ export function ProfileSiteBuilder({ profileId, profiles }: { profileId: string;
       setError(t('siteBuilder.invalidSiteContact', 'Use an HTTPS address, a valid email link, or a phone link for Contact us.'));
       return;
     }
+    if (editsContent && submittedSite.housePlaylistUrl.trim() && !parseHousePlaylistUrl(submittedSite.housePlaylistUrl)) {
+      setError(t('siteBuilder.invalidHousePlaylist', 'Use a Spotify playlist or iHYPE playlist address.'));
+      return;
+    }
     if (editsContent && submittedSite.links.some(link => !link.label.trim() || !isSafeSiteUrl(link.url.trim()))) {
       setError(t('siteBuilder.invalidExternalLink', 'Give each link a label and a full HTTPS address, or remove the unfinished link.'));
       return;
@@ -192,6 +197,7 @@ export function ProfileSiteBuilder({ profileId, profiles }: { profileId: string;
   const autoSave = useEffectEvent(() => {
     // Keep half-entered text visible until the form can be saved.
     if ((site.contactUrl.trim() && !isSafeSiteContactUrl(site.contactUrl.trim()))
+      || (site.housePlaylistUrl.trim() && !parseHousePlaylistUrl(site.housePlaylistUrl))
       || site.links.some(link => !link.label.trim() || !isSafeSiteUrl(link.url.trim()))
       || site.videoLinks.some(link => !link.trim() || !siteVideoEmbed(link.trim()))) return;
     void saveSite('draft', false, undefined, undefined, true);
@@ -252,7 +258,7 @@ export function ProfileSiteBuilder({ profileId, profiles }: { profileId: string;
 
   async function uploadVideo() {
     if (!selectedFile || !profile || !enabled || !rightsConfirmed || editingLocked) return;
-    if (selectedFile.size > 2 * 1024 * 1024 * 1024) { setError('Maximum video size is 2 GiB during beta.'); return; }
+    if (selectedFile.size > 2 * 1024 * 1024 * 1024) { setError('Maximum video size is 2 GiB.'); return; }
     if (!selectedFile.type.startsWith('video/')) { setError('Choose a video file.'); return; }
     setError(''); setMessage('Preparing secure direct upload…'); setProgress(0);
     cancelledRef.current = false;
@@ -422,10 +428,10 @@ export function ProfileSiteBuilder({ profileId, profiles }: { profileId: string;
           <button type="button" aria-pressed={viewMode === 'user'} disabled={editingLocked || uploading} onClick={() => void saveSite('draft', true)}>{t('siteBuilder.userView', 'User view')}</button>
           <button type="button" aria-pressed={viewMode === 'admin'} onClick={() => { setViewMode('admin'); setPreviewUrl(''); }}>{t('siteBuilder.pageAdmin', 'Page admin')}</button>
         </div>
-        {profiles.filter(item => item.type === profile.type).length > 1 && <label className="ih-builder-profile-picker">
+        {profiles.length > 1 && <label className="ih-builder-profile-picker">
           {t('siteBuilder.chooseProfile', 'Choose profile')}
           <select value={profileId} disabled={hasUnsavedChanges || editingLocked || uploading} onChange={event => router.push(`/app/me/sites/${encodeURIComponent(event.currentTarget.value)}`)}>
-            {profiles.filter(item => item.type === profile.type).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            {profiles.map(item => <option key={item.id} value={item.id}>{item.name} · {item.type === 'ARTIST' ? t('siteBuilder.artistType', 'Artist') : t('siteBuilder.venueType', 'Venue')}</option>)}
           </select>
         </label>}
         {hasUnsavedChanges && <p className="ih-builder-mode-hint">{t('siteBuilder.saveBeforeSwitching', 'Save your changes before switching profiles.')}</p>}
@@ -537,6 +543,12 @@ export function ProfileSiteBuilder({ profileId, profiles }: { profileId: string;
           <button type="button" onClick={copyPublicLink}>{t('siteBuilder.copyLink', 'Copy link')}</button>
         </div>
       )}
+      {fanMail && <section className="ih-builder-editor" aria-label={t('artistsSlugDashboardPage.sendFanMail', 'Email my followers')}>
+        <h2>{t('artistsSlugDashboardPage.sendFanMail', 'Email my followers')}</h2>
+        <p>{t('fanMailButton.hint', 'This emails everyone currently following you (with notifications on). Limited to once every 7 days.')}</p>
+        <FanMailButton profileId={profile.id} senderName={profile.name} replyEmail={fanMail.replyEmail}
+          label={t('artistsSlugDashboardPage.sendFanMail', 'Email my followers')} />
+      </section>}
       <div className="ih-builder-grid">
         <details className="ih-builder-editor ih-builder-appearance" id="ih-builder-appearance">
           <summary>{t('siteBuilder.appearancePanel', 'Appearance')}</summary>
@@ -648,6 +660,7 @@ export function ProfileSiteBuilder({ profileId, profiles }: { profileId: string;
           onUploadBackground={uploadBackground}
           onRemoveBackground={removeBackground}
           onContactChange={contactUrl => setSite(current => ({ ...current, contactUrl }))}
+          onHousePlaylistChange={value => setSite(current => ({ ...current, housePlaylistUrl: value }))}
           onLinksChange={(links) => setSite(current => ({ ...current, links }))}
         />
       </div>
@@ -748,10 +761,10 @@ export function ProfileSiteBuilder({ profileId, profiles }: { profileId: string;
           <p className="ih-builder-note" role="status">{t("siteBuilder.videoUploadsWillBeAvailable", "Video uploads will be available once iHYPE configures its Mux API token, webhook and spending caps. Your website builder is available now.")}</p>
         ) : (
           <div className="ih-builder-upload-form">
-            <label className="ih-builder-field" htmlFor="ih-video-file">{t("siteBuilder.videoFileMaximum2GiB", "Video file (max 2 GiB / 15 minutes during beta)")}</label>
+            <label className="ih-builder-field" htmlFor="ih-video-file">{t("siteBuilder.videoFileMaximum2GiB", "Video file (max 2 GiB / 15 minutes)")}</label>
             <input id="ih-video-file" type="file" accept="video/*" ref={fileRef} disabled={uploading}
               onChange={e => setSelectedFile(e.target.files?.[0] || null)} />
-            <small>{t('siteBuilder.betaDurationLimit', 'Pilot videos are limited to 15 minutes. Longer clips are rejected by Mux processing rules.')}</small>
+            <small>{t('siteBuilder.betaDurationLimit', 'Videos are limited to 15 minutes. Longer clips are rejected by Mux processing rules.')}</small>
             <label className="ih-builder-field" htmlFor="ih-video-quality">{t("siteBuilder.maximumPlaybackQuality", "Maximum playback quality")}</label>
             <select id="ih-video-quality" value={quality} disabled={uploading}
               onChange={e => setQuality(e.target.value as '1080p' | '2160p')}>

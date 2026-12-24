@@ -40,7 +40,6 @@ const ALL_ON: FeatureBoardInput = {
     FEATURE_CATALOGUE.flatMap((f) => (f.job ? [[f.job, { kind: 'ran' as const, at: 1_757_000_000_000 }]] : [])),
   ),
   queues: [
-    { id: 'access-requests', count: 0, oldestHours: null, overdue: false },
     { id: 'verifications', count: 0, oldestHours: null, overdue: false },
     { id: 'held-tracks', count: 0, oldestHours: null, overdue: false },
     { id: 'moderation', count: 0, oldestHours: null, overdue: false },

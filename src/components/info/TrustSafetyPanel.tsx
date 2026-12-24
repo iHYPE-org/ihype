@@ -7,7 +7,7 @@ import { formatNumber } from '@/lib/format-locale';
 import '@/app/marketing.css';
 import Link from 'next/link';
 import { db } from '@/lib/db';
-import { getServerT } from '@/lib/i18n/server';
+import { log } from '@/lib/logger';
 import { trustCategoryLabel } from '@/lib/i18n-enum-labels';
 
 import { getServerI18n } from '@/lib/i18n/server';
@@ -27,21 +27,8 @@ const CATEGORY_LABELS: Record<string, string> = {
   'ad-audio': 'Ad audio spots',
 };
 
-export async function TrustSafetyPanel() {
-  const { locale, t } = await getServerI18n();
-  const [
-    reportsTotal,
-    reportsOpen,
-    reportsActioned,
-    reportsDismissed,
-    reportsByCategory,
-    verifiedCount,
-    verificationReviewed,
-    adTotal,
-    adApproved,
-    adRejected,
-    adManualReview,
-  ] = await Promise.all([
+async function readLiveCounts() {
+  return Promise.all([
     db.contentReport.count(),
     db.contentReport.count({ where: { status: 'OPEN' } }),
     db.contentReport.count({ where: { status: 'ACTIONED' } }),
@@ -54,6 +41,39 @@ export async function TrustSafetyPanel() {
     db.ad.count({ where: { status: 'REJECTED' } }),
     db.ad.count({ where: { status: 'PENDING' } }),
   ]);
+}
+
+export async function TrustSafetyPanel() {
+  const { locale, t } = await getServerI18n();
+  // A report outage must not take down the legal documents or navigation.
+  // Keep failures observable and never substitute fabricated zero counts.
+  const counts = await readLiveCounts().catch((error: unknown) => {
+    log.error('[info/trust]', { errorName: error instanceof Error ? error.name : 'UnknownError' }, 'Live report unavailable');
+    return null;
+  });
+  if (!counts) {
+    return (
+      <div className="lp-wrap">
+        <section className="lp-hero">
+          <h2 className="lp-hero-h">{t('auditPage.heroTitle', 'Trust & safety report')}</h2>
+          <p className="lp-hero-sub" role="status">{t('infoPage.liveStatsUnavailable', 'Live statistics are temporarily unavailable. Please try again later.')}</p>
+        </section>
+      </div>
+    );
+  }
+  const [
+    reportsTotal,
+    reportsOpen,
+    reportsActioned,
+    reportsDismissed,
+    reportsByCategory,
+    verifiedCount,
+    verificationReviewed,
+    adTotal,
+    adApproved,
+    adRejected,
+    adManualReview,
+  ] = counts;
 
   const categoryLabel = (key: string) => trustCategoryLabel(t, CATEGORY_LABELS[key] ?? key);
 
@@ -88,14 +108,14 @@ export async function TrustSafetyPanel() {
           background: var(--warning); margin-right: 8px; animation: auditPulse 1.4s infinite;
         }
       `}</style>
-      <section className="lp-hero" style={{ paddingBottom: '20px' }}>
+      <section className="lp-hero">
         <p className="lp-hype-eyebrow" style={{ color: 'var(--warning-text)' }}><span className="audit-pulse-dot" />{t('auditPage.eyebrowLiveStats', 'LIVE STATS · UPDATED IN REAL TIME')}</p>
         {/* h2, not h1: this panel only ever renders inside a tab of /info,
             whose masthead already carries the page's one h1 and now names the
             document. Two h1s on one page was a defect before that change and
             would be a near-duplicate of the tab title after it. `.lp-hero-h`
             carries the styling, so the element swap changes nothing visually. */}
-        <h2 className="lp-hero-h" style={{ fontSize: 'clamp(2rem, 5vw, 3.5rem)' }}>{t('auditPage.heroTitle', 'Trust & safety report')}</h2>
+        <h2 className="lp-hero-h">{t('auditPage.heroTitle', 'Trust & safety report')}</h2>
         <p className="lp-hero-sub">
           {t('auditPage.heroSub', 'Every upload is screened by AI before it goes live, and every user report is tracked to a resolution. Here are the aggregate numbers — no usernames, no content IDs, nothing that could identify anyone involved.')}
         </p>
@@ -135,7 +155,7 @@ export async function TrustSafetyPanel() {
       )}
 
       <section className="lp-hype-explainer">
-        <p className="lp-hype-eyebrow" style={{ color: 'var(--accent-2)' }}>{t('auditPage.eyebrowRadioAds', 'RADIO ADS')}</p>
+        <p className="lp-hype-eyebrow" style={{ color: 'var(--accent-text)' }}>{t('auditPage.eyebrowRadioAds', 'RADIO ADS')}</p>
         <h2 className="lp-section-head">{t('auditPage.adVettingTitle', 'Ad vetting')}</h2>
         <p className="lp-hero-sub" style={{ margin: '8px 0 20px' }}>
           {t('auditPage.adVettingBody', 'iHYPE only ever runs radio-style audio ad spots — no banners, no visual placements. Every campaign is screened by AI before it can run.')}

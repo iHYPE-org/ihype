@@ -17,8 +17,9 @@ import { getLocale } from '@/lib/i18n/server';
 import { formatCalendarDay, formatDate, formatDoorTime, formatNumber } from '@/lib/format-locale';
 import { notFound } from 'next/navigation';
 import { db } from '@/lib/db';
-import { siteHeroImage, siteHeroPosition, siteGraphicKey, siteVideoEmbed, activeSiteFeatures, readProfileSiteConfig, readSiteWorkspace, isSafeSiteContactUrl, isSafeSiteUrl, isPublicSiteEligible, orderedSiteSections, resolveSitePrimaryAction, profileSiteShareCard, siteSectionLabels, type SiteSectionId } from '@/lib/profile-site';
+import { siteHeroImage, siteHeroPosition, siteGraphicKey, siteVideoEmbed, activeSiteFeatures, readProfileSiteConfig, readSiteWorkspace, isSafeSiteContactUrl, isSafeSiteUrl, parseHousePlaylistUrl, isPublicSiteEligible, orderedSiteSections, resolveSitePrimaryAction, profileSiteShareCard, siteSectionLabels, type SiteSectionId } from '@/lib/profile-site';
 import { shouldHideDemoContent, isDemoUser } from '@/lib/runtime-flags';
+import { SiteMusicPlayer } from '@/components/SiteMusicPlayer';
 import { SiteVideoPlayer } from './SiteVideoPlayer';
 import './site.css';
 
@@ -122,6 +123,12 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
   const venueAddress = profile.addressLine1 ? [profile.addressLine1, profile.city, profile.stateRegion, profile.postalCode, profile.country].filter(Boolean).join(', ') : '';
   const merchUrl = isSafeSiteUrl(profile.merchUrl) ? profile.merchUrl : null;
 
+  const playlist = profile.type === 'VENUE' && site.sections.housePlaylist ? parseHousePlaylistUrl(site.housePlaylistUrl) : null;
+  const availableHousePlaylist = playlist?.kind === 'ihype'
+    ? await db.fanPlaylist.findFirst({ where: { id: playlist.id, userId: profile.ownerId, isPublic: true }, select: { id: true } })
+    : playlist;
+  const housePlaylistHref = availableHousePlaylist ? playlist?.href : undefined;
+
   const visible: Record<SiteSectionId, boolean> = {
     about: Boolean(about),
     shows: events.length > 0,
@@ -135,6 +142,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
     request: site.sections.request,
     hype: site.sections.hype,
     pitch: profile.type === 'VENUE' && site.sections.pitch,
+    housePlaylist: Boolean(housePlaylistHref),
     venueSpecs: profile.type === 'VENUE' && site.sections.venueSpecs && Boolean(profile.capacity != null || profile.roomType || profile.hoursText || venueAddress),
   };
   const order = orderedSiteSections(site.sectionOrder, profile.type).filter((id) => visible[id]);
@@ -240,17 +248,17 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
 
               {id === 'music' && (<>
                   <h2>Music</h2>
-                  <div className="ih-site-track-list">
+                  {audio ? <SiteMusicPlayer tracks={tracks} quickActions={{ hype: visible.hype, shows: visible.shows, tickets: events.some(event => event.kind === 'show' && event.isTicketed), contact: visible.contact }} /> : <div className="ih-site-track-list">
                     {tracks.map(track => (
                       <div key={track.hexId} className="ih-site-track">
                         <div className="ih-site-track-heading">
-                          {track.artworkUrl && <img src={track.artworkUrl} alt="" loading="lazy" />}
+                          {track.artworkUrl ? <img src={track.artworkUrl} alt="" loading="lazy" /> : <span className="ih-site-track-placeholder" aria-hidden="true">♫</span>}
                           <strong>{track.title}</strong>
                         </div>
-                        {track.hexId !== audio?.hexId && <audio controls preload="none" src={`/api/public-media/${track.hexId}`} aria-label={`Play ${track.title}`} />}
+                        <audio controls preload="none" src={`/api/public-media/${track.hexId}`} aria-label={`Play ${track.title}`} />
                       </div>
                     ))}
-                  </div>
+                  </div>}
               </>)}
 
               {id === 'videos' && (<>
@@ -315,6 +323,13 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
                     </Link>
                   )}
                 </details>
+              )}
+              {id === 'housePlaylist' && housePlaylistHref && (
+                <>
+                  <h2>{siteSectionLabels.housePlaylist}</h2>
+                  <p className="ih-site-copy">Hear the music this venue wants to share.</p>
+                  <a className="ih-site-button" href={housePlaylistHref} target="_blank" rel="noopener noreferrer">{playlist?.kind === 'ihype' ? 'Open playlist (iHYPE account required) ↗' : 'Open playlist ↗'}</a>
+                </>
               )}
               {id === 'venueSpecs' && (
                 <>
@@ -382,11 +397,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
           <Link prefetch={false} href="/">Discover iHYPE</Link>
         </footer>
       </div>
-      {(audio || visible.hype || visible.shows || visible.contact) && <div className="ih-site-bottom-controls">
-        {audio && <div className="ih-site-bottom-player">
-          <strong>{audio.title}</strong>
-          <audio controls preload="none" src={`/api/public-media/${audio.hexId}`} aria-label={`Play ${audio.title}`} />
-        </div>}
+      {!audio && (visible.hype || visible.shows || visible.contact) && <div className="ih-site-bottom-controls">
         <SiteQuickDock hype={visible.hype} shows={visible.shows} tickets={events.some(event => event.kind === 'show' && event.isTicketed)} contact={visible.contact} />
       </div>}
     </main>

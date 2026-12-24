@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Validates required configuration before alpha or beta launch.
+ * Validates required configuration for public launch.
  *
  * Usage:
  *   node -r dotenv/config scripts/beta-launch-check.mjs
@@ -21,7 +21,6 @@ const REQUIRED = [
   { key: 'VAPID_PUBLIC_KEY', hint: 'Generate with: node scripts/generate-vapid-keys.mjs' },
   { key: 'VAPID_PRIVATE_KEY', hint: 'Generate with: node scripts/generate-vapid-keys.mjs' },
   { key: 'VAPID_SUBJECT', hint: 'e.g. mailto:hello@ihype.org' },
-  { key: 'BETA_INVITE_CODES', hint: 'Comma-separated high-entropy codes; generate with openssl rand -hex 16' },
   ...(paymentEnabled
     ? [
         { key: 'STRIPE_SECRET_KEY', hint: 'Required only when paid ticketing is explicitly enabled' },
@@ -51,7 +50,7 @@ const OPTIONAL = [
 ];
 
 let failed = false;
-console.log('\n=== iHYPE Alpha Launch Configuration Check ===\n');
+console.log('\n=== iHYPE Public Launch Configuration Check ===\n');
 console.log(`  Paid ticketing: ${paymentEnabled ? 'ENABLED' : 'DISABLED'}\n`);
 
 for (const { key, hint } of REQUIRED) {
@@ -63,19 +62,6 @@ for (const { key, hint } of REQUIRED) {
   } else {
     console.log(`  OK       ${key}`);
   }
-}
-
-const inviteCodes = (process.env.BETA_INVITE_CODES ?? '')
-  .split(',')
-  .map((code) => code.trim())
-  .filter(Boolean);
-const weakInviteCodes = inviteCodes.filter(
-  (code) => code.length < 16 || /^(ihype|hype2026|beta|listen)$/i.test(code),
-);
-if (weakInviteCodes.length > 0) {
-  console.error('  WEAK     BETA_INVITE_CODES contains short or predictable values.');
-  console.error('           Replace every code with at least 16 random characters.\n');
-  failed = true;
 }
 
 for (const key of ['AUTH_SECRET', 'CRON_SECRET', 'ADMIN_DEVICE_SECRET']) {

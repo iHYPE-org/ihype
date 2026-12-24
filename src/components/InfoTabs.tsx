@@ -1,11 +1,11 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useI18n } from '@/components/I18nProvider';
 
-import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { infoTabLabel } from '@/lib/i18n-enum-labels';
 import { formatDate } from '@/lib/format-locale';
 import { LEGAL_LAST_UPDATED, PRIVACY, TERMS } from '@/lib/legal-document';
@@ -38,78 +38,21 @@ function InfoTabs({ trustPanel, transparencyPanel }: InfoTabsProps) {
   const rawTab = searchParams.get('tab');
   const wantsPrivacy = rawTab === 'privacy';
   const paramTab = wantsPrivacy ? 'terms' : rawTab;
-  const urlTab = TABS.find((tab) => tab.id === paramTab)?.id ?? 'trust';
-  const [tab, setTab] = useState<TabId>(urlTab);
+  const tab = TABS.find((item) => item.id === paramTab)?.id ?? 'trust';
   const { t, locale } = useI18n();
+  const tabLabel = (id: TabId) => infoTabLabel(t, TABS.find((item) => item.id === id)!.label);
 
-  // Arriving at /info?tab=privacy from somewhere else on /info is a soft nav:
-  // the route is unchanged, so React keeps this component mounted and the
-  // useState initialiser above never runs again. Without this the tab silently
-  // stays where it was — which is what the charter tab's own "Privacy Policy"
-  // link did.
-  useEffect(() => {
-    setTab(urlTab);
-  }, [paramTab, urlTab]);
-
-  // Wait until the terms panel is visible on same-page navigation.
+  // The combined public rail uses real links. Keep the legacy privacy URL
+  // landing at the privacy clauses after the selected document renders.
   useEffect(() => {
     if (wantsPrivacy && tab === 'terms') {
       document.getElementById('legal-privacy')?.scrollIntoView({ block: 'start' });
     }
   }, [wantsPrivacy, tab]);
 
-  const activeIndex = TABS.findIndex((tb) => tb.id === tab);
-  const tabLabel = (i: number) => infoTabLabel(t, TABS[i].label);
-
-  // Roving focus, per the design system's ARIA-patterns card: a tablist is one
-  // tab stop and the arrow keys move within it. Home/End jump to the ends.
-  const onTabKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
-    const delta = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
-    let next = -1;
-    if (delta !== 0) next = (activeIndex + delta + TABS.length) % TABS.length;
-    else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = TABS.length - 1;
-    if (next < 0) return;
-    event.preventDefault();
-    setTab(TABS[next].id);
-    document.getElementById(`legal-tab-${TABS[next].id}`)?.focus();
-  };
-
   return (
     <div className="legal-wrap">
-      <div className="legal-label">{t('infoPage.label', 'Info')}</div>
-      {/* The heading names the DOCUMENT, not the hub. It used to read "How
-          iHYPE works, in public." on all six tabs, which is a hierarchy
-          problem on screen and a correctness one on paper: the print rules
-          below hide the tab strip, so "Print / Save as PDF" on the Privacy tab
-          produced a PDF that named the policy nowhere at all. The hub sentence
-          is not lost — it is the standfirst underneath, which is what
-          Instrument Serif is reserved for (editorial only). */}
-      <h1 className="legal-h1">{tabLabel(activeIndex)}</h1>
-      <p className="legal-standfirst">{t('infoPage.heading', 'How iHYPE works, in public.')}</p>
-      <div className="legal-updated-row">
-        {tab === 'terms' && <p className="legal-updated">{t('mmmLegal.lastUpdatedLabel', 'Last updated')} {formatDate(locale, new Date(`${LEGAL_LAST_UPDATED}T12:00:00Z`), { dateStyle: 'long', timeZone: 'UTC' })}</p>}
-        <button className="legal-print-btn" onClick={() => window.print()} type="button">{t('legalPage.printButton', 'Print / Save as PDF')}</button>
-      </div>
-
-      <div className="legal-seg" role="tablist" aria-label={t('infoPage.label', 'Info')}>
-        {TABS.map((tb, i) => (
-          <button
-            key={tb.id}
-            id={`legal-tab-${tb.id}`}
-            role="tab"
-            type="button"
-            aria-selected={tab === tb.id}
-            aria-controls={`legal-panel-${tb.id}`}
-            tabIndex={tab === tb.id ? 0 : -1}
-            className={`legal-seg-btn${tab === tb.id ? ' active' : ''}`}
-            onClick={() => setTab(tb.id)}
-            onKeyDown={onTabKeyDown}
-          >
-            {tabLabel(i)}
-          </button>
-        ))}
-      </div>
+      <h1 className="legal-h1 sr-only">{tabLabel(tab)}</h1>
 
       {/* The policies are translated into 12 locales and only one of them is
           the text that binds. Specified by `templates/legal/` (`lgTransNotice`)
@@ -120,15 +63,16 @@ function InfoTabs({ trustPanel, transparencyPanel }: InfoTabsProps) {
         </div>
       )}
 
-      <div className={`legal-doc${tab === 'trust' ? ' active' : ''}`} role="tabpanel" id="legal-panel-trust" aria-labelledby="legal-tab-trust">
+      <div className={`legal-doc${tab === 'trust' ? ' active' : ''}`} role="region" id="legal-panel-trust" aria-label={tabLabel('trust')}>
         {trustPanel}
       </div>
 
-      <div className={`legal-doc${tab === 'transparency' ? ' active' : ''}`} role="tabpanel" id="legal-panel-transparency" aria-labelledby="legal-tab-transparency">
+      <div className={`legal-doc${tab === 'transparency' ? ' active' : ''}`} role="region" id="legal-panel-transparency" aria-label={tabLabel('transparency')}>
         {transparencyPanel}
       </div>
 
-      <div className={`legal-doc legal-doc-prose${tab === 'terms' ? ' active' : ''}`} role="tabpanel" id="legal-panel-terms" aria-labelledby="legal-tab-terms">
+      <div className={`legal-doc legal-doc-prose${tab === 'terms' ? ' active' : ''}`} role="region" id="legal-panel-terms" aria-label={tabLabel('terms')}>
+        <p className="legal-updated">{t('mmmLegal.lastUpdatedLabel', 'Last updated')} {formatDate(locale, new Date(`${LEGAL_LAST_UPDATED}T12:00:00Z`), { dateStyle: 'long', timeZone: 'UTC' })}</p>
         {/* The clauses are English on every locale; the notice about that is
             the translated part. Same text and same reasoning as the signed-in
             copy's `LegalLanguageNotice`. */}
@@ -156,7 +100,7 @@ function InfoTabs({ trustPanel, transparencyPanel }: InfoTabsProps) {
         <p><a href="mailto:admin@ihype.org">admin@ihype.org</a></p>
       </div>
 
-      <div className={`legal-doc legal-doc-prose${tab === 'charter' ? ' active' : ''}`} role="tabpanel" id="legal-panel-charter" aria-labelledby="legal-tab-charter">
+      <div className={`legal-doc legal-doc-prose${tab === 'charter' ? ' active' : ''}`} role="region" id="legal-panel-charter" aria-label={tabLabel('charter')}>
         <h2>{t('legalPage.charter.problemTitle', 'The problem we built this to fix')}</h2>
         <p>{t('legalPage.charter.problemBody', "We built iHYPE after living this problem as a band that went to New York City to try to make it. We had to pay to play, accept exposure-only gigs, find fans ourselves, find venues ourselves, and watch everyone take a piece. That system asks musicians to do every job except make music, while fans still struggle to discover them. iHYPE connects local discovery, genuine fan demand, booking, and ticket income so artists, venues, and DJs can spend less time fighting the system and more time building the scene.")}</p>
         <h2>{t('legalPage.charter.constraintTitle', 'The founding constraint')}</h2>
@@ -214,7 +158,7 @@ function InfoTabs({ trustPanel, transparencyPanel }: InfoTabsProps) {
         </p>
       </div>
 
-      <div className={`legal-doc legal-doc-prose${tab === 'dmca' ? ' active' : ''}`} role="tabpanel" id="legal-panel-dmca" aria-labelledby="legal-tab-dmca">
+      <div className={`legal-doc legal-doc-prose${tab === 'dmca' ? ' active' : ''}`} role="region" id="legal-panel-dmca" aria-label={tabLabel('dmca')}>
         <h2>{t('legalPage.dmca.title', 'DMCA & copyright takedown')}</h2>
         <p>{t('legalPage.dmca.intro', 'iHYPE is built for independent music, so rights handling is clear and serious. Do not upload songs, artwork, samples, or logos unless you own them or have permission to use them on iHYPE. Uploads are screened by AI on submission, and rights holders can report unauthorized media at any time.')}</p>
         <h2>{t('legalPage.dmca.howToFileTitle', 'How to file a takedown')}</h2>
@@ -226,43 +170,38 @@ function InfoTabs({ trustPanel, transparencyPanel }: InfoTabsProps) {
       </div>
 
       <style>{`
-        .legal-wrap { max-width: 760px; margin: 0 auto; padding: 3rem 2rem 6rem; }
-        .legal-label { font-size: 0.9375rem; font-weight: 650; color: var(--ink-2); margin-bottom: 10px; }
-        .legal-h1 { font-family: var(--f-d, 'Bricolage Grotesque', sans-serif); font-weight: 800; font-size: clamp(1.75rem, 6vw, 2.4rem); letter-spacing: -.04em; line-height: .95; margin-bottom: .75rem; color: var(--ink); }
+        .legal-wrap { max-width: 820px; margin: 0 auto; padding: 16px 24px 4rem; }
         @media (max-width: 480px) {
-          .legal-wrap { padding: 2rem 1.1rem 4rem; }
+          .legal-wrap { padding: 12px 12px 4rem; }
         }
-        /* Instrument Serif, italic — the design system reserves it for
-           editorial voice, and the hub's one-line statement of intent is
-           exactly that. It was the h1 until the heading was given to the
-           document; nothing about the sentence changed. */
-        .legal-standfirst { font-family: var(--f-s, 'Instrument Serif', serif); font-style: italic; font-size: 1.12rem; line-height: 1.45; color: var(--ink-2); margin: 0 0 1.1rem; }
         .legal-updated { font-size: 0.9375rem; color: var(--ink-2); line-height: 1.75; margin-bottom: 0; }
         /* Reads before any policy text, so it is not inside the reading
            measure below — a caveat about the whole page, not a section of one. */
         .legal-trans-notice { border: 1px solid var(--line); border-radius: var(--radius-card, 18px); background: rgba(var(--surface-tint-rgb),.04); padding: 14px 16px; margin-bottom: 2rem; }
         .legal-trans-notice p { font-size: 0.9375rem; color: var(--ink-2); line-height: 1.6; margin: 0; }
-        .legal-updated-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: .85rem; }
-        .legal-print-btn { flex-shrink: 0; font: inherit; font-size: 0.9375rem; text-decoration: underline; text-underline-offset: 4px; background: transparent; border: 0; color: var(--ink-2); padding: 8px 0; cursor: pointer; }
-        .legal-print-btn:hover { color: var(--ink); }
-        /* Wraps rather than scrolls. This was overflow-x:auto with
-           width:fit-content, written when there were four tabs; at six it
-           overflows inside the shell's content column and the browser draws a
-           native horizontal scrollbar — unthemed, and the only one on the
-           page. The mobile block below already hid that bar, so the defect
-           only ever showed at desktop widths. Wrapping means the strip cannot
-           scroll at any width, so there is nothing to hide. */
-        .legal-seg { display: flex; flex-wrap: wrap; gap: 4px; border-radius: 12px; border: 1px solid var(--line); max-width: 100%; width: 100%; padding: 4px; margin-bottom: 2.5rem; box-sizing: border-box; }
-        .legal-seg-btn { flex: 1 1 auto; padding: 9px 20px; border: none; border-radius: 9px; background: transparent; color: var(--ink-2); font-family: var(--f-d, 'Bricolage Grotesque', sans-serif); font-weight: 800; font-size: 0.9375rem; cursor: pointer; transition: all .15s; white-space: nowrap; }
-        @media (max-width: 480px) {
-          .legal-seg { width: 100%; border-radius: 10px; }
-          /* Six tabs at phone width wrap onto two or three rows rather than
-             being squeezed into six ~60px columns, which overlapped the
-             labels into an unreadable smear. The scrollbar-hiding rules that
-             used to live here are gone with the scrolling. */
-          .legal-seg-btn { flex: 1 1 auto; padding: 10px 12px; font-size: 0.9375rem; line-height: 1.25; text-align: center; white-space: nowrap; min-height: 44px; display: flex; align-items: center; justify-content: center; }
+        /* /info nests the shared marketing panels. Remove the double hero
+           padding/gap here only, not from the standalone public pages. */
+        .legal-wrap .lp-wrap { padding: 0; gap: 24px; }
+        .legal-wrap .lp-hero { padding: 0; gap: 8px; }
+        .legal-wrap .lp-hero-h { font-size: clamp(1.75rem, 5vw, 2.6rem); margin: 0; line-height: 1.1; }
+        .legal-wrap .lp-hero-sub { margin: 0; }
+        .legal-wrap .lp-hype-eyebrow { margin: 0; }
+        .legal-wrap .org-facts { margin: 0; }
+        .legal-wrap .lp-stats { margin: 0; }
+        .legal-wrap .transparency-report .lp-stats { gap: 0 24px; grid-template-columns: repeat(2,minmax(0,1fr)); grid-template-rows: repeat(3,auto); grid-auto-flow: column; padding: 8px 12px; border: 1px solid var(--hair-100); border-radius: var(--radius-card,18px); background: var(--bg-2); }
+        .legal-wrap .transparency-report .lp-stat { flex-direction: row-reverse; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--hair-100); min-width: 0; }
+        .legal-wrap .transparency-report .lp-stat:nth-child(1), .legal-wrap .transparency-report .lp-stat:nth-child(4) { border-top: 0; }
+        .legal-wrap .transparency-report .lp-hero .lp-hype-eyebrow { letter-spacing: .04em; line-height: 1.35; }
+        @media (max-width: 640px) {
+          .legal-wrap .transparency-report .lp-stats { grid-template-columns: minmax(0,1fr); grid-template-rows: none; grid-auto-flow: row; }
+          .legal-wrap .transparency-report .lp-stat:nth-child(4) { border-top: 1px solid var(--hair-100); }
         }
-        .legal-seg-btn.active { background: rgba(var(--accent-rgb),.1); color: var(--accent-text); }
+        .legal-wrap .transparency-report .lp-stat-val { font-size: clamp(1.5rem, 5vw, 2.4rem); font-weight: 800; font-variant-numeric: tabular-nums; color: var(--ink); }
+        .legal-wrap .transparency-report .lp-stat-label { font-size: 0.9375rem; line-height: 1.4; }
+        .legal-wrap .transparency-report .lp-stat:first-child .lp-stat-val,
+        .legal-wrap .transparency-report .lp-stat:last-child .lp-stat-val { color: var(--accent-text); }
+        .legal-wrap .lp-hype-explainer { padding: 16px 0; }
+        .legal-wrap .lp-footer-cta { padding: 16px 0; }
         .legal-doc { display: none; }
         .legal-doc.active { display: block; }
         /* A READING MEASURE, on the four documents that are prose.
@@ -329,12 +268,11 @@ function InfoTabs({ trustPanel, transparencyPanel }: InfoTabsProps) {
         .charter-callout p { margin: 0 !important; color: var(--ink) !important; font-family: var(--f-s, 'Instrument Serif', serif); font-style: italic; font-size: 1.12rem !important; line-height: 1.55 !important; }
         .charter-inline-link { font-family: var(--f-m, 'JetBrains Mono', monospace); font-size: 0.9375rem; letter-spacing: .04em; border-bottom: 1px solid currentColor; }
         @media print {
-          .legal-seg { display: none !important; }
-          .legal-print-btn { display: none !important; }
           html, body { background: #fff !important; color: #111 !important; }
           .legal-wrap { max-width: 100% !important; padding: 1.5rem !important; }
-          .legal-h1, .legal-doc h2 { color: #111 !important; }
-          .legal-doc p, .legal-standfirst { color: #333 !important; }
+          .legal-h1 { position: static; width: auto; height: auto; margin: 0 0 1rem; overflow: visible; clip: auto; white-space: normal; color: #111 !important; }
+          .legal-doc h2 { color: #111 !important; }
+          .legal-doc p { color: #333 !important; }
           /* The measure is the browser's page box on paper, not a CSS width. */
           .legal-doc-prose { max-width: none !important; }
           /* Prints with the policy it qualifies — a PDF of a translated policy

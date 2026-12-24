@@ -6,12 +6,12 @@ import { redirect } from 'next/navigation';
 import { AdminReportActions, AdminVerificationActions } from '@/components/AdminModerationActions';
 import { AdminPrivacyRequestActions } from '@/components/AdminPrivacyRequestActions';
 import { AdminFeatureFlags } from '@/components/AdminFeatureFlags';
-import { MintInviteCodes } from '@/components/admin/MintInviteCodes';
 import { FeatureToggle } from '@/components/admin/FeatureToggle';
 import { BulkActions } from '@/components/admin/BulkActions';
 import { SocialPostCopy } from '@/components/admin/SocialPostCopy';
 import { AdminWorkbench } from '@/components/admin/AdminWorkbench';
 import { AdminFeatureBoard } from '@/components/admin/AdminFeatureBoard';
+import { AdminOversight } from '@/components/admin/AdminOversight';
 import { AdminPulse } from '@/components/admin/AdminPulse';
 import { AdminDevices } from '@/components/admin/AdminDevices';
 import { AdminReviewLink } from '@/components/admin/AdminReviewLink';
@@ -33,7 +33,6 @@ import {
   isTicketingEnabledRuntime,
   isRadioEnabledRuntime,
   areMapsEnabledRuntime,
-  isInviteCodeSharingEnabledRuntime,
   isOutboundEmailEnabledRuntime,
 } from '@/lib/runtime-flags';
 import { getServerT } from '@/lib/i18n/server';
@@ -41,7 +40,7 @@ import { readList, readValue } from '@/lib/read-list';
 
 
 export const metadata: Metadata = {
-  title: 'Admin Beta Console',
+  title: 'Admin Console',
   robots: { index: false, follow: false }
 };
 
@@ -418,7 +417,6 @@ export default async function AdminPage({ searchParams }: { searchParams?: Promi
   ]);
 
   const [
-    inviteCodeSharingEnabled,
     databaseMediaFallbackEnabled,
     registrationsEnabled,
     uploadsEnabled,
@@ -438,8 +436,6 @@ export default async function AdminPage({ searchParams }: { searchParams?: Promi
      and every flag after it would report its neighbour's state on four of
      the five tabs. There is no count to keep in step this way. */
   ] = await Promise.all([
-    /* inviteCodeSharingEnabled */
-    needs('system') ? isInviteCodeSharingEnabledRuntime() : Promise.resolve(false),
     /* Read through the SAME helper the upload route enforces with. The board
        used to call `getRuntimeFlag` here with its own fallback ("is R2
        configured"), so with no override stored it showed Enabled while the
@@ -466,7 +462,6 @@ export default async function AdminPage({ searchParams }: { searchParams?: Promi
     needs('system') ? areMapsEnabledRuntime() : Promise.resolve(false),
   ]);
   const featureFlags = [
-    { key: 'invite_code_sharing', label: 'Invite code sharing (shared beta codes + member HYPE links)', enabled: inviteCodeSharingEnabled },
     { key: 'blob_media_storage', label: 'Database media fallback (store uploads in Postgres when R2 is unavailable)', enabled: databaseMediaFallbackEnabled },
     { key: 'registrations_enabled', label: 'New registrations', enabled: registrationsEnabled },
     { key: 'uploads_enabled', label: 'Media uploads', enabled: uploadsEnabled },
@@ -545,10 +540,10 @@ export default async function AdminPage({ searchParams }: { searchParams?: Promi
     <div className="container section admin-console">
       <section className="panel admin-console-hero">
         <div>
-          <div className="badge">{t('adminPage.betaBadge', 'Admin beta console')}</div>
+          <div className="badge">{t('adminPage.betaBadge', 'Admin console')}</div>
           <h1>{t('adminPage.title', 'Admin Console')}</h1>
           <p className="subtitle">
-            {t('adminPage.subtitle', 'Platform management · iH/OPS — account growth, verification, email delivery, reports, tickets, media, and audit events during beta.')}
+            {t('adminPage.subtitle', 'Platform management · iH/OPS — account growth, verification, email delivery, reports, tickets, media, and audit events in production.')}
           </p>
         </div>
       </section>
@@ -575,6 +570,7 @@ export default async function AdminPage({ searchParams }: { searchParams?: Promi
             feature is switched off looks exactly like a queue that is empty
             because the work is done. */}
         <AdminFeatureBoard />
+        <AdminOversight health={health} />
 
         {/* The consolidated console index (owner, 2026-08-24: "consolidated
             menu buttons so I don't have to scroll down so far"): every
@@ -1125,11 +1121,12 @@ export default async function AdminPage({ searchParams }: { searchParams?: Promi
           </div>
         </section>
 
+        {!betaMetrics && <p className="meta" role="status">{unreadable}</p>}
         {betaMetrics && (
           <section className="panel admin-console-panel">
             <div className="admin-console-panel-head">
               <div>
-                <h2>{t('adminPage.betaMetrics', 'Beta metrics')}</h2>
+                <h2>{t('adminPage.betaMetrics', 'Growth metrics')}</h2>
                 <p className="meta">
                   {t('adminPage.betaMetricsDesc', "Real activity only — activation means the user has hyped, RSVP'd, or listened at least once. Demo accounts excluded.")}
                 </p>
@@ -1155,7 +1152,7 @@ export default async function AdminPage({ searchParams }: { searchParams?: Promi
                 </strong>
               </div>
             </div>
-            <h3 style={{ margin: '1rem 0 .5rem' }}>{t('adminPage.inviteConversion30d', 'Invite conversion (30d)')}</h3>
+            <h3 style={{ margin: '1rem 0 .5rem' }}>{t('adminPage.inviteConversion30d', 'Registration channels (up to 2,000 audit entries, 30d)')}</h3>
             {betaMetrics.inviteChannels.length === 0 ? (
               <p className="meta">{t('adminPage.noSignups30d', 'No signups recorded in the last 30 days.')}</p>
             ) : (
@@ -1276,11 +1273,7 @@ export default async function AdminPage({ searchParams }: { searchParams?: Promi
         </section>
 
         <section className="section" id="invite-codes">
-          <h2>{t('adminPage.inviteCodes', 'Invite Codes')}</h2>
-          {/* The only door, while `invite_code_sharing` is off: a request comes
-              in through the workbench queue above, and the operator issues a
-              single-use code here. */}
-          <MintInviteCodes />
+          <h2>{t('adminPage.inviteCodes', 'Historical invite codes')}</h2>
           <div style={{ display: 'flex', gap: 12, marginBottom: 12, flexWrap: 'wrap', alignItems: 'center' }}>
             <a className="button" href="/api/admin/invite-codes" target="_blank" rel="noopener noreferrer" style={{ fontSize: '0.9375rem' }}>
               {t('adminPage.viewAllViaApi', 'View all via API')}
@@ -1292,14 +1285,14 @@ export default async function AdminPage({ searchParams }: { searchParams?: Promi
           {recentInviteCodes === null ? (
             <div className="empty" role="status">{unreadable}</div>
           ) : recentInviteCodes.length === 0 ? (
-            <p className="meta">{t('adminPage.noInviteCodesYet', 'No invite codes yet — mint one above to admit someone from the access-request queue.')}</p>
+            <p className="meta">{t('adminPage.noInviteCodesYet', 'No historical invite codes.')}</p>
           ) : (
             <div className="admin-list">
               {recentInviteCodes.map((code) => (
                 <div className="admin-list-row" key={code.id}>
                   <code style={{ fontFamily: 'monospace', letterSpacing: 1 }}>{code.code}</code>
                   <small>
-                    {code.usedAt ? `${t('adminPage.used', 'Used')} ${code.usedAt.toISOString()}` : code.expiresAt && code.expiresAt < new Date() ? t('adminPage.expired', 'Expired') : t('adminPage.available', 'Available')}
+                    {code.usedAt ? `${t('adminPage.used', 'Used')} ${code.usedAt.toISOString()}` : code.expiresAt && code.expiresAt < new Date() ? t('adminPage.expired', 'Expired') : t('adminPage.available', 'Unused (retired)')}
                     {' | '}{t('adminPage.created', 'created')} {code.createdAt.toISOString()}
                   </small>
                 </div>

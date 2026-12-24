@@ -11,12 +11,12 @@ export const metadata: Metadata = {
 export default async function SupportPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ alpha?: string; module?: string }>;
+  searchParams?: Promise<{ module?: string }>;
 }) {
   const t = await getServerT();
   const params = await searchParams;
-  const alphaModule = params?.alpha === '1' && /^(map|discover|radio|dashboard|settings|community)$/.test(params.module ?? '')
-    ? params.module
+  const feedbackModule = /^(map|discover|radio|dashboard|settings|community)$/.test(params?.module ?? '')
+    ? params?.module
     : undefined;
   return (
     <div style={{ maxWidth: 680, margin: '0 auto', padding: '40px 24px 100px' }}>
@@ -50,7 +50,7 @@ export default async function SupportPage({
         </svg>
       </Link>
 
-      <SupportPageClient alphaModule={alphaModule} />
+      <SupportPageClient feedbackModule={feedbackModule} />
     </div>
   );
 }

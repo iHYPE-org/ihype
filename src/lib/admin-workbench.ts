@@ -60,54 +60,6 @@ function build(
   };
 }
 
-/**
- * Alpha access requests that have not become accounts yet.
- *
- * `POST /api/beta-access-request` records the ask twice: an append-only
- * `AuditLog` row, and an `AccessRequest` row that an operator can actually
- * decide at /admin/users?tab=requests. This counts the second.
- *
- * It used to scan the audit log, because that was all there was — 500 rows
- * over 90 days, deduplicated by address in memory, which under-counted a
- * busier funnel and could not tell an approved request from an untouched one.
- * The table it reads now is already one row per address and carries the
- * decision, so the count is exact and a request an operator has already
- * handled leaves the queue.
- *
- * The second query stays, and it is the reason this is not a bare `count()`:
- * an address that has since acquired an account got in by another door, and
- * a queue that goes on demanding attention for somebody already inside is a
- * queue people learn to ignore. That clears itself with nothing to mark off
- * by hand — the same rule the tab renders as "Signed up".
- *
- * Both queries are caught together, like every other count here: a failure
- * hides the badge rather than claiming zero.
- */
-async function pendingAccessRequests(): Promise<{ count: number; oldest: Date | null }> {
-  const SCAN = 500;
-  try {
-    const rows = await db.accessRequest.findMany({
-      where: { status: 'PENDING' },
-      orderBy: { createdAt: 'asc' },
-      take: SCAN,
-      select: { email: true, createdAt: true },
-    });
-    if (rows.length === 0) return { count: 0, oldest: null };
-
-    const onboarded = await db.user.findMany({
-      where: { email: { in: rows.map((r) => r.email), mode: 'insensitive' } },
-      select: { email: true },
-    });
-    const hasAccount = new Set(onboarded.map((u) => (u.email ?? '').trim().toLowerCase()));
-
-    // Ordered oldest-first above, so the first survivor IS the longest wait.
-    const waiting = rows.filter((r) => !hasAccount.has(r.email.trim().toLowerCase()));
-    return { count: waiting.length, oldest: waiting[0]?.createdAt ?? null };
-  } catch {
-    return { count: 0, oldest: null };
-  }
-}
-
 export async function getWorkbenchQueues(): Promise<WorkbenchQueue[]> {
   /* One clock for every queue in this board, so two rows cannot straddle a
      boundary and disagree about the same instant. */
@@ -130,7 +82,6 @@ export async function getWorkbenchQueues(): Promise<WorkbenchQueue[]> {
     oldestFeedback,
     stalledPayouts,
     oldestPayout,
-    accessRequests,
   ] = await Promise.all([
     // Only real submissions. verificationRequested is false on the profiles
     // that registration used to auto-stamp PENDING at signup, which had no
@@ -209,9 +160,6 @@ export async function getWorkbenchQueues(): Promise<WorkbenchQueue[]> {
       select: { show: { select: { startsAt: true } } },
     }).catch(() => null),
 
-    // Alpha access requests still waiting for an invite. See the note above
-    // the return for why this one needs two round trips instead of a count().
-    pendingAccessRequests(),
   ]);
 
   return [
@@ -272,21 +220,6 @@ export async function getWorkbenchQueues(): Promise<WorkbenchQueue[]> {
       // Age from when the hold lifted, not from when the ticket was sold.
       oldestPayout?.show ? payoutHoldEndsAt(oldestPayout.show.startsAt) : undefined,
       24,
-    ),
-    build(
-      'access-requests',
-      'Alpha access requests',
-      'People who asked for an invite from the landing page and have no account yet',
-      '/admin/users?tab=requests',
-      accessRequests.count,
-      accessRequests.oldest,
-      // No SLA, and that is not an oversight: the form promises "we will reach
-      // out when your invite is ready" and the landing page says the app opens
-      // city by city. Neither is a time commitment, and this file does not
-      // invent one — see the note at the top about where the 48h comes from.
-      // The queue still carries its count and the age of the longest wait,
-      // which is what makes a stalled funnel visible.
-      null,
     ),
     build(
       'feedback',
