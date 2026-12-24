@@ -34,17 +34,79 @@ test.describe('Public application smoke', () => {
     expect(await sections.evaluateAll((elements) => elements.map(({ id }) => id))).toEqual([
       'mission',
     ]);
-    const sectionNav = landing.getByRole('navigation', { name: 'On this page' });
+    const sectionNav = landing.getByRole('navigation', { name: 'Explore iHYPE' });
     const links = sectionNav.getByRole('link');
-    await expect(links).toHaveText(['Mission', 'Transparency']);
+    await expect(links).toHaveText(['Transparency', 'Mission', 'Advertise']);
     expect(await links.evaluateAll((elements) => elements.map((link) => link.getAttribute('href')))).toEqual([
-      '#mission', '/info?tab=transparency',
+      '/info?tab=transparency', '/mission', '/advertise',
     ]);
-    await expect(landing.getByRole('link', { name: 'A 501(c)(3) nonprofit' })).toHaveAttribute('href', '/info?tab=transparency');
-    await expect(landing.getByRole('link', { name: 'Join free' })).toHaveAttribute('href', '/register');
+    await expect(landing.locator('.fan-entry-legal')).toHaveText('© 2026 iHYPE');
+    await expect(landing.locator('.fan-entry-legal a')).toHaveCount(0);
+    await expect(landing.getByRole('link', { name: 'Sign Up' })).toHaveAttribute('href', '/register');
     await expect(landing.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
     await expect(landing.locator('audio, form')).toHaveCount(0);
     await expect(page.locator('.search-bar-desktop')).toHaveCount(0);
+  });
+
+  test('mission, transparency and advertising share public navigation', async ({ page }) => {
+    for (const path of ['/mission', '/info?tab=transparency', '/advertise', '/login', '/register']) {
+      const response = await page.goto(path);
+      expect(response?.status(), path).toBeLessThan(400);
+      const shell = page.locator('.fan-entry');
+      await expect(shell.getByRole('navigation', { name: 'Explore iHYPE' }).getByRole('link')).toHaveText(['Transparency', 'Mission', 'Advertise']);
+      await expect(shell.getByRole('navigation', { name: 'Account' }).getByRole('link')).toHaveText(['Sign in', 'Sign Up']);
+      await expect(shell.getByRole('button', { name: 'Open accessibility preferences' })).toBeVisible();
+      await expect(shell.locator('.fan-entry-legal')).toHaveText('© 2026 iHYPE');
+      await expect(shell.locator('.fan-entry-legal a')).toHaveCount(0);
+    }
+    await page.goto('/mission');
+    await page.getByRole('button', { name: 'Open accessibility preferences' }).click();
+    await expect(page.getByRole('region', { name: 'Accessibility settings' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'For the artists' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'For the venues' })).toBeVisible();
+  });
+
+  test('an unavailable live report does not hide public legal documents', async ({ page, request }) => {
+    const health = await request.get('/api/health');
+    await page.goto('/info?tab=transparency');
+    await expect(page.getByRole('heading', { name: 'Who runs iHYPE' })).toBeVisible();
+    const unavailable = 'Live statistics are temporarily unavailable. Please try again later.';
+    const transparency = page.getByRole('tabpanel', { name: 'Transparency' });
+    if (health.status() === 503) {
+      await expect(transparency.getByRole('status')).toHaveText(unavailable);
+      await expect(transparency.locator('.lp-stat-val')).toHaveCount(0);
+    } else {
+      await expect(transparency.getByText('Artists on platform', { exact: true })).toBeVisible();
+    }
+
+    await page.getByRole('tab', { name: 'Trust & Safety' }).click();
+    const trust = page.getByRole('tabpanel', { name: 'Trust & Safety' });
+    if (health.status() === 503) {
+      await expect(trust.getByRole('status')).toHaveText(unavailable);
+      await expect(trust.locator('.lp-stat-val')).toHaveCount(0);
+    } else {
+      await expect(trust.getByText('Reports received (all time)', { exact: true })).toBeVisible();
+    }
+
+    await page.getByRole('tab', { name: 'Terms and privacy' }).click();
+    await expect(page.getByRole('heading', { name: 'Terms of service', exact: true })).toBeVisible();
+  });
+
+  test('public header fits a narrow screen', async ({ page }) => {
+    for (const width of [320, 393]) {
+      await page.setViewportSize({ width, height: 740 });
+      await page.goto('/');
+      const shell = page.locator('.fan-entry');
+      const accessibility = await shell.getByRole('button', { name: 'Open accessibility preferences' }).boundingBox();
+      const logo = await shell.getByRole('link', { name: 'iHYPE home' }).boundingBox();
+      const account = await shell.getByRole('navigation', { name: 'Account' }).boundingBox();
+      expect(accessibility && logo && account).toBeTruthy();
+      expect(accessibility!.x + accessibility!.width).toBeLessThanOrEqual(logo!.x);
+      expect(logo!.x + logo!.width).toBeLessThanOrEqual(account!.x);
+      expect(Math.abs(logo!.x + logo!.width / 2 - width / 2)).toBeLessThanOrEqual(1);
+      expect(accessibility!.height).toBeGreaterThanOrEqual(44);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
   });
 
   test('public health endpoint reports a truthful liveness probe', async ({ request }) => {
