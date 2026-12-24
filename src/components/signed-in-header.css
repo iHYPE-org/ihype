@@ -1,0 +1,68 @@
+/* The signed-in shell keeps its existing one-row navigation and the player
+   stays independent. Only the actual scrolling pane can tuck this row away. */
+.adaptive-site-header.is-app .adaptive-site-header-inner {
+  gap: 8px;
+}
+.adaptive-site-header.is-app .site-nav-links {
+  min-width: 0;
+  gap: 2px;
+  flex-shrink: 1;
+}
+.adaptive-site-header.is-app .site-nav-link {
+  flex-direction: column;
+  gap: 2px;
+  min-width: 44px;
+  min-height: 48px;
+  padding: 0 8px;
+}
+.adaptive-site-header.is-app .member-nav-icon { flex: 0 0 auto; }
+.adaptive-site-header.is-app .member-nav-label {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.adaptive-site-header.is-app .site-nav-link[data-on='true'] {
+  color: var(--ink-on-accent);
+  background: var(--accent);
+  font-weight: 750;
+}
+.adaptive-site-header.is-app .site-nav-link[data-on='true']::after { display: none; }
+.adaptive-site-header.is-app .site-nav-link[data-on='true']:focus-visible {
+  outline-color: var(--ink-on-accent);
+}
+@media (max-width: 768px) {
+  .adaptive-site-header.is-app .adaptive-site-header-spacer { display: none; }
+  .adaptive-site-header.is-app .site-nav-links { flex: 1 1 auto; }
+  .adaptive-site-header.is-app .site-nav-link { flex: 1 1 auto; padding-inline: 4px; }
+  .adaptive-site-header.is-app .app-menu-logo { min-width: 44px; }
+}
+html:has(.adaptive-site-header.is-app[data-nav-collapsed='true']) {
+  --app-header-h: 0px;
+}
+.adaptive-site-header.is-app[data-nav-collapsed='true'] {
+  border: 0;
+}
+.adaptive-site-header.is-app .adaptive-site-header-inner[hidden] { display: none; }
+.adaptive-site-header.is-app .member-nav-reveal {
+  position: absolute;
+  top: var(--safe-top);
+  inset-inline-end: max(12px, calc((100% - var(--mmm-frame-max)) / 2 + 12px));
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--hair-100);
+  border-radius: 0 0 12px 12px;
+  background: var(--bg);
+  color: var(--ink);
+  box-shadow: 0 2px 8px var(--hair-80);
+  cursor: pointer;
+}
+.adaptive-site-header.is-app .member-nav-reveal:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
