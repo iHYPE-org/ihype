@@ -576,3 +576,32 @@ test('My Pages opens the editor and protects unsaved changes when switching prof
     await page.unroute('**/api/profile-editor');
   }
 });
+
+test('My Pages is a single scrolling visual canvas and preserves the profile draft', async ({ page, context }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  const seeded = await applySessionCookie(context, `e2e-editor-canvas-${RUN}@example.test`, {
+    profiles: [{ type: 'ARTIST', verified: true, name: 'Canvas artist' }],
+  });
+  await page.goto(`/app/me/profiles?profile=${seeded.profiles[0].id}`);
+  const canvas = page.locator('.profile-editor-canvas');
+  await expect(canvas).toBeVisible();
+  await expect(canvas.locator('.profile-editor-sheet')).toContainText('Canvas artist');
+  await expect(page.locator('.profile-editor-profilebar')).toContainText('Verified');
+  await expect(page.getByRole('link', { name: 'View as visitor' })).toBeVisible();
+  const headline = page.getByPlaceholder('e.g. Indie rock from Portland');
+  await headline.fill('Live draft headline');
+  await expect(canvas.locator('.profile-editor-sheet')).toContainText('Live draft headline');
+  await expect(canvas.locator('.profile-editor-savebar').getByRole('status')).toContainText('Unsaved changes');
+  await canvas.getByRole('button', { name: 'Hero banner (3:1 recommended)' }).click();
+  await expect(canvas.locator('[data-editor-panel="appearance"]')).toHaveAttribute('open', '');
+  await expect(headline).toHaveValue('Live draft headline');
+  const media = canvas.locator('[data-editor-panel="media"] summary');
+  await media.click();
+  await expect(canvas.locator('[data-editor-panel="media"]')).toHaveAttribute('open', '');
+  await expect(canvas.locator('[data-editor-panel="about"]')).toHaveAttribute('open', '');
+  expect(await canvas.evaluate(node => node.getBoundingClientRect().right)).toBeLessThanOrEqual(395);
+  expect(await canvas.evaluate(node => getComputedStyle(node).overflowY)).not.toBe('scroll');
+  const save = canvas.getByRole('button', { name: 'Save changes', exact: true });
+  const bounds = await save.boundingBox();
+  expect(bounds?.height).toBeGreaterThanOrEqual(44);
+});
