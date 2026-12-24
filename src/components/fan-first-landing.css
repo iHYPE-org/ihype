@@ -1,27 +1,58 @@
 .fan-entry .fan-entry-header {
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  column-gap: 4px;
+  height: auto;
+  min-height: 74px;
+}
+
+.fan-entry .a11y-menu {
+  min-width: 0;
+  max-width: 100%;
+  justify-self: start;
 }
 
 .fan-entry .fan-entry-logo {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
+  justify-self: center;
 }
 
 .fan-entry .fan-entry-nav {
+  min-width: 0;
   width: auto;
   gap: 4px;
-  margin-inline-start: auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
-.fan-entry .nav-a11y-button { min-height: 44px; padding-inline: 8px; }
+.fan-entry .nav-a11y-button {
+  display: block;
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 100%;
+  padding-inline: 8px;
+  overflow-wrap: anywhere;
+}
 .fan-entry .nav-a11y-button::before { display: none; }
 .fan-entry .a11y-panel:not(.a11y-panel-inline) { left: 0; right: auto; }
 .fan-entry-account-divider { color: var(--ink-2); }
-.fan-entry .fan-entry-nav a { text-transform: capitalize; white-space: nowrap; }
+.fan-entry .fan-entry-nav a {
+  text-transform: capitalize;
+  white-space: normal;
+  min-width: 44px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
 @media (max-width: 720px) {
+  .fan-entry .fan-entry-header { min-height: 64px; padding: 8px 12px; }
+  .fan-entry .nav-a11y-button { padding-inline: 4px; }
   .fan-entry .a11y-panel:not(.a11y-panel-inline) { left: 12px; right: 12px; }
   .fan-entry .fan-entry-logo .ihype-mark { --ihype-mark-size: clamp(16px, 5vw, 24px) !important; }
+}
+@media (max-width: 360px) {
+  .fan-entry-account-divider { display: none; }
+  .fan-entry .fan-entry-nav { gap: 0; }
+  .fan-entry .fan-entry-nav a { padding-inline: 2px; }
 }
 
 .fan-entry .fan-entry-subnav ul,
