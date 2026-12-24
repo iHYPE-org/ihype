@@ -19,6 +19,30 @@ test.describe('Public application smoke', () => {
     expect(hydrationErrors, 'public auth surfaces should hydrate without React mismatches').toEqual([]);
   });
 
+  test('registration consent has usable tap targets on narrow screens', async ({ page }) => {
+    for (const width of [320, 393]) {
+      await page.setViewportSize({ width, height: 852 });
+      await page.goto('/register');
+      const methods = page.getByRole('tablist', { name: 'Signup method' });
+      for (const method of [/Magic link/, /Passkey/]) {
+        await methods.getByRole('tab', { name: method }).click();
+        const checkbox = page.getByRole('checkbox', { name: /I attest that I am 13/ });
+        const consentLinks = page.locator('.authcard-consent a');
+        await expect(checkbox).toBeVisible();
+        await expect(checkbox).not.toBeChecked();
+        await expect(consentLinks).toHaveCount(3);
+        for (const target of [checkbox, ...await consentLinks.all()]) {
+          await expect(target).toBeVisible();
+          const box = await target.boundingBox();
+          expect(box, `tap target at ${width}px`).not.toBeNull();
+          expect(box!.height, `tap target height at ${width}px`).toBeGreaterThanOrEqual(44);
+          expect(box!.width, `tap target width at ${width}px`).toBeGreaterThanOrEqual(44);
+        }
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      }
+    }
+  });
+
   test('the home alias enters canonical MMM and anonymous MMM requires login', async ({ page }) => {
     await page.goto('/home');
     await expect(page).toHaveURL(/\/login(?:\?|$)/, { timeout: 20_000 });
@@ -42,8 +66,8 @@ test.describe('Public application smoke', () => {
     ]);
     await expect(landing.locator('.fan-entry-legal')).toHaveText('© 2026 iHYPE');
     await expect(landing.locator('.fan-entry-legal a')).toHaveCount(0);
-    await expect(landing.getByRole('link', { name: 'Sign Up' })).toHaveAttribute('href', '/register');
-    await expect(landing.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+    await expect(landing.getByRole('link', { name: 'Sign Up to Join' })).toHaveAttribute('href', '/register');
+    await expect(landing.getByRole('link', { name: 'Sign In' })).toHaveAttribute('href', '/login');
     await expect(landing.locator('audio, form')).toHaveCount(0);
     await expect(page.locator('.search-bar-desktop')).toHaveCount(0);
   });
@@ -54,7 +78,11 @@ test.describe('Public application smoke', () => {
       expect(response?.status(), path).toBeLessThan(400);
       const shell = page.locator('.fan-entry');
       await expect(shell.getByRole('navigation', { name: 'Explore iHYPE' }).getByRole('link')).toHaveText(['Transparency', 'Mission', 'Advertise']);
-      await expect(shell.getByRole('navigation', { name: 'Account' }).getByRole('link')).toHaveText(['Sign in', 'Sign Up']);
+      const account = shell.getByRole('navigation', { name: 'Account' });
+      await expect(account).toHaveClass(/fan-entry-account-pill/);
+      await expect(account.getByRole('link')).toHaveText(['Sign In', 'Sign Up to Join']);
+      await expect(account.getByRole('link', { name: 'Sign In' })).toHaveAttribute('href', '/login');
+      await expect(account.getByRole('link', { name: 'Sign Up to Join' })).toHaveAttribute('href', '/register');
       await expect(shell.getByRole('button', { name: 'Open accessibility preferences' })).toBeVisible();
       await expect(shell.locator('.fan-entry-legal')).toHaveText('© 2026 iHYPE');
       await expect(shell.locator('.fan-entry-legal a')).toHaveCount(0);
@@ -92,6 +120,21 @@ test.describe('Public application smoke', () => {
     await expect(page.getByRole('heading', { name: 'Terms of service', exact: true })).toBeVisible();
   });
 
+  test('transparency tabs open directly without the old masthead or print action', async ({ page }) => {
+    for (const [tab, label] of [
+      ['trust', 'Trust & Safety'], ['transparency', 'Transparency'], ['terms', 'Terms and privacy'],
+      ['charter', 'The Charter'], ['dmca', 'DMCA'], ['privacy', 'Terms and privacy'],
+    ]) {
+      await page.goto(`/info?tab=${tab}`);
+      const wrap = page.locator('.legal-wrap');
+      await expect(wrap.locator('.legal-label, .legal-standfirst, .legal-print-btn')).toHaveCount(0);
+      await expect(wrap.getByRole('heading', { level: 1, name: label })).toHaveCount(1);
+      await expect(wrap.getByRole('tab', { name: label, exact: true })).toHaveAttribute('aria-selected', 'true');
+      await expect(wrap.getByRole('tabpanel', { name: label, exact: true })).toBeVisible();
+      if (tab === 'terms' || tab === 'privacy') await expect(wrap.getByRole('tabpanel', { name: label, exact: true }).locator('.legal-updated:visible')).toHaveCount(1);
+    }
+  });
+
   test('public header fits a narrow screen', async ({ page }) => {
     for (const width of [320, 393]) {
       await page.setViewportSize({ width, height: 740 });
@@ -99,7 +142,14 @@ test.describe('Public application smoke', () => {
       const shell = page.locator('.fan-entry');
       const accessibility = await shell.getByRole('button', { name: 'Open accessibility preferences' }).boundingBox();
       const logo = await shell.getByRole('link', { name: 'iHYPE home' }).boundingBox();
-      const account = await shell.getByRole('navigation', { name: 'Account' }).boundingBox();
+      const accountNav = shell.getByRole('navigation', { name: 'Account' });
+      const account = await accountNav.boundingBox();
+      for (const link of await accountNav.getByRole('link').all()) {
+        const box = await link.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.width).toBeGreaterThanOrEqual(44);
+        expect(box!.height).toBeGreaterThanOrEqual(44);
+      }
       expect(accessibility && logo && account).toBeTruthy();
       expect(accessibility!.x + accessibility!.width).toBeLessThanOrEqual(logo!.x);
       expect(logo!.x + logo!.width).toBeLessThanOrEqual(account!.x);
