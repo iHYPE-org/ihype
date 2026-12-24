@@ -275,56 +275,85 @@ test.describe('Music · Map · Me shell', () => {
      reached, is fully on screen and hit-testable at its own centre. A strip
      that hid a section silently is the failure the dial was right about, so
      that is the failure this test is shaped to catch. */
-  test('every MUSIC destination is reachable in the strip, unclipped', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
+  test('all five MUSIC destinations remain reachable at 320px, with one visible closed control', async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 320, height: 852 });
     await page.goto('/app/music/discover');
-
-    /* Derived from the manifest, not restated: a hardcoded list is one section
-       behind the moment MUSIC grows a tab — adding Library failed this test on
-       a wrong EXPECTATION, and the three 10s-poll retries that followed were
-       enough extra load to take the workerd server down for every test after
-       it (the ECONNREFUSED cascade). mmm-nav has no imports, so the spec can
-       read the real list directly. */
+    const trigger = page.getByRole('button', { name: /Sections in MUSIC:/i });
     const strip = page.getByRole('tablist', { name: /Sections in MUSIC/i });
-    await expect(strip).toBeVisible();
+    await expect(trigger).toHaveText('Discover');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(strip).toHaveCount(0);
 
     for (const item of MMM_MUSIC_TABS) {
+      await trigger.click();
+      await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      await expect(strip.getByRole('tab')).toHaveCount(MMM_MUSIC_TABS.length);
+      if (item.id === 'discover') await testInfo.attach('music-selector-open-320', { body: await page.screenshot(), contentType: 'image/png' });
       const pill = strip.getByRole('tab', { name: item.label, exact: true });
-      // The row scrolls, so a pill off the right edge is expected until it is
-      // brought in — which is what a member's swipe does and what this does.
       await pill.scrollIntoViewIfNeeded();
+      const box = await pill.boundingBox();
+      expect(box!.width).toBeGreaterThanOrEqual(44);
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+      expect(await pill.evaluate(node => {
+        const box = node.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        return Boolean(hit && node.contains(hit));
+      })).toBe(true);
       await pill.click();
       await expect(page).toHaveURL(new RegExp(`${item.href}$`));
-
-      await expect.poll(async () => strip.evaluate(() => {
-        const current = document.querySelector('.mmm-strip [role="tab"][aria-selected="true"]');
-        if (!current) return 'no current section';
-        const box = current.getBoundingClientRect();
-        if (box.width === 0 || box.height === 0) return 'zero box';
-        if (box.left < 0) return `off the left edge (${Math.round(box.left)})`;
-        if (box.right > window.innerWidth) return `overflows right (${Math.round(box.right)} > ${window.innerWidth})`;
-        if (box.bottom > window.innerHeight) return `overflows bottom (${Math.round(box.bottom)})`;
-        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-        if (!hit || (!current.contains(hit) && hit !== current)) return `centre hits "${hit?.className ?? 'nothing'}"`;
-        return current.textContent?.trim() ?? '';
-      }), { timeout: 10_000 }).toBe(item.label);
+      await expect(trigger).toHaveText(item.label);
+      await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      await expect(strip).toHaveCount(0);
+      await expect(trigger).toBeFocused();
     }
+    const closed = await trigger.boundingBox();
+    console.log('Compact music selector 320px:', JSON.stringify(closed));
+    await testInfo.attach('music-selector-closed-320', { body: await page.screenshot(), contentType: 'image/png' });
+    expect(closed!.height).toBeGreaterThanOrEqual(44);
+    expect(closed!.width).toBeGreaterThanOrEqual(44);
   });
 
-  /* The strip is keyboard-reachable, and unlike the dial it needs no special
-     contract to be: every section is a real link, so Tab reaches each one and
-     Enter follows it. That is the accessibility argument for the strip in one
-     test — the dial was ONE stop with arrow keys, which works but has to be
-     learned and cannot be discovered by tabbing. */
-  test('every section in the strip is its own tab stop', async ({ page }) => {
+  /* Keyboard retains every route as a real link, while the closed mobile
+     disclosure does not send focus into hidden navigation. */
+  test('music disclosure is keyboard reachable at 393px with large text and reduced motion', async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 852 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/app/music/discover');
+    const trigger = page.getByRole('button', { name: /Sections in MUSIC:/i });
     const strip = page.getByRole('tablist', { name: /Sections in MUSIC/i });
-    await strip.getByRole('tab', { name: 'Radio', exact: true }).focus();
+    await expect(trigger).toBeVisible();
+    await page.evaluate(() => document.documentElement.classList.add('a11y-large-text'));
+    await expect(page.locator('html')).toHaveClass(/a11y-large-text/);
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    await expect(strip.getByRole('tab', { name: 'Discover', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Tab');
+    await expect(strip.getByRole('tab', { name: 'Discover', exact: true })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(strip.getByRole('tab', { name: 'Radio', exact: true })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/app\/music\/radio$/);
-    await strip.getByRole('tab', { name: 'Discover', exact: true }).focus();
-    await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(/\/app\/music\/discover$/);
+    await expect(trigger).toHaveText('Radio');
+    await expect(trigger).toBeFocused();
+    await expect(strip).toHaveCount(0);
+    await page.keyboard.press('Space');
+    await expect(strip.getByRole('tab', { name: 'Radio', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Escape');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(trigger).toBeFocused();
+    await expect(strip).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(393);
+
+    // Map layers still have their own visible control; Tickets has no section row.
+    await page.goto('/app/map');
+    await expect(page.getByRole('button', { name: /Sections in MUSIC:/i })).toHaveCount(0);
+    await expect(page.getByRole('tablist', { name: /Sections in MAP/i }).getByRole('tab')).toHaveCount(3);
+    await page.goto('/app/tickets');
+    await expect(page.getByRole('button', { name: /Sections in MUSIC:/i })).toHaveCount(0);
+    await expect(page.locator('.mmm-pane .mmm-strip')).toHaveCount(0);
   });
 
   /* The transport with nothing playing — the state a fresh session is actually
@@ -520,6 +549,16 @@ test.describe('Music · Map · Me shell', () => {
         const recorded = await completionPost;
         expect(recorded.status(), `the completion POST answered ${recorded.status()}: ${await recorded.text()}`).toBe(200);
         expect(await recorded.json()).toMatchObject({ recorded: true });
+      }
+      if (surface === '/app/music/radio') {
+        const trigger = page.getByRole('button', { name: /Sections in MUSIC: Radio/i });
+        await trigger.click();
+        await expect(page.getByRole('tablist', { name: /Sections in MUSIC/i })).toBeVisible();
+        await expect(pill).toHaveCount(1);
+        await expect(pill.locator('.mmm-key')).toHaveCount(3);
+        await page.keyboard.press('Escape');
+        await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+        await expect(pill).toHaveCount(1);
       }
     });
   }

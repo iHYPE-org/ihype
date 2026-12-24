@@ -1,12 +1,25 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useRegisteredStations } from '@/components/mmm/MmmStations';
 import { moduleForPath, stationsForPath } from '@/lib/mmm-nav';
 import { translateStationLabel, translateStripName } from '@/lib/mmm-shell-labels';
 import { useI18n } from '@/components/I18nProvider';
+import './music-section-disclosure.css';
+
+const SECTION_ICONS: Record<string, string> = {
+  discover: 'M12 2l2.7 7.3L22 12l-7.3 2.7L12 22l-2.7-7.3L2 12l7.3-2.7L12 2Z',
+  radio: 'M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14M8 8a6 6 0 0 0 0 8M16 8a6 6 0 0 1 0 8M12 11v2',
+  charts: 'M4 20V10M12 20V4M20 20v-7',
+  recommended: 'M12 2l2.2 5.8 6.2.5-4.7 4.1 1.5 6-5.2-3.2-5.2 3.2 1.5-6-4.7-4.1 6.2-.5L12 2Z',
+  playlists: 'M3 5h18M3 10h11M3 15h8M17 17v-7l5-1v6M17 17a2 2 0 1 1-2-2c1.1 0 2 .9 2 2ZM22 15a2 2 0 1 1-2-2c1.1 0 2 .9 2 2Z',
+};
+
+function SectionIcon({ id }: { id: string }) {
+  return <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={SECTION_ICONS[id]} /></svg>;
+}
 
 /**
  * A screen's own sections, drawn on the screen.
@@ -86,6 +99,23 @@ export function MmmSectionStrip({
      which screen's sections these are. A registered set brings its own — a
      profile's is "Sections in Half Waif". */
   const label = registered?.label ?? translateStripName(t, moduleForPath(pathname));
+  // Listen's five route links are a progressive disclosure on phones only.
+  // Registered surfaces and the map's brass layer control keep their own rows.
+  const compactMusic = variant === 'pane' && !registered && moduleForPath(pathname) === 'music';
+  const current = stations.find(station => station.id === active);
+  const activeText = current ? translateStationLabel(t, current.label) : label;
+  const [open, setOpen] = useState(false);
+  const disclosureRef = useRef<HTMLButtonElement>(null);
+  const pendingRouteFocus = useRef<string | null>(null);
+  const stripId = useId();
+  const closeMusic = () => {
+    // Move focus BEFORE hiding a selected link, never leaving an invisible
+    // keyboard target. Desktop still has the ordinary always-visible links.
+    if (compactMusic && window.matchMedia('(max-width: 768px)').matches) {
+      disclosureRef.current?.focus({ preventScroll: true });
+      setOpen(false);
+    }
+  };
 
   /* Bring the lit section into view on arrival. A member landing on
      `?tab=merch` with Merch fourth of four would otherwise see three pills and
@@ -94,9 +124,10 @@ export function MmmSectionStrip({
      no reason to move. */
   const stripRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (compactMusic && window.matchMedia('(max-width: 768px)').matches) return;
     const node = stripRef.current?.querySelector<HTMLElement>('[data-on="true"]');
     node?.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'nearest' });
-  }, [active]);
+  }, [active, compactMusic]);
 
   /* The edge fade is only honest when there IS more beyond the edge. Rendering
      it unconditionally fades the last pill of a set that fits, which says
@@ -118,12 +149,35 @@ export function MmmSectionStrip({
     return () => observer.disconnect();
   }, [stations]);
 
+  // Browser Back/Forward and resize must not leave a closed, focused link.
+  useEffect(() => {
+    if (!compactMusic) return;
+    if (pendingRouteFocus.current === pathname) {
+      pendingRouteFocus.current = null;
+      if (window.matchMedia('(max-width: 768px)').matches) disclosureRef.current?.focus({ preventScroll: true });
+    }
+    setOpen(false);
+    if (stripRef.current?.contains(document.activeElement) && window.matchMedia('(max-width: 768px)').matches) {
+      disclosureRef.current?.focus({ preventScroll: true });
+    }
+  }, [pathname, compactMusic]);
+  useEffect(() => {
+    if (!compactMusic) return;
+    const narrow = window.matchMedia('(max-width: 768px)');
+    const onChange = () => {
+      if (narrow.matches && stripRef.current?.contains(document.activeElement)) setOpen(true);
+    };
+    narrow.addEventListener('change', onChange);
+    return () => narrow.removeEventListener('change', onChange);
+  }, [compactMusic]);
+
   if (stations.length < 2) return null;
 
-  return (
+  const strip = (
     <div
       aria-label={label}
       className="mmm-strip"
+      id={stripId}
       data-overflow={overflowing}
       data-variant={variant}
       ref={stripRef}
@@ -157,12 +211,37 @@ export function MmmSectionStrip({
             data-on={on}
             href={href ?? pathname}
             key={station.id}
+            onClick={(event) => {
+              if (!event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) {
+                if (compactMusic && window.matchMedia('(max-width: 768px)').matches && href && href !== pathname) pendingRouteFocus.current = href;
+                closeMusic();
+              }
+            }}
             role="tab"
           >
+            {compactMusic && <span className="music-section-option-icon"><SectionIcon id={station.id} /></span>}
             {translateStationLabel(t, station.label)}
           </Link>
         );
       })}
+    </div>
+  );
+  if (!compactMusic) return strip;
+  return (
+    <div className="music-section-disclosure" data-open={open}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && open && window.matchMedia('(max-width: 768px)').matches) {
+          event.stopPropagation();
+          closeMusic();
+        }
+      }}
+    >
+      <button ref={disclosureRef} type="button" className="music-section-trigger" aria-label={`${label}: ${activeText}`} aria-expanded={open} aria-controls={stripId} onClick={() => setOpen(value => !value)}>
+        {current && <SectionIcon id={current.id} />}
+        <span>{activeText}</span>
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
+      </button>
+      {strip}
     </div>
   );
 }
