@@ -105,6 +105,31 @@ test.describe('One-page site navigation and privacy', () => {
     await expect(page.getByLabel('Headline or tagline')).toHaveValue('Artist draft headline');
   });
 
+  test('venue creator links to the real scanner for an upcoming ticketed show', async ({ page, context }) => {
+    const venue = await signedIn(context, 'creator-scan', 'VENUE', true);
+    const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+    const showSlug = `e2e-creator-scan-${RUN}`;
+    try {
+      const { ownerId } = await prisma.profile.findUniqueOrThrow({ where: { id: venue.id }, select: { ownerId: true } });
+      await prisma.show.create({ data: {
+        slug: showSlug, title: 'Creator scan show', startsAt: new Date(Date.now() + 86_400_000),
+        timeZone: 'America/New_York', creatorId: ownerId, venueProfileId: venue.id,
+        status: 'SCHEDULED', moderationStatus: 'APPROVED', isTicketed: true,
+        ticketingOpensAt: new Date(Date.now() - 60_000),
+      } });
+    } finally {
+      await prisma.$disconnect();
+    }
+    await page.goto(`/app/me/sites/${venue.id}`);
+    await page.getByText('Manage your profile', { exact: true }).click();
+    const scanner = page.getByRole('link', { name: /Scan tickets/ });
+    await expect(scanner).toHaveAttribute('href', `/app/me/shows/${showSlug}/scan`);
+    await expect(scanner).toHaveAttribute('target', '_blank');
+    await expect(scanner).toHaveAttribute('rel', 'noopener noreferrer');
+    await page.getByRole('button', { name: 'User view' }).click();
+    await expect(scanner).toBeHidden();
+  });
+
   test('verified artist navigates from My Page to editor, previews, publishes and returns', async ({ page, context, browser }) => {
     const artist = await signedIn(context, 'artist-owner', 'ARTIST', true);
     const privateEmail = `private-booking-${RUN}@example.test`;
@@ -124,6 +149,11 @@ test.describe('One-page site navigation and privacy', () => {
     await fanMail.getByRole('button', { name: 'Cancel', exact: true }).click();
     // The workspace backstop must not add a conflicting second back link.
     await expect(page.locator('.mmm-me-route-back')).toHaveCount(0);
+    await page.getByText('Manage your profile', { exact: true }).click();
+    await expect(page.getByRole('link', { name: /Booking inbox/ })).toHaveAttribute('href', `/app/me/artists/${artist.slug}/booking-inbox`);
+    await expect(page.getByRole('link', { name: /Scan tickets/ })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Add or restore section' }).click();
+    await expect(page.locator('.ih-builder-organizer')).toHaveAttribute('open', '');
     const contactSection = page.locator('#edit-site-contact');
     await expect(contactSection.getByRole('checkbox', { name: 'Show section: Contact us' })).not.toBeChecked();
 
