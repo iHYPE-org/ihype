@@ -1,4 +1,4 @@
-import { ORG_IDENTITY, formatAddress } from '@/lib/org-identity';
+import { ORG_IDENTITY, formatAddress, formatOrgPhoneHref } from '@/lib/org-identity';
 import { getServerT } from '@/lib/i18n/server';
 
 /**
@@ -23,6 +23,7 @@ export async function OrganizationFacts() {
   const t = await getServerT();
   const org = ORG_IDENTITY;
   const address = formatAddress(org.address);
+  const phoneHref = formatOrgPhoneHref(org.phone);
 
   const rows: { key: string; label: string; value: string }[] = [];
 
@@ -69,13 +70,11 @@ export async function OrganizationFacts() {
             <a href={`mailto:${org.contactEmail}`}>{org.contactEmail}</a>
           </dd>
         </div>
-        {org.phone ? (
+        {org.phone && phoneHref ? (
           <div className="org-facts-row">
             <dt>{t('orgFacts.phone', 'Phone')}</dt>
             <dd>
-              {/* tel: needs the digits with no punctuation; the label keeps the
-                  form a reader expects. */}
-              <a href={`tel:${org.phone.replace(/[^\d+]/g, '')}`}>{org.phone}</a>
+              <a href={phoneHref}>{org.phone}</a>
             </dd>
           </div>
         ) : null}

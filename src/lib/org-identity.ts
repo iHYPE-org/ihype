@@ -51,7 +51,7 @@ export type OrgIdentity = {
   address: PostalAddress | null;
   /** The one address this product uses for contact (see CLAUDE.md). */
   contactEmail: string;
-  /** Published so a funder or a registry has a second way to reach a human. */
+  /** Published US phone in a human-readable national format. */
   phone: string | null;
   /** The one domain this product may name. */
   website: string;
@@ -87,7 +87,7 @@ export const ORG_IDENTITY: OrgIdentity = {
   displayName: 'iHYPE',
   taxStatus: '501(c)(3) nonprofit',
   contactEmail: 'admin@ihype.org',
-  phone: '(207) 805-4161',
+  phone: '(207) 200-6430',
   website: 'https://ihype.org',
   foundedIn: 'Portland, Maine',
   foundedYear: 2026,
@@ -116,4 +116,10 @@ export function formatAddress(address: PostalAddress | null): string | null {
   if (!address) return null;
   const street = [address.line1, address.line2].filter(Boolean).join(', ');
   return `${street}, ${address.city}, ${address.region} ${address.postalCode}, ${address.country}`;
+}
+
+/** One source for the public phone label and US click-to-call URI. */
+export function formatOrgPhoneHref(phone: string | null): string | null {
+  const digits = phone?.replace(/\D/g, '') ?? '';
+  return digits.length === 10 ? `tel:+1${digits}` : null;
 }

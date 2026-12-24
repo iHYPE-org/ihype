@@ -9,6 +9,7 @@ import {
   ORG_IDENTITY,
   EIN_PATTERN,
   formatAddress,
+  formatOrgPhoneHref,
   isPublicIdentityComplete,
   type OrgIdentity,
 } from '../org-identity';
@@ -48,7 +49,8 @@ describe('organisation identity', () => {
     expect(isPublicIdentityComplete()).toBe(true);
     expect(ORG_IDENTITY.legalName).toBe('iHYPE');
     expect(ORG_IDENTITY.ein).toBe('42-2162562');
-    expect(ORG_IDENTITY.phone).toBe('(207) 805-4161');
+    expect(ORG_IDENTITY.phone).toBe('(207) 200-6430');
+    expect(formatOrgPhoneHref(ORG_IDENTITY.phone)).toBe('tel:+12072006430');
     expect(formatAddress(ORG_IDENTITY.address)).toBe(
       '443 Western Ave., #1176, South Portland, ME 04106, US',
     );
@@ -57,6 +59,12 @@ describe('organisation identity', () => {
     // so a future reader does not "fix" one into the other.
     expect(ORG_IDENTITY.address?.city).toBe('South Portland');
     expect(ORG_IDENTITY.foundedIn).toBe('Portland, Maine');
+  });
+
+  it('builds a US E.164 click-to-call link only for a complete number', () => {
+    expect(formatOrgPhoneHref(null)).toBeNull();
+    expect(formatOrgPhoneHref('207-555-0142')).toBe('tel:+12075550142');
+    expect(formatOrgPhoneHref('555-0142')).toBeNull();
   });
 
   it('formats an address on one line, and says nothing when there is none', () => {
