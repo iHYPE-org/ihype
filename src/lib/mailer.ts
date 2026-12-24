@@ -70,6 +70,8 @@ type ConfiguredEmailInput = {
   /** One address, or several — Resend's `to` accepts an array directly. */
   to: string | string[];
   subject: string;
+  /** Replies go to the sender; the verified iHYPE address remains the From address. */
+  replyTo?: string;
   text: string;
   html: string;
   headers?: Record<string, string>;
@@ -238,7 +240,7 @@ async function sendConfiguredEmail(input: ConfiguredEmailInput) {
     const sunk = await fetch(sink, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from, to: input.to, subject: input.subject, text: input.text, html: input.html, headers: input.headers ?? null, idempotencyKey: input.idempotencyKey ?? null, attachments: input.attachments?.map((a) => a.filename) ?? null }),
+      body: JSON.stringify({ from, to: input.to, reply_to: input.replyTo ?? null, subject: input.subject, text: input.text, html: input.html, headers: input.headers ?? null, idempotencyKey: input.idempotencyKey ?? null, attachments: input.attachments?.map((a) => a.filename) ?? null }),
     });
     if (!sunk.ok) throw new Error(`Email sink refused the message: HTTP ${sunk.status}`);
     return 'sink' as const;
@@ -258,6 +260,7 @@ async function sendConfiguredEmail(input: ConfiguredEmailInput) {
     body: JSON.stringify({
       from,
       to: input.to,
+      ...(input.replyTo ? { reply_to: input.replyTo } : {}),
       subject: input.subject,
       text: input.text,
       html: input.html,

@@ -101,9 +101,10 @@ describe('where the organisation identity is published', () => {
 
   it('is reachable from the logged-out landing page', () => {
     // The reviewer's path. `/app/me/info/transparency` is behind auth and can
-    // never serve this purpose, so the landing footer must carry a public link.
+    // never serve this purpose, so the shared public navigation must link it.
     const landing = read('src/components/FanFirstLanding.tsx');
-    expect(landing).toContain('/info?tab=transparency');
+    expect(landing).toContain('PublicLandingShell');
+    expect(read('src/components/PublicLandingShell.tsx')).toContain('/info?tab=transparency');
   });
 
   it('answers the short public URL with a real redirect, not a meta refresh', async () => {

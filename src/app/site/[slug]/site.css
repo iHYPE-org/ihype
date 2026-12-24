@@ -189,17 +189,37 @@
 .ih-site[data-custom-accent] .ih-site-hero-text h1 { border-inline-start: 4px solid var(--site-custom-accent); padding-inline-start: 12px; }
 .ih-site-gallery { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
 .ih-site-gallery img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; }
+.ih-site-bottom-controls { position: sticky; bottom: var(--consent-inset, 0px); z-index: 3; }
 .ih-site-bottom-player {
-  position: sticky;
-  bottom: 0;
-  z-index: 3;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
   gap: 8px 16px;
-  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  padding: 12px 16px;
   background: var(--site-card);
   border-block-start: 2px solid var(--site-custom-accent, var(--site-accent));
 }
 .ih-site-bottom-player audio { width: min(100%, 32rem); }
+
+.ih-site-pitch { display: grid; gap: 12px; max-width: 42rem; }
+.ih-site-pitch label { font-weight: 700; }
+.ih-site-pitch textarea { width: 100%; min-height: 9rem; padding: 12px; border: 1px solid var(--site-muted); border-radius: 10px; color: var(--site-ink); background: var(--site-card); font: inherit; resize: vertical; }
+.ih-site-pitch button { justify-self: start; cursor: pointer; }
+.ih-site-pitch button:disabled { opacity: .6; cursor: not-allowed; }
+.ih-site-pitch :focus-visible { outline: 3px solid var(--site-accent); outline-offset: 2px; }
+.ih-site-quick-dock { display: none; }
+.ih-site-bottom-player:last-child { padding-block-end: calc(12px + env(safe-area-inset-bottom)); }
+@media (max-width: 640px) {
+  .ih-site-quick-dock { display: flex; gap: 8px; padding: 8px 16px calc(8px + env(safe-area-inset-bottom)); background: var(--site-card); border-block-start: 1px solid var(--site-muted); }
+  .ih-site-quick-dock a { display: flex; flex: 1 1 0; justify-content: center; align-items: center; min-height: 44px; padding: 8px; border-radius: 12px; background: var(--site-accent); color: var(--site-accent-ink); font-weight: 700; text-align: center; text-decoration: none; }
+  .ih-site-quick-dock a:focus-visible { outline: 3px solid var(--site-ink); outline-offset: 2px; }
+}
+@media (min-width: 641px) { .ih-site-bottom-player { padding-block-end: calc(12px + env(safe-area-inset-bottom)); } }
+
+
+.ih-site-venue-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 12px; }
+.ih-site-venue-details div { padding: 16px; border-radius: 12px; background: var(--site-card); overflow-wrap: anywhere; }
+.ih-site-venue-details dt { color: var(--site-muted); }
+.ih-site-venue-details dd { margin: 4px 0 0; font-weight: 700; }
+
