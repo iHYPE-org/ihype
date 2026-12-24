@@ -34,6 +34,8 @@ export type MmmStationSet = {
   onChange: (id: string) => void;
   /** Named for the reader: "Sections in Half Waif" rather than "Sections". */
   label: string;
+  /** Optional role context owned by ME, exposed with its sections on mobile. */
+  context?: { label: string; active: string; options: readonly string[]; onChange: (id: string) => void };
 };
 
 type Registry = {
@@ -68,13 +70,17 @@ export function useRegisterStations(set: MmmStationSet | null): void {
   const active = set?.active;
   const onChange = set?.onChange;
   const label = set?.label;
+  const contextLabel = set?.context?.label;
+  const contextActive = set?.context?.active;
+  const contextOptions = set?.context?.options;
+  const contextChange = set?.context?.onChange;
 
   useEffect(() => {
     if (!stations || !active || !onChange || !label) {
       register(null);
       return undefined;
     }
-    register({ stations, active, onChange, label });
+    register({ stations, active, onChange, label, ...(contextLabel && contextActive && contextOptions && contextChange ? { context: { label: contextLabel, active: contextActive, options: contextOptions, onChange: contextChange } } : {}) });
     return () => register(null);
-  }, [active, label, onChange, register, stations]);
+  }, [active, label, onChange, register, stations, contextLabel, contextActive, contextOptions, contextChange]);
 }

@@ -5,8 +5,8 @@ import { useI18n } from '@/components/I18nProvider';
 import { activeLyricIndex, parseTrackLyrics } from '@/lib/track-lyrics';
 import './track-lyrics.css';
 
-export function TrackLyrics({ mediaId, currentTime, onSeek, cover, showUnavailable = false }: {
-  mediaId: string; currentTime: number; onSeek: (seconds: number) => void; cover?: ReactNode; showUnavailable?: boolean;
+export function TrackLyrics({ mediaId, currentTime, onSeek, cover, showUnavailable = false, immersive = false }: {
+  mediaId: string; currentTime: number; onSeek: (seconds: number) => void; cover?: ReactNode; showUnavailable?: boolean; immersive?: boolean;
 }) {
   const { t } = useI18n();
   const [text, setText] = useState('');
@@ -36,8 +36,8 @@ export function TrackLyrics({ mediaId, currentTime, onSeek, cover, showUnavailab
   useEffect(() => {
     const scroll = list.current;
     const line = scroll?.children.item(active) as HTMLElement | null | undefined;
-    if (open && scroll) scroll.scrollTop = line ? line.offsetTop - scroll.clientHeight / 3 : 0;
-  }, [active, open]);
+    if ((open || immersive) && scroll) scroll.scrollTop = line ? line.offsetTop - scroll.clientHeight / 3 : 0;
+  }, [active, open, immersive]);
 
   if (!parsed?.text) return showUnavailable ? (
     <>{cover}<p className="track-lyrics-status" role="status">{loading ? t('mmmFullPlayer.loading', 'Loading…') : t('trackLyrics.unavailable', 'Lyrics unavailable')}</p></>
@@ -53,7 +53,9 @@ export function TrackLyrics({ mediaId, currentTime, onSeek, cover, showUnavailab
         </li>
       ))}
     </ol>
-  ) : <p className="track-lyrics-lines" tabIndex={cover ? 0 : undefined}>{parsed.text}</p>;
+  ) : <p className="track-lyrics-lines" tabIndex={cover || immersive ? 0 : undefined}>{parsed.text}</p>;
+
+  if (immersive) return <div className="track-lyrics-immersive">{lines}</div>;
 
   if (cover) {
     return (

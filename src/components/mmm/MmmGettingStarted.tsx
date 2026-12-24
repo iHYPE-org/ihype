@@ -142,7 +142,7 @@ function writeStorage(store: 'local' | 'session', key: string, value: string | n
  *
  * It fetches only when it is about to open, never in front of a pane.
  */
-export function MmmGettingStarted() {
+export function MmmGettingStarted({ suspended = false }: { suspended?: boolean } = {}) {
   const { t } = useI18n();
   const { data: session } = useSession();
   const userId = session?.user?.id ?? null;
@@ -156,7 +156,9 @@ export function MmmGettingStarted() {
   const [selectedRole, setSelectedRole] = useState<GuideRole | null>(null);
   const [openFor, setOpenFor] = useState<string | null>(null);
   const guide = guides.find((entry) => entry.guide.role === selectedRole)?.guide ?? guides[0]?.guide ?? null;
-  const visible = open && openFor === userId && Boolean(userId);
+  // A late first-run response must not open a second portal while the
+  // immersive player owns focus. Keep the same account's guide queued.
+  const visible = open && openFor === userId && Boolean(userId) && !suspended;
   const [failed, setFailed] = useState(false);
   const [hideNextTime, setHideNextTime] = useState(false);
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -187,7 +189,6 @@ export function MmmGettingStarted() {
         const body = (await res.json()) as { guide?: Guide; name?: string | null; guides?: NamedGuide[] };
         if (!body.guide) throw new Error('no guide');
         if (!cancelled) {
-          writeStorage('session', seenKey, '1');
           setGuides(body.guides?.length ? body.guides : [{ guide: body.guide, name: body.name ?? null }]);
           setSelectedRole(body.guide.role);
           setOpenFor(userId);
@@ -198,11 +199,17 @@ export function MmmGettingStarted() {
         // Opened on request: say it failed. Opened automatically: stay quiet,
         // and let the next session try again.
         if (cancelled) return;
-        if (forced) { writeStorage('session', seenKey, '1'); setFailed(true); setOpenFor(userId); setOpen(true); }
+        if (forced) { setFailed(true); setOpenFor(userId); setOpen(true); }
         else writeStorage('session', seenKey, null);
       });
     return () => { cancelled = true; };
   }, [userId, forced]);
+
+  // Seen means actually presented, not merely fetched while another
+  // modal was on screen. Preserve per-account dismissal.
+  useEffect(() => {
+    if (visible && userId) writeStorage('session', guideSeenKey(userId), '1');
+  }, [visible, userId]);
 
   const dismiss = useCallback((clearParam: boolean) => {
     if (userId) writeStorage('local', guideHiddenKey(userId), hideNextTime ? '1' : null);
@@ -224,7 +231,10 @@ export function MmmGettingStarted() {
 
   useEffect(() => {
     if (!visible) return;
-    const restore = document.activeElement as HTMLElement | null;
+    // A guide deferred by the player opens just as its close button unmounts.
+    // In that case return to the still-mounted mini-player opener on dismissal.
+    const restore = document.activeElement instanceof HTMLElement && document.activeElement !== document.body
+      ? document.activeElement : document.querySelector<HTMLElement>('.mmm-mini-open');
     const dialog = dialogRef.current;
     // Focus the dialog without moving focus again on a checkbox or role change.
     dialog?.focus();

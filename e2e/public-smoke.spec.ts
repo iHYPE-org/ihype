@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { expectAdvertiseLandingPhoneFit } from './fixtures/advertise-landing';
 
 test.describe('Public application smoke', () => {
   test('landing and login pages render without server errors', async ({ page }) => {
@@ -117,6 +118,27 @@ test.describe('Public application smoke', () => {
     await expect(page.getByRole('region', { name: 'Accessibility settings' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'For the artists' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'For the venues' })).toBeVisible();
+  });
+
+  test.describe('public advertiser landing mobile fit', () => {
+    test.use({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 });
+    test('advertiser actions have the same reachable 44px targets as the rest of the public app', async ({ page }) => {
+      await page.addInitScript(() => localStorage.setItem('ihype_cookie_consent', 'accepted'));
+      const response = await page.goto('/advertise');
+      expect(response?.status()).toBeLessThan(400);
+      await expect(page).toHaveURL(/\/advertise$/);
+      // Repeat the production phone-fit selector and visible-box predicate
+      // on this route, before scrolling any action into view.
+      const small = await page.evaluate(() => [...document.querySelectorAll('a,button,[role="button"],input,select,summary')]
+        .map(el => ({ el, rect: el.getBoundingClientRect(), style: getComputedStyle(el) }))
+        .filter(({ rect, style }) => (rect.width || rect.height) && style.visibility !== 'hidden' &&
+          style.display !== 'none' && style.opacity !== '0' && (rect.height < 44 || rect.width < 30))
+        .map(({ el, rect }) => ({ label: (el.textContent || '').trim(), className: el.className, width: rect.width, height: rect.height })));
+      expect(small, 'production-equivalent small target probe on /advertise').toEqual([]);
+      await expectAdvertiseLandingPhoneFit(page);
+      await expect(page.getByRole('navigation', { name: 'Explore iHYPE' }).locator('[data-carousel-position="center"] a'))
+        .toHaveAttribute('href', '/advertise');
+    });
   });
 
   test('an unavailable live report does not hide public legal documents', async ({ page, request }) => {

@@ -33,9 +33,18 @@
   outline-color: var(--ink-on-accent);
 }
 @media (max-width: 768px) {
+  html:has(.adaptive-site-header.is-app.has-nav) { --app-header-h: 48px; }
   .adaptive-site-header.is-app .adaptive-site-header-spacer { display: none; }
-  .adaptive-site-header.is-app .site-nav-links { flex: 1 1 auto; }
-  .adaptive-site-header.is-app .site-nav-link { flex: 1 1 auto; padding-inline: 4px; }
+  .adaptive-site-header.is-app .site-nav-links { flex: 0 1 auto; margin-inline-start: auto; }
+  .adaptive-site-header.is-app .site-nav-link { flex: 0 0 44px; width: 44px; min-height: 44px; padding: 0; border-radius: 50%; }
+  .adaptive-site-header.is-app .member-nav-icon { width: 22px; height: 22px; }
+  /* Visible icons are familiar destinations; the translated link names remain
+     in the accessibility tree and in title/aria-label rather than consuming
+     another visible line. */
+  .adaptive-site-header.is-app .member-nav-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .adaptive-site-header.is-app .site-nav-link[data-on='true'] { background: var(--hair-50); color: var(--accent-text); }
+  .adaptive-site-header.is-app .site-nav-link[data-on='true']::after { display: block; bottom: 3px; left: 17px; right: 17px; }
+  .adaptive-site-header.is-app .site-nav-link[data-on='true']:focus-visible { outline-color: var(--accent); }
   .adaptive-site-header.is-app .app-menu-logo { min-width: 44px; }
 }
 html:has(.adaptive-site-header.is-app[data-nav-collapsed='true']) {

@@ -156,16 +156,46 @@ test('automatic display and dismissal are scoped to each account on a shared bro
     localStorage.setItem('ihype_cookie_consent', 'accepted');
   });
   const first = await applySessionCookie(context, `e2e-guide-first-${Date.now()}@ihype.org`);
+  const firstGuideRead = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/me/getting-started');
   await page.goto('/app/me');
+  expect((await firstGuideRead).ok()).toBe(true);
   const dialog = page.getByRole('dialog', { name: 'How iHYPE works' });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Got it' }).click();
   await expect(dialog).toBeHidden();
   expect(await page.evaluate((id) => sessionStorage.getItem(`ihype:getting-started:seen:${id}`), first.user.id)).toBe('1');
 
+  // Use the actual sign-out lifecycle. Directly replacing the auth cookie
+  // while the old signed-in document is live can race its session/provider
+  // refresh and isn't how two members share this browser. Keep the same tab
+  // and storage: the old account's marker MUST still exist after signing out.
+  await page.goto('/app/me/settings');
+  const logout = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/auth/signout');
+  await page.getByRole('link', { name: 'Sign out', exact: true }).click();
+  expect((await logout).status()).toBe(307);
+  await page.waitForURL((url) => url.pathname === '/', { timeout: 15_000 });
+  const signedOut = await page.request.get('/api/auth/session');
+  expect(signedOut.ok()).toBe(true);
+  expect((await signedOut.json())?.user?.id ?? null).toBeNull();
+  expect(await page.evaluate((id) => sessionStorage.getItem(`ihype:getting-started:seen:${id}`), first.user.id)).toBe('1');
+
   const second = await applySessionCookie(context, `e2e-guide-second-${Date.now()}@ihype.org`);
+  expect(second.user.id).not.toBe(first.user.id);
+  // Scratch sign-in uses the same signed cookie the app's login emits. Assert
+  // the new server session before asking the hydrated guide to show itself.
+  const signedIn = await page.request.get('/api/auth/session');
+  expect(signedIn.ok()).toBe(true);
+  expect((await signedIn.json())?.user?.id).toBe(second.user.id);
+  const secondGuideRead = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/me/getting-started');
   await page.goto('/app/me');
+  expect((await secondGuideRead).ok()).toBe(true);
   await expect(dialog).toBeVisible();
+  // This proves not just the server cookie but the hydrated provider identity:
+  // the auto popup wrote the SECOND user's marker without losing the first.
+  expect(await page.evaluate(({ firstId, secondId }) => ({
+    first: sessionStorage.getItem(`ihype:getting-started:seen:${firstId}`),
+    second: sessionStorage.getItem(`ihype:getting-started:seen:${secondId}`),
+  }), { firstId: first.user.id, secondId: second.user.id })).toEqual({ first: '1', second: '1' });
   await dialog.getByLabel("Don't show this again").check();
   await dialog.getByRole('button', { name: 'Got it' }).click();
   await expect(dialog).toBeHidden();
