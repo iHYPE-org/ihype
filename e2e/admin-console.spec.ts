@@ -123,6 +123,14 @@ test.describe('admin console', () => {
     const { FEATURE_CATALOGUE } = await import('../src/lib/admin-feature-board');
     await expect(page.locator('.admin-feature-card')).toHaveCount(FEATURE_CATALOGUE.length);
     await expect(page.getByRole('link', { name: 'Nightly QA results' })).toHaveAttribute('href', /actions\/workflows\/nightly\.yml$/);
+    const oversight = page.getByTestId('admin-oversight');
+    await expect(oversight).toBeVisible();
+    await expect(oversight.getByRole('heading', { name: 'Operations command center' })).toBeVisible();
+    await expect(oversight.getByRole('list', { name: 'Prioritized review queues' }).getByRole('listitem')).toHaveCount(5);
+    await expect(oversight.getByRole('link', { name: 'Privacy requests' })).toHaveAttribute('href', '/admin?tab=support#support-requests');
+    await expect(oversight.getByText('Projected additional track payload (60 days)')).toBeVisible();
+    await expect(oversight.getByText('Vendor spending, quota headroom and 60-day funding risk: unverified.')).toBeVisible();
+
     await expect(page.locator('.admin-feature-card').filter({ hasText: 'Website video uploads' })).toHaveCount(1);
     /* The fold: rows that need a decision are open, the rest are one summary
        line under a closed <details>. Every card is still in the document — a
