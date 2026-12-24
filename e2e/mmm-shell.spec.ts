@@ -570,7 +570,7 @@ test.describe('Music · Map · Me shell', () => {
     // A Next Link, not page.goto: browsing the shell must leave the same
     // audio element alive, still playing the same track with its queue.
     await page.locator('.adaptive-site-header .site-nav-links').getByRole('link', { name: 'Me', exact: true }).click();
-    await expect(page).toHaveURL(/\\/app\\/me(\\?|\\/|$)/);
+    await expect(page).toHaveURL(new RegExp('/app/me(?:[?/#]|$)'));
     await expect(pill.locator('.mmm-mini-title')).toHaveText(warmed.title);
     await expect(audio).toHaveAttribute('data-retention-probe', 'same-element');
     await expect.poll(() => audio.evaluate((element) => !(element as HTMLAudioElement).paused && (element as HTMLAudioElement).readyState >= 2)).toBe(true);
