@@ -1,0 +1,39 @@
+/* Single vertical owner canvas: the MMM pane remains the only scroller. */
+.profile-editor-canvas { display: grid; gap: 12px; min-width: 0; }
+.profile-editor-savebar { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px; border: 1px solid var(--hair-100); border-radius: 12px; background: var(--bg); min-width: 0; }
+.profile-editor-savebar > div { min-width: 0; overflow-wrap: anywhere; font-size: .9375rem; }
+.profile-editor-savebar button { flex-shrink: 0; min-height: 44px; }
+.profile-editor-error { color: var(--accent-text); }
+.profile-editor-sheet { width: 100%; min-width: 0; box-sizing: border-box; border: 1px solid; border-radius: 16px; overflow: hidden; }
+.profile-editor-artwork { display: flex; align-items: end; justify-content: end; width: 100%; aspect-ratio: 3/1; min-height: 92px; padding: 12px; border: none; color: var(--ink-on-media); cursor: pointer; }
+.profile-editor-artwork span { background: rgba(var(--scrim-rgb), .85); padding: 8px 10px; border-radius: 8px; min-height: 44px; display: flex; align-items: center; }
+.profile-editor-identity { display: flex; align-items: start; gap: 12px; padding: 16px; min-width: 0; }
+.profile-editor-avatar { flex: 0 0 64px; width: 64px; height: 64px; border: 1px solid currentColor; color: inherit; border-radius: 50%; font-size: 1.5rem; font-weight: 800; cursor: pointer; }
+.profile-editor-identity-copy { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; min-height: 44px; padding: 0; color: inherit; text-align: start; background: none; border: 0; cursor: pointer; overflow-wrap: anywhere; }
+.profile-editor-identity-copy strong { font-family: var(--font-display); font-size: 1.375rem; }
+.profile-editor-identity-copy span { font-size: .9375rem; overflow-wrap: anywhere; }
+.profile-editor-identity-copy .profile-editor-edit-label { text-decoration: underline; margin-top: 4px; }
+.profile-editor-jump { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 12px; }
+.profile-editor-jump button { flex: 1 1 auto; min-height: 44px; min-width: 44px; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+.profile-editor-preview-note { margin: 0; padding: 0 16px 16px; font-size: .9375rem; line-height: 1.5; }
+.profile-editor-panel { border: 1px solid var(--hair-100); border-radius: 12px; min-width: 0; scroll-margin-top: 76px; }
+.profile-editor-panel > summary { display: flex; min-height: 48px; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; cursor: pointer; font-family: var(--font-display); font-weight: 750; list-style: none; }
+.profile-editor-panel > summary::-webkit-details-marker { display: none; }
+.profile-editor-panel > summary::after { content:'+'; font-size: 1.25rem; color: var(--accent-text); }
+.profile-editor-panel[open] > summary::after { content:'−'; }
+.profile-editor-panel > .sub-panel { border-top: 1px solid var(--hair-100); padding: 12px; min-width: 0; overflow-wrap: anywhere; }
+.profile-editor-panel input, .profile-editor-panel textarea, .profile-editor-panel select { max-width: 100%; }
+.profile-editor-panel .settings-btn { min-height: 44px; white-space: normal; }
+.profile-editor-profilebar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 0; margin-bottom: 12px; border-bottom: 1px solid var(--hair-100); }
+.profile-editor-profilebar .mmm-profiles-card-body { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.profile-editor-profilebar a, .profile-editor-profilebar button { white-space: normal !important; min-height: 44px; display: inline-flex; align-items: center; }
+.profile-editor-switcher { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 140px),1fr)); gap: 8px; margin-bottom: 12px; }
+.profile-editor-switcher > [role=button] { min-height: 48px; min-width: 0; overflow-wrap: anywhere; }
+.profile-editor-switcher > [role=button] > div { min-width: 0; }
+.profile-editor-canvas button:focus-visible, .profile-editor-panel > summary:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+@media (max-width: 375px) {
+  .profile-editor-savebar { flex-wrap: wrap; }
+  .profile-editor-savebar > button { flex: 1 0 auto; }
+  .profile-editor-identity { padding: 12px; }
+  .profile-editor-identity-copy strong { font-size: 1.125rem; }
+}

@@ -114,6 +114,7 @@ const DEFAULT_TEST_SHARDS = [
   ['e2e/engagement-flows.spec.ts'],
   ['e2e/auth.spec.ts', 'e2e/passkey.spec.ts'],
   ['e2e/mmm-shell.spec.ts'],
+  ['e2e/signed-in-header.spec.ts'],
   ['e2e/ticket-transfer.spec.ts', 'e2e/offline-ticket.spec.ts'],
   ['e2e/mmm-panes.spec.ts'],
   // The quick-start guide (row 526): the one dialog a new member sees first.

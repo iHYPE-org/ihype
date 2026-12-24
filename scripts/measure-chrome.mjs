@@ -21,7 +21,7 @@
  * session needs a database. This needs neither: it mounts the REAL
  * `AdaptiveSiteHeader` (signed in, on a MUSIC route) and the REAL
  * `MmmNowPlaying` inside a frame that takes `.mmm-frame`'s own rule, with the
- * app's own token layer and the real font files, sliced out of the stylesheets
+ * app's own token layer and the real font files, sourced from the stylesheets
  * at run time so the harness cannot drift from what ships. `next/navigation`,
  * `next/link` and `next-auth/react` are aliased to recording stubs.
  *
@@ -200,8 +200,10 @@ function Probe() {
 createRoot(document.getElementById('root')!).render(<Probe />);
 `);
 
+/* esbuild emits component-imported CSS alongside the JS bundle. Both are
+   loaded in the probe, just as they are at the actual app entry point. */
 await writeFile(path.join(dir, 'index.html'),
-  '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="probe.css"><div id="root"></div><script src="bundle.js"></script>');
+  '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="probe.css"><link rel="stylesheet" href="bundle.css"><div id="root"></div><script src="bundle.js"></script>');
 
 await build({
   entryPoints: [path.join(dir, 'entry.tsx')],
@@ -250,6 +252,8 @@ const MEASURE = () => {
   const nav = header.querySelector('.site-nav-links');
   const links = [...header.querySelectorAll('.site-nav-link')].map((link) => {
     const box = link.getBoundingClientRect();
+    const label = link.querySelector('.member-nav-label');
+    const icon = link.querySelector('.member-nav-icon');
     return {
       text: link.textContent ?? '',
       w: Math.round(box.width),
@@ -261,7 +265,8 @@ const MEASURE = () => {
       /* +1: sub-pixel layout rounds scrollWidth up by a fraction on a box that
          fits exactly, and a probe that fails on 0.4px of nothing is a probe
          people learn to re-run rather than read. */
-      clipped: Math.max(0, Math.round(link.scrollWidth - link.clientWidth) - 1),
+      clipped: Math.max(0, Math.round(link.scrollWidth - link.clientWidth) - 1, label ? label.scrollWidth - label.clientWidth - 1 : 0),
+      stacked: Boolean(icon && label && icon.getBoundingClientRect().bottom <= label.getBoundingClientRect().top + 1),
     };
   });
   const logo = header.querySelector('.app-menu-logo');
@@ -379,6 +384,7 @@ for (const r of rows) {
   for (const link of r.links) {
     if (link.h < 44) problems.push(`${at}: the "${link.text}" link is ${link.h}px tall — the floor is 44.`);
     if (link.w < 44) problems.push(`${at}: the "${link.text}" link is ${link.w}px wide — the floor is 44.`);
+    if (!link.stacked) problems.push(`${at}: the "${link.text}" icon and label are not stacked in the compact header.`);
     if (link.clipped) problems.push(`${at}: "${link.text}" is clipped by ${link.clipped}px.`);
     /* A destination is a control's name, not metadata: it takes the 15px body
        floor and never the tracked-mono eyebrow exemption the old tab labels
