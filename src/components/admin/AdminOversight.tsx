@@ -118,7 +118,11 @@ export async function AdminOversight({ health }: { health: Awaited<ReturnType<ty
       </div>
       <p className="meta">Counts exclude the configured demo accounts. Active members are those with a hype, RSVP or recorded listen. The track forecast projects the last 30 days of surviving uploads at a constant pace; it is not a vendor quota or bill. Ads use recorded settlements, not quoted budgets, ticket proceeds or a bank balance.</p>
       <p role="status" className="meta"><strong>Vendor spending, quota headroom and 60-day funding risk: unverified.</strong> Billing, streaming minutes, egress, database usage and provider limits are not measured by these app records. Check the authorized nightly cost report before making a grant or upgrade decision.</p>
-      <div className="admin-index"><Link href="/admin/growth">Growth detail</Link><Link href="/admin/finance">Finance detail</Link><Link href="/admin/ads">Advertising detail</Link></div>
+      <nav aria-label="Operations detail links" className="admin-export-row">
+        <Link className="button small secondary" href="/admin/growth">Growth detail</Link>
+        <Link className="button small secondary" href="/admin/finance">Finance detail</Link>
+        <Link className="button small secondary" href="/admin/ads">Advertising detail</Link>
+      </nav>
     </section>
   );
 }

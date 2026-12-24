@@ -168,7 +168,25 @@ test.describe('admin console', () => {
 
     const desktop = page.viewportSize();
     await page.setViewportSize({ width: 393, height: 852 });
-    await expect.poll(async () => oversight.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+    try {
+      await expect.poll(async () => oversight.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+    } catch (error) {
+      // Keep the actual overflow gate. Record offending descendants rather
+      // than leaving a false result without the element or dimensions.
+      console.error('Command center width diagnostics', await oversight.evaluate((panel) => {
+        const bounds = panel.getBoundingClientRect();
+        return {
+          clientWidth: panel.clientWidth,
+          scrollWidth: panel.scrollWidth,
+          descendants: [...panel.querySelectorAll('*')].flatMap((element) => {
+            const rect = element.getBoundingClientRect();
+            if (rect.right <= bounds.right + 1 && rect.left >= bounds.left - 1 && element.scrollWidth <= element.clientWidth + 1) return [];
+            return [{ tag: element.tagName, className: element.className, clientWidth: element.clientWidth, scrollWidth: element.scrollWidth, left: rect.left, right: rect.right }];
+          }).slice(0, 30),
+        };
+      }));
+      throw error;
+    }
     expect((await oversight.getByRole('link', { name: 'Privacy requests' }).boundingBox())?.height).toBeGreaterThanOrEqual(44);
     if (desktop) await page.setViewportSize(desktop);
 
