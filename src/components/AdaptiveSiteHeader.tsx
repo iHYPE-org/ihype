@@ -12,6 +12,7 @@ import { useI18n } from '@/components/I18nProvider';
 import { MMM_NAV, moduleForPath } from '@/lib/mmm-nav';
 import { translateTabLabel } from '@/lib/mmm-shell-labels';
 import { defaultExperience, type ExperiencePreferences } from '@/lib/member-experience';
+import { PLAYER_NAVIGATION_RESCUE_EVENT } from '@/lib/player-navigation-recovery';
 import './signed-in-header.css';
 
 const NAV_GLYPHS: Record<string, string> = {
@@ -176,7 +177,12 @@ export function AdaptiveSiteHeader({
       href,
       timer: setTimeout(() => {
         pending.current = null;
-        if (typeof window !== 'undefined' && window.location.pathname !== href) window.location.assign(href);
+        if (typeof window !== 'undefined' && window.location.pathname !== href) {
+          // The provider snapshots the current seek only for this explicit
+          // rescue. Normal client navigation never writes a recovery marker.
+          window.dispatchEvent(new CustomEvent(PLAYER_NAVIGATION_RESCUE_EVENT, { detail: href }));
+          window.location.assign(href);
+        }
       }, 1200),
     };
   }, []);

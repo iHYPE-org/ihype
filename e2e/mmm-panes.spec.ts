@@ -1,5 +1,7 @@
 import { test, expect, type BrowserContext } from '@playwright/test';
-import { applySessionCookie, canSeedSession, seedShowWithTicket, seedTrackAndPlaylist } from './fixtures/session';
+import { readFileSync } from 'node:fs';
+import { PLAYER_NAVIGATION_RESCUE_EVENT, PLAYER_NAVIGATION_RESCUE_KEY } from '../src/lib/player-navigation-recovery';
+import { applySessionCookie, canSeedSession, seedShowWithTicket, seedTrackAndPlaylist, seedPlayableStation } from './fixtures/session';
 
 /**
  * The in-shell detail panes actually render.
@@ -176,4 +178,142 @@ test.describe('MMM detail panes', () => {
     await page.goto('/app/music/discover?city=Portland');
     await expect(page.locator('.mmm-filter-chip:visible')).toContainText(/Portland/i);
   });
+});
+
+test('profile quick actions reveal actual shows and real released media', async ({ context, page }) => {
+  const seeded = await signIn(context);
+  const media = await seedPlayableStation({ fanUserId: seeded.user.id, key: 'profile-quick-actions' });
+  await context.addInitScript(() => {
+    // Keep the existing short checked-in test chime looping, without enabling
+    // autoplay or replacing any persisted queue.
+    if (!localStorage.getItem('ihype-global-media-player')) {
+      localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+    }
+  });
+  const show = await seedShowWithTicket({ buyerUserId: seeded.user.id, buyerEmail: seeded.user.email, key: 'quick-actions' });
+  // Keep media range handling equivalent to the player's dedicated recovery
+  // test; the scratch static asset is not the production range endpoint.
+  const chime = readFileSync('public/audio/samples/signal-chime.wav');
+  await page.route('**/audio/samples/signal-chime.wav', async route => {
+    const requested = /^bytes=([0-9]+)-([0-9]*)$/.exec(route.request().headers().range ?? '');
+    const headers = { 'content-type': 'audio/wav', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+    if (!requested) {
+      await route.fulfill({ status: 200, headers: { ...headers, 'content-length': String(chime.length) }, body: chime });
+      return;
+    }
+    const first = Number(requested[1]);
+    const last = requested[2] ? Math.min(Number(requested[2]), chime.length - 1) : chime.length - 1;
+    if (first >= chime.length || first > last) {
+      await route.fulfill({ status: 416, headers: { ...headers, 'content-range': `bytes */${chime.length}` } });
+      return;
+    }
+    await route.fulfill({ status: 206, headers: { ...headers, 'content-range': `bytes ${first}-${last}/${chime.length}`, 'content-length': String(last - first + 1) }, body: chime.subarray(first, last + 1) });
+  });
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.goto(`/app/artists/${media.artistSlug}?tab=merch`);
+  const hero = page.locator('.mmm-profile-card:visible');
+  const quick = hero.locator('.profile-quick-actions');
+  const play = quick.getByRole('button', { name: /^Play E2E Station Track$/ });
+  await expect(play).toBeVisible();
+  const summary = quick.locator('summary');
+  await expect(summary).toHaveText('Upcoming shows');
+  await expect(page.locator('.mmm-frame:visible')).toHaveCount(1);
+  await summary.click();
+  await expect(quick.locator('details')).toHaveAttribute('open', '');
+  await expect(quick.getByText('No upcoming shows yet.')).toBeVisible();
+  await summary.focus();
+  await expect(summary).toBeFocused();
+  await summary.press('Enter');
+  await expect(quick.locator('details')).not.toHaveAttribute('open', '');
+  await expect(quick.getByText('No upcoming shows yet.')).toBeHidden();
+  await summary.press('Enter');
+  await expect(quick.getByText('No upcoming shows yet.')).toBeVisible();
+  await summary.click();
+  await expect(quick.getByRole('link', { name: 'Analytics' })).toHaveCount(0);
+  expect((await play.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await play.click();
+  await expect(page.locator('.mmm-mini:visible')).toHaveCount(1);
+  await expect.poll(() => page.evaluate(() => {
+    const raw = localStorage.getItem('ihype-global-media-player');
+    return raw ? JSON.parse(raw).currentTrack?.id : null;
+  })).toBe(media.trackHexId);
+  // Follow's authenticated read is sent only after client hydration. Wait for
+  // it before assessing the new client-routed show link.
+  const hydrated = page.waitForResponse(response => response.url().includes('/api/follow?profileId=') && response.request().method() === 'GET');
+  await page.goto(`/app/venues/${show.venueSlug}?tab=info`);
+  expect((await hydrated).ok()).toBe(true);
+  await expect(quick.getByRole('button', { name: /^Play/ })).toHaveCount(0);
+  await expect(summary).toBeVisible();
+  const pill = page.locator('.mmm-mini:visible');
+  await expect(pill.locator('.mmm-mini-title')).toHaveText(media.title);
+  const audio = page.locator('audio').first();
+  await pill.getByRole('button', { name: 'Play', exact: true }).click();
+  let pausedAt = 0;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await expect.poll(() => audio.evaluate(element => {
+      const a = element as HTMLAudioElement;
+      return !a.paused && a.currentTime > 0.15 && a.currentTime < a.duration - 0.12;
+    })).toBe(true);
+    await pill.getByRole('button', { name: 'Pause', exact: true }).click();
+    pausedAt = await audio.evaluate(element => (element as HTMLAudioElement).currentTime);
+    if (pausedAt > 0.1) break;
+    await pill.getByRole('button', { name: 'Play', exact: true }).click();
+  }
+  expect(pausedAt).toBeGreaterThan(0.1);
+  await audio.evaluate(element => { element.dataset.quickNavigationProbe = 'same-element'; });
+  await summary.click();
+  const showLink = quick.getByRole('link', { name: new RegExp(show.title) });
+  await expect(showLink).toBeVisible();
+  await expect(showLink).toHaveAttribute('href', `/app/shows/${show.slug}`);
+  expect((await summary.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  // Observe the route, not just the href. The regular path keeps the same
+  // audio element; only a stalled soft commit may issue an actual document
+  // request, and then the existing recovery event must precede it.
+  const target = `/app/shows/${show.slug}`;
+  let documentLoads = 0;
+  const onRequest = (request: import('@playwright/test').Request) => {
+    if (request.isNavigationRequest() && new URL(request.url()).pathname === target) documentLoads++;
+  };
+  page.on('request', onRequest);
+  await page.evaluate(({ eventName, recoveryKey }) => {
+    sessionStorage.removeItem('e2e-quick-action-rescue');
+    const started = performance.now();
+    window.addEventListener(eventName, event => {
+      const old = sessionStorage.getItem('e2e-quick-action-rescue');
+      const marker = sessionStorage.getItem(recoveryKey);
+      sessionStorage.setItem('e2e-quick-action-rescue', JSON.stringify({
+        count: old ? JSON.parse(old).count + 1 : 1,
+        detail: (event as CustomEvent).detail,
+        elapsed: performance.now() - started,
+        recoveryWritten: marker !== null,
+      }));
+    });
+  }, { eventName: PLAYER_NAVIGATION_RESCUE_EVENT, recoveryKey: PLAYER_NAVIGATION_RESCUE_KEY });
+  await showLink.click();
+  await expect(page).toHaveURL(new RegExp(`/app/shows/${show.slug}$`));
+  await expect(page.locator('.mmm-show-title:visible')).toContainText(show.title);
+  page.off('request', onRequest);
+  const rescue = await page.evaluate(() => {
+    const raw = sessionStorage.getItem('e2e-quick-action-rescue');
+    sessionStorage.removeItem('e2e-quick-action-rescue');
+    return raw ? JSON.parse(raw) : null;
+  });
+  await expect(pill.locator('.mmm-mini-title')).toHaveText(media.title);
+  if (documentLoads) {
+    expect(documentLoads).toBe(1);
+    expect(rescue).toMatchObject({ count: 1, detail: target, recoveryWritten: true });
+    expect(rescue.elapsed).toBeGreaterThanOrEqual(1150);
+    await expect.poll(() => audio.evaluate(element => (element as HTMLAudioElement).paused)).toBe(true);
+    await expect.poll(() => audio.evaluate((element, expected) => Math.abs((element as HTMLAudioElement).currentTime - expected), pausedAt)).toBeLessThan(0.15);
+  } else {
+    expect(rescue).toBeNull();
+    await expect(audio).toHaveAttribute('data-quick-navigation-probe', 'same-element');
+    expect(await audio.evaluate(element => (element as HTMLAudioElement).currentTime)).toBeCloseTo(pausedAt, 1);
+  }
+  await page.goto(`/app/artists/${show.artistSlug}`);
+  await expect(quick.getByRole('button', { name: /^Play/ })).toHaveCount(0);
+  const own = await applySessionCookie(context, 'e2e-profile-quick-owner@ihype.test', { profiles: [{ type: 'ARTIST', name: 'Quick owner', verified: true }] });
+  await page.goto(`/app/artists/${own.profiles[0].slug}`);
+  await expect(quick.getByRole('link', { name: 'Analytics' })).toHaveAttribute('href', `/app/me/artists/${own.profiles[0].slug}/analytics`);
+  await expect(quick.getByRole('link', { name: 'Edit page' })).toHaveAttribute('href', `/app/me/profiles?profile=${own.profiles[0].id}`);
 });

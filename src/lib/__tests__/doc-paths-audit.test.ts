@@ -42,6 +42,12 @@ describe('audit:doc-paths', () => {
     expect(out).toContain('src/lib/not-a-real-file.ts');
   });
 
+  it('fails on a missing file in a parenthesized Next route group', () => {
+    const { code, out } = run(docWith(['| `src/app/(public)/not-a-real/page.tsx` | the live route |']));
+    expect(code, out).toBe(1);
+    expect(out).toContain('src/app/(public)/not-a-real/page.tsx');
+  });
+
   it('passes when the row says the file is gone', () => {
     const { code } = run(docWith(['| `src/lib/not-a-real-file.ts` | **Deleted 2026-01-01.** It lived here once. |']));
     expect(code).toBe(0);

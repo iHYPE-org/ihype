@@ -132,7 +132,15 @@ test.describe('Public application smoke', () => {
       await expect(transparency.getByText('Artists on platform', { exact: true })).toBeVisible();
     }
 
-    await page.getByRole('link', { name: 'Trust & Safety', exact: true }).click();
+    const trustLink = page.getByRole('link', { name: 'Trust & Safety', exact: true });
+    // Browser focus/scrollIntoView can reposition a native scroller before
+    // clicking a side link. That passive scroll must not commit a different
+    // legal document; the explicitly clicked href is the selected route.
+    await trustLink.scrollIntoViewIfNeeded();
+    await trustLink.click();
+    await expect(page).toHaveURL(/\/info\?tab=trust$/);
+    await expect(page.getByRole('navigation', { name: 'Explore iHYPE' }).locator('[data-carousel-position="center"] a'))
+      .toHaveAttribute('href', '/info?tab=trust');
     const trust = page.getByRole('region', { name: 'Trust & Safety' });
     if (health.status() === 503) {
       await expect(trust.getByRole('status')).toHaveText(unavailable);
@@ -142,7 +150,30 @@ test.describe('Public application smoke', () => {
     }
 
     await page.getByRole('link', { name: 'Terms and privacy', exact: true }).click();
+    await expect(page).toHaveURL(/\/info\?tab=terms$/);
     await expect(page.getByRole('heading', { name: 'Terms of service', exact: true })).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/info\?tab=trust$/);
+    await expect(trust.getByRole('heading', { name: 'Trust & safety report' })).toBeVisible();
+    // Two quick keys must advance two destinations, even while an earlier
+    // native scroll is still settling. The address and document must agree.
+    const center = page.getByRole('navigation', { name: 'Explore iHYPE' }).locator('[data-carousel-position="center"] a');
+    await center.focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await expect(page).toHaveURL(/\/info\?tab=charter$/);
+    await expect(page.getByRole('region', { name: 'The Charter' })).toBeVisible();
+    await center.focus();
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowLeft');
+    await expect(page).toHaveURL(/\/info\?tab=trust$/);
+    await expect(trust.getByRole('heading', { name: 'Trust & safety report' })).toBeVisible();
+    if (health.status() === 503) {
+      await expect(trust.getByRole('status')).toHaveText(unavailable);
+      await expect(trust.locator('.lp-stat-val')).toHaveCount(0);
+    } else {
+      await expect(trust.getByText('Reports received (all time)', { exact: true })).toBeVisible();
+    }
   });
 
   test('transparency documents open directly without the old masthead or print action', async ({ page }) => {
@@ -254,84 +285,107 @@ test.describe('Public application smoke', () => {
     await expect(center).toHaveText('Transparency');
   });
 
-  test('public carousel follows horizontal input and settles both wrap directions smoothly', async ({ page, browserName }) => {
-    // Observe the actual native animations, without replacing timing or
-    // overriding the application's navigation. This is more reliable than
-    // sleeping a fixed number of milliseconds between browser frames.
-    type MotionLog = { href: string; from: number; to: number; settled: boolean };
-    await page.addInitScript(() => {
-      const state = window as Window & { carouselMotion?: MotionLog[] };
-      state.carouselMotion = [];
-      const animate = Element.prototype.animate;
-      Element.prototype.animate = function (keyframes, options) {
-        const animation = animate.call(this, keyframes, options);
-        if (this instanceof HTMLAnchorElement && this.closest('.fan-entry-subnav')) {
-          const frames = (animation.effect as KeyframeEffect).getKeyframes();
-          const entry = {
-            href: this.getAttribute('href') ?? '',
-            from: new DOMMatrix(String(frames[0].transform)).m41,
-            to: new DOMMatrix(String(frames[frames.length - 1].transform)).m41,
-            settled: false,
-          };
-          state.carouselMotion!.push(entry);
-          void animation.finished.then(() => { entry.settled = true; }, () => {});
-        }
-        return animation;
-      };
-    });
-
+  test('public carousel keeps its native track through release, repeated wraps and history', async ({ page, browserName }) => {
+    test.setTimeout(90_000);
+    type RailFrame = { time: number; x: number; step: number };
+    type RailProbe = { node: HTMLElement; frames: RailFrame[]; changed: boolean; release: number };
     for (const width of [320, 393]) {
       await page.setViewportSize({ width, height: 852 });
       await page.goto('/');
-      // The account control confirms that the client tree has hydrated.
       const account = page.getByRole('button', { name: 'Account', exact: true });
       await account.click();
       await expect(account).toHaveAttribute('aria-expanded', 'true');
       await page.keyboard.press('Escape');
       const nav = page.getByRole('navigation', { name: 'Explore iHYPE' });
+      const rail = nav.locator('ul');
       const center = nav.locator('[data-carousel-position="center"] a');
       await expect(center).toHaveText('Mission');
-      // Mouse exercises the standard pointer path at 320px. At 393px use
-      // Chromium's actual browser touch events, not a DOM event mock.
+      await expect.poll(() => rail.evaluate(el => el.children.length)).toBe(35);
+      // Use the browser's actual scroll position on each rendered frame, not
+      // animation calls or prescribed times. The same track must survive
+      // every route, including the wrap and an ordinary browser Back.
+      await page.evaluate(() => {
+        const node = document.querySelector<HTMLElement>('.fan-entry-subnav ul')!;
+        const state = window as Window & { railProbe?: RailProbe };
+        const probe: RailProbe = { node, frames: [], changed: false, release: 0 };
+        state.railProbe = probe;
+        const sample = (time: number) => {
+          if (state.railProbe !== probe) return;
+          if (document.querySelector('.fan-entry-subnav ul') !== node) probe.changed = true;
+          const step = Math.abs(node.children[1].getBoundingClientRect().left - node.children[0].getBoundingClientRect().left);
+          probe.frames.push({ time, x: node.scrollLeft, step });
+          requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+      });
       const touch = width === 393 && browserName === 'chromium'
         ? await page.context().newCDPSession(page) : null;
       if (touch) await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
-      for (const [dx, target, text] of [[60, '/advertise', 'Advertise'], [-60, '/mission', 'Mission']] as const) {
-        const initial = await center.boundingBox();
-        expect(initial).not.toBeNull();
-        const x = initial!.x + initial!.width / 2;
-        const y = initial!.y + initial!.height / 2;
+      const historyStart = await page.evaluate(() => history.length);
+      for (const [direction, target, text] of [[-1, '/advertise', 'Advertise'], [1, '/mission', 'Mission'],
+        [-1, '/advertise', 'Advertise'], [1, '/mission', 'Mission']] as const) {
+        const before = await rail.evaluate(el => ({
+          x: el.scrollLeft,
+          step: Math.abs(el.children[1].getBoundingClientRect().left - el.children[0].getBoundingClientRect().left),
+        }));
+        const box = await center.boundingBox();
+        expect(box).not.toBeNull();
+        const x = box!.x + box!.width / 2;
+        const y = box!.y + box!.height / 2;
+        const dx = -direction * before.step * 0.76;
+        await page.evaluate(() => {
+          const probe = (window as Window & { railProbe?: RailProbe }).railProbe!;
+          probe.frames = [];
+          probe.release = 0;
+        });
         if (touch) {
           await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-          for (let step = 1; step <= 6; step++) {
-            await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * step / 6, y }] });
+          for (let step = 1; step <= 8; step++) {
+            await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * step / 8, y }] });
           }
         } else {
           await page.mouse.move(x, y);
           await page.mouse.down();
-          await page.mouse.move(x + dx, y, { steps: 6 });
+          await page.mouse.move(x + dx, y, { steps: 8 });
         }
-        // The labels actually move while the pointer is still down, not
-        // only after releasing it and receiving a server-rendered page.
-        await expect.poll(async () => {
-          const dragged = await center.boundingBox();
-          return Math.sign(dx) * ((dragged?.x ?? initial!.x) - initial!.x);
-        }).toBeGreaterThan(20);
+        await expect.poll(() => rail.evaluate((el, start) => Math.abs(el.scrollLeft - start), before.x)).toBeGreaterThan(20);
+        await page.evaluate(() => {
+          const probe = (window as Window & { railProbe?: RailProbe }).railProbe!;
+          probe.release = probe.frames.length;
+        });
         if (touch) await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         else await page.mouse.up();
         await expect(page).toHaveURL(new URL(target, page.url()).href);
         await expect(center).toHaveText(text);
-        const motionForTarget = () => page.evaluate(target => {
-          const motions = (window as Window & { carouselMotion?: MotionLog[] }).carouselMotion ?? [];
-          return motions.filter((motion) => motion.href === target).at(-1) ?? null;
-        }, target);
-        await expect.poll(motionForTarget, { message: 'native route motion for ' + target + ' at ' + width + 'px' })
-          .toMatchObject({ href: target, to: 0, settled: true });
-        const motion = await motionForTarget();
-        expect(Math.sign(dx) * motion!.from, 'signed incoming translation at ' + width + 'px').toBeLessThan(-1);
-        const final = await center.boundingBox();
-        expect(final).not.toBeNull();
-        expect(Math.abs(final!.x + final!.width / 2 - width / 2)).toBeLessThanOrEqual(1);
+        await expect(center).toHaveAttribute('aria-current', 'page');
+        await expect.poll(async () => {
+          const final = await center.boundingBox();
+          return Math.abs(final!.x + final!.width / 2 - width / 2);
+        }).toBeLessThanOrEqual(1);
+        const after = await page.evaluate(() => {
+          const probe = (window as Window & { railProbe?: RailProbe }).railProbe!;
+          return { same: !probe.changed && probe.node === document.querySelector('.fan-entry-subnav ul'),
+            frames: probe.frames, release: probe.release, end: probe.node.scrollLeft };
+        });
+        expect(after.same, 'the native rail must not remount on a page change').toBe(true);
+        expect(Math.abs(after.end - before.x - direction * before.step)).toBeLessThanOrEqual(1);
+        expect(after.frames.length).toBeGreaterThan(3);
+        expect(after.frames.every(frame => Math.abs(frame.step - before.step) < 1), 'lane width changed during motion').toBe(true);
+        // At least one rendered position between release and the final snap,
+        // rather than a frozen drag followed by a remount/reset.
+        const releaseX = after.frames[Math.max(0, after.release - 1)]?.x ?? before.x;
+        expect(after.frames.slice(after.release).some(frame =>
+          Math.abs(frame.x - releaseX) > 1 && Math.abs(frame.x - after.end) > 1),
+          'release must continue native movement: ' + JSON.stringify({ width, direction, releaseX, end: after.end,
+            frames: after.frames.slice(after.release - 2).map(frame => Math.round(frame.x)) })).toBe(true);
+        for (let i = 1; i < after.frames.length; i++) {
+          const previous = after.frames[i - 1], current = after.frames[i];
+          // A long CI scheduling gap may contain multiple browser frames.
+          // For adjacent frames, reject a complete lane jump.
+          if (current.time - previous.time < 80) {
+            expect(Math.abs(current.x - previous.x), 'visible rail jump between frames').toBeLessThan(before.step * 0.9);
+          }
+        }
         await expect(nav.getByRole('link')).toHaveCount(3);
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       }
@@ -339,25 +393,46 @@ test.describe('Public application smoke', () => {
         await touch.send('Emulation.setTouchEmulationEnabled', { enabled: false });
         await touch.detach();
       }
+      expect(await page.evaluate(() => history.length)).toBe(historyStart + 4);
+      await page.goBack();
+      await expect(page).toHaveURL(/\/advertise$/);
+      await expect(center).toHaveText('Advertise');
+      expect(await page.evaluate(() => {
+        const probe = (window as Window & { railProbe?: RailProbe }).railProbe;
+        return probe?.node === document.querySelector('.fan-entry-subnav ul');
+      })).toBe(true);
     }
 
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/');
     const nav = page.getByRole('navigation', { name: 'Explore iHYPE' });
+    const rail = nav.locator('ul');
     const center = nav.locator('[data-carousel-position="center"] a');
-    const initial = await center.boundingBox();
-    expect(initial).not.toBeNull();
-    const x = initial!.x + initial!.width / 2;
-    const y = initial!.y + initial!.height / 2;
+    await expect.poll(() => rail.evaluate(el => el.children.length)).toBe(35);
+    const box = await center.boundingBox();
+    const start = await rail.evaluate(el => el.scrollLeft);
+    expect(box).not.toBeNull();
+    const x = box!.x + box!.width / 2;
+    const y = box!.y + box!.height / 2;
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x + 60, y, { steps: 6 });
-    const still = await center.boundingBox();
-    expect(Math.abs(still!.x - initial!.x)).toBeLessThanOrEqual(1);
+    expect(await rail.evaluate(el => el.scrollLeft)).toBe(start);
     await page.mouse.up();
     await expect(page).toHaveURL(/\/advertise$/);
     await expect(center).toHaveText('Advertise');
-    expect(await page.evaluate(() => (window as Window & { carouselMotion?: MotionLog[] }).carouselMotion)).toEqual([]);
+    // Exercise more than two whole cycles, forcing equivalent-copy rebase.
+    // It must never run out of options or create more than one history entry.
+    const paths = ['/mission', '/info?tab=transparency', '/info?tab=trust', '/info?tab=terms', '/info?tab=charter', '/info?tab=dmca', '/advertise'];
+    const baseline = await page.evaluate(() => history.length);
+    for (let i = 0; i < 15; i++) {
+      const target = paths[i % paths.length];
+      await nav.locator('[data-carousel-position="next"] a').click();
+      await expect(page).toHaveURL(new URL(target, page.url()).href);
+      await expect(center).toHaveAttribute('href', target);
+      await expect(nav.getByRole('link')).toHaveCount(3);
+    }
+    expect(await page.evaluate(() => history.length)).toBe(baseline + 15);
   });
 
   test('public Transparency starts content immediately after compact navigation, including large text', async ({ page }) => {

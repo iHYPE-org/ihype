@@ -1,6 +1,5 @@
 import { LoginScreen } from '@/components/AuthScreens';
 import { loginLinkErrorFromCode } from '@/lib/login-link-error';
-import { PublicLandingShell } from '@/components/PublicLandingShell';
 
 export const metadata = {
   title: 'Sign in',
@@ -15,10 +14,10 @@ export default async function LoginPage({
   const resolvedSearchParams = searchParams ? await searchParams : {};
 
   return (
-    <PublicLandingShell><LoginScreen
+    <LoginScreen
       initialIdentifier={resolvedSearchParams.identifier}
       justRegistered={resolvedSearchParams.registered === '1'}
       linkError={loginLinkErrorFromCode(resolvedSearchParams.error)}
-    /></PublicLandingShell>
+    />
   );
 }
