@@ -1,200 +1,268 @@
 'use client';
 
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, PointerEvent, WheelEvent } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 
-type Item = { href: string; text: string; current: boolean };
-type Direction = -1 | 1;
-type Gesture = { id: number; x: number; y: number; axis: 'pending' | 'horizontal' | 'vertical'; limit: number; motion: boolean };
-type Motion = {
-  href: string;
-  time: number;
-  physical: Direction;
-  centers: Map<string, number>;
-  focus: boolean;
+type Item = { href: string; text: string };
+type Drag = {
+  id: number; x: number; y: number; start: number; index: number;
+  axis: 'pending' | 'horizontal' | 'vertical'; reduced: boolean;
 };
 
-// The public shell is rendered by several different route segments, so the
-// navigation can remount on a client transition. Capture geometry by actual
-// destination rather than slot: the same three links then continue moving
-// across a remount (including the last-to-first wrap). Nothing is persisted.
-let pendingMotion: Motion | null = null;
-const MOTION_MS = 260;
-const MOTION_EXPIRY_MS = 1800;
-const EASE = 'cubic-bezier(0.22, 0.61, 0.36, 1)';
-const translate = (x: number) => 'translate3d(' + x + 'px, 0, 0)';
+const COPIES = 5;
+const CENTER_COPY = Math.floor(COPIES / 2);
+const SETTLE_MS = 140;
+const mod = (value: number, size: number) => ((value % size) + size) % size;
 
 function reducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
     document.documentElement.classList.contains('a11y-reduce-motion');
 }
 
-function centerX(rect: DOMRect) {
-  return rect.left + rect.width / 2;
+function destination(pathname: string, tab: string | null) {
+  if (pathname === '/info') {
+    const canonical = tab === 'privacy' ? 'terms' : tab;
+    return '/info?tab=' + (canonical && ['transparency', 'trust', 'terms', 'charter', 'dmca'].includes(canonical) ? canonical : 'trust');
+  }
+  return pathname === '/advertise' ? '/advertise' : '/mission';
 }
 
-function physicalDirection(node: HTMLElement, direction: Direction): Direction {
-  return getComputedStyle(node).direction === 'rtl' ? (direction === 1 ? -1 : 1) : direction;
-}
-
-function links(track: HTMLElement) {
-  return [...track.querySelectorAll<HTMLAnchorElement>('li > a')];
-}
-
+// The enclosing public layout persists on soft navigation. This is a native
+// scrolling rail, not three replaced labels: fixed lanes retain their geometry,
+// the browser supplies touch inertia / trackpad scrolling, and equivalent
+// repeated cycles are rebased only after scrolling has settled.
 export function PublicNavigation({ label, items }: { label: string; items: Item[] }) {
   const router = useRouter();
-  const activeIndex = Math.max(0, items.findIndex((item) => item.current));
-  const itemAt = (offset: number) => items[(activeIndex + offset + items.length) % items.length];
-  const activeHref = itemAt(0).href;
-  const hasCurrent = itemAt(0).current;
-  const track = useRef<HTMLUListElement>(null);
-  const gesture = useRef<Gesture | null>(null);
-  const suppressClick = useRef(false);
-  const wheel = useRef({ time: 0, distance: 0, consumed: false });
-  const drag = useRef(0);
-  const replayMotion = useRef<Motion | null>(null);
-  const animations = useRef<Animation[]>([]);
-  const snapAnimations = useRef<Animation[]>([]);
-  const timeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const query = params.toString();
+  const routeKey = pathname + (query ? '?' + query : '');
+  const routeHref = destination(pathname, params.get('tab'));
+  const hasCurrent = pathname === '/mission' || pathname === '/advertise' || pathname === '/info';
+  const count = items.length;
+  const routeIndex = Math.max(0, items.findIndex((item) => item.href === routeHref));
+  const middle = (index: number) => CENTER_COPY * count + mod(index, count);
 
-  const clearDrag = (snap = false) => {
+  // Server and pre-hydration markup shows the same three destinations as the
+  // initial viewport. Expand to the repeated track and reposition before paint.
+  const [ready, setReady] = useState(false);
+  const [selected, setSelected] = useState(() => middle(routeIndex));
+  const selectedRef = useRef(selected);
+  const track = useRef<HTMLUListElement>(null);
+  const metrics = useRef({ step: 0, sign: 1 });
+  const drag = useRef<Drag | null>(null);
+  const touchActive = useRef(false);
+  const suppressClick = useRef(false);
+  const focusOnSettle = useRef(false);
+  const intent = useRef<'sync' | 'user'>('sync');
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const routeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pending = useRef(new Set<string>());
+  const latestRequest = useRef<string | null>(null);
+  const actual = useRef({ key: routeKey, href: routeHref, index: routeIndex });
+  const previousRouteKey = useRef(routeKey);
+  const reducedWheel = useRef({ time: 0, distance: 0, consumed: false });
+  const total = COPIES * count;
+
+  const select = (index: number) => {
+    if (selectedRef.current === index) return;
+    selectedRef.current = index;
+    setSelected(index);
+  };
+  const clamped = (index: number) => Math.max(1, Math.min(total - 2, index));
+  const offset = () => (track.current?.scrollLeft ?? 0) * metrics.current.sign;
+  const position = (index: number) => (index - 1) * metrics.current.step;
+  const nearest = () => metrics.current.step ? clamped(Math.round(offset() / metrics.current.step) + 1) : selectedRef.current;
+
+  const move = (index: number, behavior: ScrollBehavior) => {
+    track.current?.scrollTo({ left: position(clamped(index)) * metrics.current.sign, behavior });
+  };
+
+  const sync = (index: number) => {
+    intent.current = 'sync';
+    const at = middle(index);
+    select(at);
+    move(at, 'auto');
+  };
+
+  const navigate = (href: string, force = false) => {
+    if (latestRequest.current === href ||
+      (!force && !latestRequest.current && actual.current.href === href)) return;
+    pending.current.add(href);
+    latestRequest.current = href;
+    router.push(href);
+    // Network or route failures must not leave the red choice permanently
+    // pointing at content that never arrived. A late valid route still syncs.
+    if (routeTimer.current !== null) clearTimeout(routeTimer.current);
+    routeTimer.current = setTimeout(() => {
+      if (latestRequest.current !== href) return;
+      latestRequest.current = null;
+      pending.current.clear();
+      if (intent.current === 'sync') sync(actual.current.index);
+    }, 4000);
+  };
+
+  const settle = () => {
+    if (touchActive.current || drag.current || !metrics.current.step) return;
+    if (settleTimer.current !== null) clearTimeout(settleTimer.current);
+    settleTimer.current = null;
+    let index = nearest();
+    // A scrollend event (or the inactivity fallback) may arrive fractionally
+    // off the snap point. Correct only the remainder, never restart movement
+    // while the finger, wheel or native momentum is still active.
+    if (Math.abs(offset() - position(index)) > 1) {
+      move(index, reducedMotion() ? 'auto' : 'smooth');
+      scheduleSettle();
+      return;
+    }
+    select(index);
+    const user = intent.current === 'user';
+    intent.current = 'sync';
+    if (user) navigate(items[mod(index, count)].href);
+    // The same item and flanking lanes appear in every copy. Rebase only at
+    // rest, well before the physical ends; the highlighted logical item is
+    // identical before/after the jump and the visible geometry is unchanged.
+    if (index < count || index >= (COPIES - 1) * count) {
+      index = middle(index);
+      select(index);
+      move(index, 'auto');
+    }
     const list = track.current;
-    const offset = drag.current;
-    drag.current = 0;
-    list?.style.removeProperty('--carousel-drag');
-    if (snap && offset && list && !reducedMotion() && typeof list.animate === 'function') {
-      snapAnimations.current = [...list.children].map((child) =>
-        child.animate([{ transform: translate(offset) }, { transform: translate(0) }], {
-          duration: 160, easing: EASE,
-        }));
+    const focused = document.activeElement;
+    const focusHidden = list?.contains(focused) &&
+      ![index - 1, index, index + 1].some((i) => list.children[i]?.contains(focused));
+    if (focusOnSettle.current || focusHidden) {
+      focusOnSettle.current = false;
+      requestAnimationFrame(() => {
+        if (list?.isConnected) list.children[index]?.querySelector<HTMLAnchorElement>('a')?.focus({ preventScroll: true });
+      });
     }
   };
+
+  function scheduleSettle() {
+    if (settleTimer.current !== null) clearTimeout(settleTimer.current);
+    settleTimer.current = setTimeout(settle, SETTLE_MS);
+  }
+
+  useLayoutEffect(() => { setReady(true); }, []);
+  useLayoutEffect(() => {
+    if (!ready || !track.current) return;
+    const list = track.current;
+    const measure = () => {
+      if (list.children.length < 2) return;
+      const step = Math.abs(list.children[1].getBoundingClientRect().left - list.children[0].getBoundingClientRect().left);
+      const sign = getComputedStyle(list).direction === 'rtl' ? -1 : 1;
+      if (step <= 0 || (Math.abs(step - metrics.current.step) < 0.01 && sign === metrics.current.sign)) return;
+      metrics.current = { step, sign };
+      intent.current = 'sync';
+      move(selectedRef.current, 'auto');
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(list);
+    const onHistory = () => {
+      latestRequest.current = null;
+      pending.current.clear();
+      intent.current = 'sync';
+      if (routeTimer.current !== null) clearTimeout(routeTimer.current);
+    };
+    window.addEventListener('popstate', onHistory);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('popstate', onHistory);
+      if (settleTimer.current !== null) clearTimeout(settleTimer.current);
+      if (routeTimer.current !== null) clearTimeout(routeTimer.current);
+    };
+    // Layout measurement is independent of the current destination.
+  }, [ready]);
 
   useLayoutEffect(() => {
-    const list = track.current;
-    if (!list) return;
-    // Consume only a matching route; a transient old render must not steal
-    // the incoming motion. Keep a local replay for React's development
-    // setup/cleanup/setup cycle, which otherwise cancels the first animation
-    // before its first frame. A different destination cannot replay it.
-    if (pendingMotion && Date.now() - pendingMotion.time > MOTION_EXPIRY_MS) pendingMotion = null;
-    if (pendingMotion?.href === activeHref && hasCurrent) {
-      replayMotion.current = pendingMotion;
-      pendingMotion = null;
-    }
-    const motion = replayMotion.current;
-    drag.current = 0;
-    list.style.removeProperty('--carousel-drag');
-    if (motion && motion.href === activeHref && hasCurrent &&
-      Date.now() - motion.time <= MOTION_EXPIRY_MS) {
-      if (!reducedMotion() && typeof list.animate === 'function') {
-        const bounds = list.getBoundingClientRect();
-        animations.current = links(list).map((link) => {
-          const rect = link.getBoundingClientRect();
-          const href = link.getAttribute('href') ?? '';
-          const previous = motion.centers.get(href);
-          const entering = previous === undefined;
-          const from = (previous ?? (motion.physical === 1
-            ? bounds.right + rect.width / 2 : bounds.left - rect.width / 2)) - centerX(rect);
-          return link.animate(
-            [{ transform: translate(from), opacity: entering ? 0.5 : 1 },
-              { transform: translate(0), opacity: 1 }],
-            { duration: MOTION_MS, easing: EASE },
-          );
-        });
+    actual.current = { key: routeKey, href: routeHref, index: routeIndex };
+    if (!ready || previousRouteKey.current === routeKey) return;
+    previousRouteKey.current = routeKey;
+    if (pending.current.delete(routeKey)) {
+      // A rail-initiated navigation has arrived. Do NOT move the rail here:
+      // the next gesture may already be in progress on this same DOM track.
+      if (latestRequest.current === routeKey) {
+        latestRequest.current = null;
+        pending.current.clear();
+        if (routeTimer.current !== null) clearTimeout(routeTimer.current);
       }
-      if (motion.focus) list.querySelector<HTMLAnchorElement>('[data-carousel-position="center"] a')?.focus({ preventScroll: true });
-    } else {
-      replayMotion.current = null;
+      return;
     }
-    return () => {
-      animations.current.forEach((animation) => animation.cancel());
-      snapAnimations.current.forEach((animation) => animation.cancel());
-      animations.current = [];
-      snapAnimations.current = [];
-      if (timeout.current !== null) clearTimeout(timeout.current);
-    };
-  }, [activeHref, hasCurrent]);
+    // Browser history, direct/legal links, or account navigation changed the
+    // actual route. Synchronize without creating another history entry.
+    latestRequest.current = null;
+    pending.current.clear();
+    if (routeTimer.current !== null) clearTimeout(routeTimer.current);
+    if (settleTimer.current !== null) clearTimeout(settleTimer.current);
+    sync(routeIndex);
+  }, [ready, routeKey, routeHref, routeIndex]);
 
-  const prepareMotion = (direction: Direction, focus = false) => {
-    const list = track.current;
-    if (!list) return;
-    if (timeout.current !== null) clearTimeout(timeout.current);
-    const motion: Motion = {
-      href: itemAt(direction).href,
-      time: Date.now(),
-      physical: physicalDirection(list, direction),
-      centers: new Map(links(list).map((link) => [link.getAttribute('href') ?? '', centerX(link.getBoundingClientRect())])),
-      focus,
-    };
-    pendingMotion = motion;
-    // Keep the finger's offset until the actual route arrives. If navigation
-    // stalls or is abandoned, return to the original centered rail instead
-    // of leaving the old page permanently shifted.
-    timeout.current = setTimeout(() => {
-      if (pendingMotion === motion) pendingMotion = null;
-      clearDrag(true);
-    }, MOTION_EXPIRY_MS);
-  };
-
-  const show = (direction: Direction, focus = false) => {
-    prepareMotion(direction, focus);
-    router.push(itemAt(direction).href);
+  const go = (index: number, focus = false) => {
+    intent.current = 'user';
+    focusOnSettle.current = focus;
+    const target = clamped(index);
+    if (reducedMotion()) {
+      move(target, 'auto');
+      select(target);
+      settle();
+    } else {
+      move(target, 'smooth');
+      scheduleSettle();
+    }
   };
 
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
-    if (!event.isPrimary || event.button !== 0) return;
-    snapAnimations.current.forEach((animation) => animation.cancel());
-    snapAnimations.current = [];
-    clearDrag();
+    if (!ready || !event.isPrimary || event.button !== 0) return;
     suppressClick.current = false;
-    gesture.current = {
-      id: event.pointerId, x: event.clientX, y: event.clientY, axis: 'pending',
-      limit: Math.max(44, Math.min(96, (track.current?.clientWidth ?? 0) * 0.28)),
-      motion: !reducedMotion(),
+    const reduced = reducedMotion();
+    // Touch uses the browser's scrolling and momentum, except when motion
+    // has explicitly been disabled. Mouse/pen get equivalent drag support.
+    if (event.pointerType === 'touch' && !reduced) return;
+    drag.current = {
+      id: event.pointerId, x: event.clientX, y: event.clientY,
+      start: offset(), index: nearest(), axis: 'pending', reduced,
     };
   };
 
   const onPointerMove = (event: PointerEvent<HTMLElement>) => {
-    const start = gesture.current;
+    const start = drag.current;
     const list = track.current;
     if (!start || !list || event.pointerId !== start.id) return;
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
     if (start.axis === 'pending') {
       if (Math.max(Math.abs(dx), Math.abs(dy)) < 10) return;
-      if (Math.abs(dx) <= Math.abs(dy) * 1.25) {
-        start.axis = 'vertical';
-        return;
-      }
+      if (Math.abs(dx) <= Math.abs(dy) * 1.25) { start.axis = 'vertical'; return; }
       start.axis = 'horizontal';
-      // Keep tracking even if a deliberate swipe leaves the rail. Vertical
-      // scrolling stays native (touch-action: pan-y on the track).
+      intent.current = 'user';
+      list.dataset.dragging = 'true';
       try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* pointer already gone */ }
     }
-    if (start.axis !== 'horizontal' || !start.motion) return;
-    // Follow the finger near its origin and add gentle resistance near the
-    // edge, instead of jumping the labels only when the finger is lifted.
-    drag.current = start.limit * Math.tanh(dx / start.limit);
-    list.style.setProperty('--carousel-drag', drag.current + 'px');
+    if (start.axis !== 'horizontal' || start.reduced) return;
+    const step = metrics.current.step;
+    const value = start.start - dx * metrics.current.sign;
+    // One deliberate mouse drag selects at most the neighboring destination.
+    // Touch and wheel retain the browser's own native momentum.
+    const bounded = Math.max(position(start.index) - step, Math.min(position(start.index) + step, value));
+    list.scrollLeft = bounded * metrics.current.sign;
   };
 
-  const onPointerUp = (event: PointerEvent<HTMLElement>) => {
-    const start = gesture.current;
-    gesture.current = null;
+  const finishDrag = (event: PointerEvent<HTMLElement>, canceled = false) => {
+    const start = drag.current;
     if (!start || event.pointerId !== start.id) return;
+    drag.current = null;
+    track.current?.removeAttribute('data-dragging');
+    if (start.axis !== 'horizontal') return;
+    suppressClick.current = true;
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
-    if (start.axis === 'vertical' || Math.abs(dx) < 40 || Math.abs(dx) <= Math.abs(dy) * 1.25) {
-      clearDrag(true);
-      return;
-    }
-    // A swipe changes the selected route once, rather than also activating
-    // whichever link the finger happened to land on.
-    suppressClick.current = true;
-    show(physicalDirection(event.currentTarget, dx < 0 ? 1 : -1));
+    const direction = !canceled && Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.25
+      ? (dx < 0 ? 1 : -1) * metrics.current.sign : 0;
+    go(start.index + direction);
   };
 
   const onClickCapture = (event: MouseEvent<HTMLElement>) => {
@@ -206,40 +274,49 @@ export function PublicNavigation({ label, items }: { label: string; items: Item[
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    if (!ready || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
     event.preventDefault();
-    show(physicalDirection(event.currentTarget, event.key === 'ArrowRight' ? 1 : -1), true);
+    go(nearest() + (event.key === 'ArrowRight' ? 1 : -1) * metrics.current.sign, true);
   };
 
   const onWheel = (event: WheelEvent<HTMLElement>) => {
     if (Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
+    intent.current = 'user';
+    if (!reducedMotion()) return; // native trackpad movement, no snap interruption
     const now = Date.now();
-    if (now - wheel.current.time > 180) wheel.current = { time: now, distance: 0, consumed: false };
-    wheel.current.time = now;
-    wheel.current.distance += event.deltaX;
-    if (wheel.current.consumed || Math.abs(wheel.current.distance) < 40) return;
-    wheel.current.consumed = true;
-    show(physicalDirection(event.currentTarget, wheel.current.distance > 0 ? 1 : -1));
+    if (now - reducedWheel.current.time > 180) reducedWheel.current = { time: now, distance: 0, consumed: false };
+    reducedWheel.current.time = now;
+    reducedWheel.current.distance += event.deltaX;
+    if (reducedWheel.current.consumed || Math.abs(reducedWheel.current.distance) < 40) return;
+    reducedWheel.current.consumed = true;
+    go(nearest() + (reducedWheel.current.distance > 0 ? 1 : -1) * metrics.current.sign);
   };
 
+  const indices = ready ? Array.from({ length: total }, (_, i) => i) : [selected - 1, selected, selected + 1];
   return (
     <nav className="fan-entry-subnav" aria-label={label} onPointerDown={onPointerDown} onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp} onPointerCancel={() => { gesture.current = null; clearDrag(true); }}
-      onClickCapture={onClickCapture} onWheel={onWheel} onKeyDown={onKeyDown}>
-      <ul ref={track}>
-        {([-1, 0, 1] as const).map((offset) => {
-          const item = itemAt(offset);
-          const position = offset === 0 ? 'center' : offset < 0 ? 'previous' : 'next';
+      onPointerUp={finishDrag} onPointerCancel={(event) => finishDrag(event, true)}
+      onClickCapture={onClickCapture} onWheel={onWheel} onKeyDown={onKeyDown}
+      onTouchStart={() => { touchActive.current = true; intent.current = 'user'; }}
+      onTouchEnd={() => { touchActive.current = false; scheduleSettle(); }}
+      onTouchCancel={() => { touchActive.current = false; scheduleSettle(); }}>
+      <ul ref={track} onScroll={() => { if (ready) { select(nearest()); scheduleSettle(); } }} onScrollEnd={settle}>
+        {indices.map((index) => {
+          const item = items[mod(index, count)];
+          const relative = index - selected;
+          const slot = relative === 0 ? 'center' : relative === -1 ? 'previous' : relative === 1 ? 'next' : undefined;
+          const active = mod(index, count) === mod(selected, count);
           return (
-            <li key={position} data-carousel-position={position}>
-              <Link href={item.href} draggable={false} aria-current={offset === 0 && item.current ? 'page' : undefined} title={item.text}
+            <li key={index} data-carousel-position={slot} data-carousel-active={active ? 'true' : undefined} aria-hidden={slot ? undefined : true}>
+              <Link href={item.href} draggable={false} title={item.text}
+                tabIndex={slot ? undefined : -1} prefetch={slot ? undefined : false}
+                aria-current={slot && hasCurrent && item.href === routeHref ? 'page' : undefined}
                 onClick={(event) => {
-                  // Retain native Link behavior (including modified clicks)
-                  // and merely capture the outgoing layout before it routes.
-                  if (offset !== 0 && !event.defaultPrevented && event.button === 0 &&
-                    !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-                    prepareMotion(offset, event.detail === 0);
-                  }
+                  if (!ready || event.defaultPrevented || event.button !== 0 ||
+                    event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  if (index === selectedRef.current && !hasCurrent) { navigate(item.href, true); return; }
+                  go(index, event.detail === 0);
                 }}>
                 <span>{item.text}</span>
               </Link>

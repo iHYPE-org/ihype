@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { PublicLandingShell } from '@/components/PublicLandingShell';
 import { getServerT } from '@/lib/i18n/server';
 
 export const metadata: Metadata = { title: 'Our mission', description: 'Why iHYPE is building a stronger future for local music, together with fans, artists, and venues.' };
@@ -8,7 +7,6 @@ export const metadata: Metadata = { title: 'Our mission', description: 'Why iHYP
 export default async function MissionPage() {
   const t = await getServerT();
   return (
-    <PublicLandingShell active="mission">
       <article className="public-mission">
         <p className="public-mission-eyebrow">{t('publicMission.eyebrow', 'Our mission')}</p>
         <h1>{t('publicMission.headline', 'Local music deserves a bigger stage.')}</h1>
@@ -20,6 +18,5 @@ export default async function MissionPage() {
         <section><h2>{t('publicMission.promiseTitle', 'Built for the community')}</h2><p>{t('publicMission.promiseBody', 'iHYPE began in Portland, Maine, with a belief that every local scene deserves a chance to thrive. We are a nonprofit, and iHYPE is free for fans, artists, and venues. Our paid service is music-related, radio-style advertising. We are building with communities, one discovery and one connection at a time.')}</p></section>
         <div className="public-mission-action"><h2>{t('publicMission.actionTitle', 'Be part of what happens next.')}</h2><p>{t('publicMission.actionBody', 'Your scene is already out there. Help more people hear it.')}</p><Link className="public-mission-cta" href="/register">{t('headerAuthLinks.joinFree', 'Join free')}</Link></div>
       </article>
-    </PublicLandingShell>
   );
 }

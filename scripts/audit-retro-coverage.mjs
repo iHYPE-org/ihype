@@ -191,8 +191,15 @@ if (pages.length === 0) {
 
 const rows = [];
 for (const page of pages) {
-  const route = '/' + page.replace(/^src\/app\//, '').replace(/\/?page\.tsx$/, '');
+  const route = '/' + page.replace(/^src\/app\//, '').replace(/\/?page\.tsx$/, '').replace(/(^|\/)\([^/]+\)(?=\/|$)/g, '');
   const files = await closure(bySpecifier.get(page) ?? page);
+  // A public route group's persistent shell is rendered for each of these
+  // pages even though it is no longer imported by the page component itself.
+  // Keep measuring that layout's actual paint closure, not a smaller fiction.
+  if (page.startsWith('src/app/(public)/')) {
+    const layout = 'src/app/(public)/layout.tsx';
+    await closure(bySpecifier.get(layout) ?? layout, files);
+  }
   let count = 0;
   const owners = [];
   for (const f of files) {

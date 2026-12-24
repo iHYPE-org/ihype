@@ -95,15 +95,16 @@ describe('where the organisation identity is published', () => {
     const panel = read('src/components/info/TransparencyPanel.tsx');
     expect(panel).toContain('OrganizationFacts');
 
-    expect(read('src/app/info/page.tsx')).toContain('TransparencyPanel');
+    expect(read('src/app/(public)/info/page.tsx')).toContain('TransparencyPanel');
     expect(read('src/app/app/me/info/transparency/page.tsx')).toContain('TransparencyPanel');
   });
 
   it('is reachable from the logged-out landing page', () => {
     // The reviewer's path. `/app/me/info/transparency` is behind auth and can
     // never serve this purpose, so the shared public navigation must link it.
-    const landing = read('src/components/FanFirstLanding.tsx');
-    expect(landing).toContain('PublicLandingShell');
+    const page = read('src/app/(public)/page.tsx');
+    expect(page).toContain('FanFirstLanding');
+    expect(read('src/app/(public)/layout.tsx')).toContain('PublicLandingShell');
     expect(read('src/components/PublicLandingShell.tsx')).toContain('/info?tab=transparency');
   });
 
