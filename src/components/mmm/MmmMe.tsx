@@ -247,6 +247,12 @@ export function MmmMe({ data }: { data: MmmMeData }) {
     router.replace(`/app/me?${params.toString()}`);
   };
 
+  const selectRole = useRef<(id: string) => void>(() => {});
+  selectRole.current = (id: string) => {
+    if (data.availableRoles.includes(id as MmmMeRole)) pickRole(id as MmmMeRole);
+  };
+  const onRoleChange = useCallback((id: string) => selectRole.current(id), []);
+
   const rawPanel = searchParams?.get('panel');
   const openPanel = canonicalMePanelId(rawPanel);
   const rawSection = searchParams?.get('section');
@@ -330,6 +336,7 @@ export function MmmMe({ data }: { data: MmmMeData }) {
     active: activeId,
     onChange: onStationChange,
     label: t('mmmStrip.sectionsInMe', 'Sections in ME'),
+    context: activeId === 'profiles' ? { label: t('mmmMe.viewAs', 'View as'), active: data.role, options: data.availableRoles, onChange: onRoleChange } : undefined,
   });
 
   const copy = async () => {
@@ -367,7 +374,7 @@ export function MmmMe({ data }: { data: MmmMeData }) {
            set here; see `.mmm-seg` in mmm.css. */
         <div
           aria-label={t('mmmMe.viewAs', 'View as')}
-          className="mmm-seg"
+          className="mmm-seg me-desktop-role-switcher"
           role="group"
           style={{ '--seg-count': data.availableRoles.length, '--seg-index': Math.max(0, data.availableRoles.indexOf(data.role)) } as CSSProperties}
         >

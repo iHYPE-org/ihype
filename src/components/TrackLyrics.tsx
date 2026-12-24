@@ -5,11 +5,12 @@ import { useI18n } from '@/components/I18nProvider';
 import { activeLyricIndex, parseTrackLyrics } from '@/lib/track-lyrics';
 import './track-lyrics.css';
 
-export function TrackLyrics({ mediaId, currentTime, onSeek, cover }: {
-  mediaId: string; currentTime: number; onSeek: (seconds: number) => void; cover?: ReactNode;
+export function TrackLyrics({ mediaId, currentTime, onSeek, cover, showUnavailable = false }: {
+  mediaId: string; currentTime: number; onSeek: (seconds: number) => void; cover?: ReactNode; showUnavailable?: boolean;
 }) {
   const { t } = useI18n();
   const [text, setText] = useState('');
+  const [loading, setLoading] = useState(/^0x[0-9a-f]+$/i.test(mediaId));
   const [open, setOpen] = useState(false);
   const lyricsId = useId();
   const list = useRef<HTMLOListElement>(null);
@@ -17,7 +18,9 @@ export function TrackLyrics({ mediaId, currentTime, onSeek, cover }: {
   const active = parsed ? activeLyricIndex(parsed.cues, currentTime) : -1;
 
   useEffect(() => {
-    if (!/^0x[0-9a-f]+$/i.test(mediaId)) return;
+    setText('');
+    if (!/^0x[0-9a-f]+$/i.test(mediaId)) { setLoading(false); return; }
+    setLoading(true);
     const controller = new AbortController();
     void fetch(`/api/media/${encodeURIComponent(mediaId)}/lyrics`, { signal: controller.signal })
       .then(async (response) => {
@@ -25,7 +28,8 @@ export function TrackLyrics({ mediaId, currentTime, onSeek, cover }: {
         const data = await response.json() as { lyrics?: string | null };
         if (!controller.signal.aborted) setText(typeof data.lyrics === 'string' ? data.lyrics : '');
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [mediaId]);
 
@@ -35,7 +39,9 @@ export function TrackLyrics({ mediaId, currentTime, onSeek, cover }: {
     if (open && scroll) scroll.scrollTop = line ? line.offsetTop - scroll.clientHeight / 3 : 0;
   }, [active, open]);
 
-  if (!parsed?.text) return cover ?? null;
+  if (!parsed?.text) return showUnavailable ? (
+    <>{cover}<p className="track-lyrics-status" role="status">{loading ? t('mmmFullPlayer.loading', 'Loading…') : t('trackLyrics.unavailable', 'Lyrics unavailable')}</p></>
+  ) : cover ?? null;
 
   const lines = parsed.cues.length ? (
     <ol className="track-lyrics-lines" ref={list}>

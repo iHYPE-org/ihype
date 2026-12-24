@@ -1,11 +1,9 @@
 import Link from 'next/link';
 import { getServerT } from '@/lib/i18n/server';
-import { PublicLandingShell } from '@/components/PublicLandingShell';
 
 export async function FanFirstLanding() {
   const t = await getServerT();
   return (
-    <PublicLandingShell>
       <section id="mission" className="fan-entry-hero">
         <div className="fan-entry-copy">
           <h1>{t('fanFirstLanding.missionHeadline', 'Your music scene starts with you.')}</h1>
@@ -16,6 +14,5 @@ export async function FanFirstLanding() {
           <Link className="fan-entry-secondary" href="/mission">{t('publicLanding.readMission', 'Explore our mission')}</Link>
         </div>
       </section>
-    </PublicLandingShell>
   );
 }

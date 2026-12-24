@@ -1,4 +1,5 @@
 import { test, expect, type APIRequestContext, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { applySessionCookie, canSeedSession, openHypeWindow, seedPlayableStation, seedShowWithTicket } from './fixtures/session';
 import { MMM_MUSIC_TABS } from '../src/lib/mmm-nav';
 
@@ -278,6 +279,17 @@ test.describe('Music · Map · Me shell', () => {
   test('all five MUSIC destinations remain reachable at 320px, with one visible closed control', async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 320, height: 852 });
     await page.goto('/app/music/discover');
+    const mobileHeader = page.locator('.adaptive-site-header.is-app');
+    await expect(mobileHeader.getByRole('link', { name: 'Listen', exact: true })).toBeVisible();
+    const headerBox = await mobileHeader.boundingBox();
+    expect(headerBox!.height).toBe(48);
+    for (const name of ['Listen', 'Map', 'Tickets', 'Me']) {
+      const link = mobileHeader.getByRole('link', { name, exact: true });
+      const box = await link.boundingBox();
+      expect(box!.width).toBe(44);
+      expect(box!.height).toBe(44);
+      expect(await link.locator('svg').boundingBox()).toMatchObject({ width: 22, height: 22 });
+    }
     const trigger = page.getByRole('button', { name: /Sections in MUSIC:/i });
     const strip = page.getByRole('tablist', { name: /Sections in MUSIC/i });
     await expect(trigger).toHaveText('Discover');
@@ -354,6 +366,37 @@ test.describe('Music · Map · Me shell', () => {
     await page.goto('/app/tickets');
     await expect(page.getByRole('button', { name: /Sections in MUSIC:/i })).toHaveCount(0);
     await expect(page.locator('.mmm-pane .mmm-strip')).toHaveCount(0);
+  });
+
+  test('mobile web search uses one same-row icon and retains direct query/keyboard access', async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 393, height: 600 });
+    await page.goto('/app/music/discover');
+    const section = page.getByRole('button', { name: /Sections in MUSIC: Discover/i });
+    const search = page.getByRole('button', { name: 'Search artists, tracks, venues, cities and playlists' });
+    const field = page.getByRole('searchbox', { name: 'Search artists, tracks, venues, cities and playlists' });
+    await expect(search).toBeVisible();
+    await expect(field).toHaveCount(0);
+    const sectionBox = await section.boundingBox(), searchBox = await search.boundingBox();
+    expect(searchBox!.width).toBe(44);
+    expect(searchBox!.height).toBe(44);
+    expect(Math.abs(sectionBox!.y - searchBox!.y)).toBeLessThan(2);
+    await testInfo.attach('compact-listen-web-393x600', { body: await page.screenshot(), contentType: 'image/png' });
+    await search.focus();
+    await page.keyboard.press('Space');
+    await expect(field).toBeFocused();
+    await field.fill('Portland');
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Everything', exact: true })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'Artists', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('Escape');
+    await expect(search).toBeFocused();
+    await expect(field).toHaveCount(0);
+    await page.goto('/app/music/discover?focus=search&q=Portland');
+    await expect(field).toHaveValue('Portland');
+    await expect(field).toBeFocused();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(393);
   });
 
   /* The transport with nothing playing — the state a fresh session is actually
@@ -576,6 +619,193 @@ test.describe('Music · Map · Me shell', () => {
       }
     });
   }
+
+  test('swipe opens the player and preserves the loaded audio and queue across navigation', async ({ page, context }) => {
+    const listener = await applySessionCookie(context, 'e2e-mmm-player-retention@ihype.org', { profiles: [] });
+    const warmed = await seedPlayableStation({ fanUserId: listener.user.id, key: 'player-retention', includeNeighbour: true });
+    await context.addInitScript(() => {
+      try {
+        localStorage.setItem('ihype_cookie_consent', 'accepted');
+        // Repeat the existing one-second chime to avoid racing its natural
+        // end. The test never enables radio autoplay.
+        localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+      } catch { /* storage may be unavailable */ }
+    });
+    await page.setViewportSize({ width: 393, height: 852 });
+    await page.goto(`/app/playlists/${warmed.playlistId}`);
+    await expect(page.locator('.mmm-frame:visible')).toHaveCount(1);
+    await page.getByRole('button', { name: `Play ${warmed.title}`, exact: true }).click();
+
+    const pill = page.locator('.mmm-mini:visible');
+    await expect(pill).toHaveCount(1);
+    await expect(pill.locator('.mmm-mini-title')).toHaveText(warmed.title);
+    const audio = page.locator('audio').first();
+    await expect.poll(() => audio.evaluate((element) => !(element as HTMLAudioElement).paused && (element as HTMLAudioElement).readyState >= 2)).toBe(true);
+    // Mark the actual audio element: matching src alone cannot distinguish
+    // a remount from uninterrupted ownership by the root media provider.
+    await audio.evaluate((element) => { (element as HTMLAudioElement).dataset.retentionProbe = 'same-element'; });
+
+    const open = pill.locator('.mmm-mini-open');
+    const box = await open.boundingBox();
+    expect(box).not.toBeNull();
+    const x = Math.round(box!.x + box!.width / 2);
+    const y = Math.round(box!.y + box!.height / 2);
+    const cdp = await context.newCDPSession(page);
+    try {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - 70 }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } finally { await cdp.detach(); }
+
+    const full = page.locator('.mmm-full:visible');
+    await expect(full).toHaveCount(1);
+    await expect(full.getByRole('region', { name: 'Up next' }).getByText(warmed.neighbourTitle)).toBeVisible();
+    await expect(full.getByText('Lyrics unavailable')).toBeVisible();
+    await full.getByRole('button', { name: 'Shrink back to the mini player' }).click();
+
+    // A Next Link, not page.goto: browsing the shell must leave the same
+    // audio element alive, still playing the same track with its queue.
+    await page.locator('.adaptive-site-header .site-nav-links').getByRole('link', { name: 'Me', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp('/app/me(?:[?/#]|$)'));
+    await expect(pill.locator('.mmm-mini-title')).toHaveText(warmed.title);
+    await expect(audio).toHaveAttribute('data-retention-probe', 'same-element');
+    await expect.poll(() => audio.evaluate((element) => !(element as HTMLAudioElement).paused && (element as HTMLAudioElement).readyState >= 2)).toBe(true);
+    await open.click();
+    await expect(full.getByRole('region', { name: 'Up next' }).getByText(warmed.neighbourTitle)).toBeVisible();
+    // Selecting the remaining track from the queue must use the same provider.
+    await full.getByRole('region', { name: 'Up next' }).getByRole('button', { name: new RegExp(warmed.neighbourTitle) }).click();
+    await expect(full.locator('.mmm-full-title')).toHaveText(warmed.neighbourTitle);
+    await expect(full.getByRole('region', { name: 'Up next' }).getByText('Queue is empty.')).toBeVisible();
+    await expect(audio).toHaveAttribute('data-retention-probe', 'same-element');
+  });
+
+  test('document navigation rescue restores the same seek position paused, never autoplaying', async ({ page, context }) => {
+    const listener = await applySessionCookie(context, 'e2e-mmm-player-rescue@ihype.org', { profiles: [] });
+    const warmed = await seedPlayableStation({ fanUserId: listener.user.id, key: 'player-rescue' });
+    await context.addInitScript(() => {
+      try {
+        localStorage.setItem('ihype_cookie_consent', 'accepted');
+        if (!localStorage.getItem('ihype-global-media-player')) {
+          localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+        }
+      } catch { /* storage may be unavailable */ }
+    });
+
+    // The checked-in chime is the existing fixture, not a new generated
+    // recording. Supply standards-correct byte ranges explicitly because the
+    // dev static asset path is not the production media range endpoint.
+    const chime = readFileSync('public/audio/samples/signal-chime.wav');
+    await page.route('**/audio/samples/signal-chime.wav', async (route) => {
+      const requested = /^bytes=([0-9]+)-([0-9]*)$/.exec(route.request().headers().range ?? '');
+      const headers = { 'content-type': 'audio/wav', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+      if (!requested) {
+        await route.fulfill({ status: 200, headers: { ...headers, 'content-length': String(chime.length) }, body: chime });
+        return;
+      }
+      const first = Number(requested[1]);
+      const last = requested[2] ? Math.min(Number(requested[2]), chime.length - 1) : chime.length - 1;
+      if (first >= chime.length || first > last) {
+        await route.fulfill({ status: 416, headers: { ...headers, 'content-range': `bytes */${chime.length}` } });
+        return;
+      }
+      await route.fulfill({
+        status: 206,
+        headers: { ...headers, 'content-range': `bytes ${first}-${last}/${chime.length}`, 'content-length': String(last - first + 1) },
+        body: chime.subarray(first, last + 1),
+      });
+    });
+    // Observation only: forward every write to the native media setter.
+    // This makes a real failed seek distinguishable from never attempting it.
+    await context.addInitScript(() => {
+      const descriptor = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime');
+      const nativeSet = descriptor?.set;
+      if (!descriptor?.configurable || !nativeSet) return;
+      Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
+        ...descriptor,
+        set(value: number) {
+          (this as HTMLMediaElement).dataset.lastNativeSeek = String(value);
+          nativeSet.call(this, value);
+        },
+      });
+    });
+
+    // Stall only a client RSC fetch; the real document navigation remains
+    // available so the header's 1.2s recovery is driven exactly as shipped.
+    let stalled = false;
+    await page.route((url) => url.pathname === '/app/me', async (route) => {
+      if (route.request().isNavigationRequest()) { await route.continue(); return; }
+      stalled = true;
+      await new Promise((resolve) => setTimeout(resolve, 3500));
+      await route.abort().catch(() => {});
+    });
+    await page.setViewportSize({ width: 393, height: 852 });
+    await page.goto(`/app/playlists/${warmed.playlistId}`);
+    await expect(page.locator('.mmm-frame:visible')).toHaveCount(1);
+    await page.getByRole('button', { name: `Play ${warmed.title}`, exact: true }).click();
+    const audio = page.locator('audio').first();
+    await expect.poll(() => audio.evaluate((element) => !(element as HTMLAudioElement).paused && (element as HTMLAudioElement).readyState >= 2)).toBe(true);
+    const pill = page.locator('.mmm-mini:visible');
+    await pill.locator('.mmm-mini-open').click();
+    const full = page.locator('.mmm-full:visible');
+    // Use real decoded playback to establish a nonzero seek position. A
+    // one-second looping fixture can hit the loop boundary during a click;
+    // wait for the middle of the actual audio and repeat only if that race
+    // happened. We do not write currentTime or stub the media clock.
+    let seconds = 0;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await expect.poll(() => audio.evaluate((element) => {
+        const a = element as HTMLAudioElement;
+        return !a.paused && a.currentTime > 0.2 && a.currentTime < a.duration - 0.15;
+      })).toBe(true);
+      await full.getByRole('button', { name: 'Pause', exact: true }).click();
+      await expect.poll(() => audio.evaluate((element) => (element as HTMLAudioElement).paused)).toBe(true);
+      seconds = await audio.evaluate((element) => (element as HTMLAudioElement).currentTime);
+      if (seconds > 0.1) break;
+      if (attempt < 2) await full.getByRole('button', { name: 'Play', exact: true }).click();
+    }
+    expect(seconds, 'actual paused playback offset before the rescue').toBeGreaterThan(0.1);
+    await audio.evaluate((element) => { (element as HTMLAudioElement).dataset.retentionProbe = 'old-document'; });
+    await full.getByRole('button', { name: 'Shrink back to the mini player' }).click();
+    await page.evaluate(() => {
+      // Registered after the provider's listener; capture only whether its
+      // marker was actually written and the measured seek range, not IDs.
+      window.addEventListener('ihype-player-navigation-rescue', () => {
+        const raw = sessionStorage.getItem('ihype-player-navigation-rescue');
+        const audio = document.querySelector('audio');
+        sessionStorage.setItem('e2e-player-rescue-capture', JSON.stringify({
+          markerWritten: Boolean(raw),
+          seconds: raw ? JSON.parse(raw).seconds : null,
+          seekable: audio ? Array.from({ length: audio.seekable.length }, (_, j) => [audio.seekable.start(j), audio.seekable.end(j)]) : [],
+        }));
+      }, { once: true });
+    });
+    await page.locator('.adaptive-site-header .site-nav-links').getByRole('link', { name: 'Me', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp('/app/me(?:[?/#]|$)'));
+    expect(stalled).toBe(true);
+    await expect(pill.locator('.mmm-mini-title')).toHaveText(warmed.title);
+    await expect(audio).not.toHaveAttribute('data-retention-probe', 'old-document');
+    const capture = await page.evaluate(() => {
+      const raw = sessionStorage.getItem('e2e-player-rescue-capture');
+      sessionStorage.removeItem('e2e-player-rescue-capture');
+      return raw ? JSON.parse(raw) : null;
+    });
+    expect(capture, 'the explicit header rescue reached the live provider').toMatchObject({ markerWritten: true });
+    expect(Math.abs(capture.seconds - seconds)).toBeLessThan(0.1);
+    try {
+      await expect.poll(async () => Math.abs(await audio.evaluate((element) => (element as HTMLAudioElement).currentTime) - seconds)).toBeLessThan(0.1);
+    } catch (error) {
+      console.error('Rescue seek diagnostics', JSON.stringify({ capture, media: await audio.evaluate((element) => {
+        const a = element as HTMLAudioElement;
+        return { currentTime: a.currentTime, duration: a.duration, readyState: a.readyState, seeking: a.seeking, lastNativeSeek: a.dataset.lastNativeSeek ?? null,
+          seekable: Array.from({ length: a.seekable.length }, (_, j) => [a.seekable.start(j), a.seekable.end(j)]) };
+      }) }));
+      throw error;
+    }
+    await expect.poll(() => audio.evaluate((element) => (element as HTMLAudioElement).paused)).toBe(true);
+    expect(await page.evaluate(() => sessionStorage.getItem('ihype-player-navigation-rescue'))).toBeNull();
+    await pill.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect.poll(() => audio.evaluate((element) => !(element as HTMLAudioElement).paused)).toBe(true);
+  });
 
   /* The full player's HYPE, for the artist of the track that is PLAYING.
      Until 2026-09-22 the shell gated that control on NO track being loaded —
@@ -1411,6 +1641,55 @@ test.describe('Music · Map · Me shell', () => {
 test.describe('ME with a real profile', () => {
   test.beforeEach(async ({ context }) => {
     await signIn(context, ARTIST_EMAIL, [{ type: 'ARTIST', name: 'E2E MMM Artist' }]);
+  });
+
+  test('mobile web ME exposes all account roles and sections in one current-context disclosure', async ({ page, context }, testInfo) => {
+    await applySessionCookie(context, 'e2e-compact-me@ihype.test', {
+      profiles: [{ type: 'ARTIST', name: 'E2E Compact Artist', verified: true }, { type: 'VENUE', name: 'E2E Compact Venue', verified: true }],
+      advertiser: { companyName: 'E2E Compact Advertiser' },
+    });
+    await page.setViewportSize({ width: 393, height: 600 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/app/me?role=fan&section=profiles');
+    const trigger = page.getByRole('button', { name: /Sections in ME:/i });
+    const roleGroup = page.getByRole('group', { name: 'View as' });
+    const strip = page.getByRole('tablist', { name: /Sections in ME/i });
+    await expect(trigger).toHaveText('Profiles · Fan');
+    await expect(roleGroup).toHaveCount(0);
+    await expect(strip).toHaveCount(0);
+    await expect(page.locator('.mmm-hype-link')).toBeVisible();
+    await page.evaluate(() => document.documentElement.classList.add('a11y-large-text'));
+    await expect(page.locator('html')).toHaveClass(/a11y-large-text/);
+    await testInfo.attach('compact-me-web-393x600', { body: await page.screenshot(), contentType: 'image/png' });
+
+    for (const [role, label] of [['artist', 'Artist'], ['venue', 'Venue'], ['advertiser', 'Advertiser'], ['fan', 'Fan']] as const) {
+      await trigger.click();
+      await expect(roleGroup.getByRole('button')).toHaveCount(4);
+      const next = roleGroup.getByRole('button', { name: label, exact: true });
+      await next.scrollIntoViewIfNeeded();
+      const box = await next.boundingBox();
+      expect(box!.width).toBeGreaterThanOrEqual(44);
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(393);
+      await next.click();
+      await expect(page).toHaveURL(new RegExp(`role=${role}`));
+      await expect(trigger).toHaveText(`Profiles · ${label}`);
+      await expect(roleGroup).toHaveCount(0);
+      await expect(page.locator('.mmm-hype-link')).toBeVisible();
+    }
+    for (const panel of ['Info', 'Settings']) {
+      await trigger.focus();
+      await page.keyboard.press('Space');
+      await strip.getByRole('tab', { name: panel, exact: true }).click();
+      await expect(trigger).toHaveText(panel);
+      await trigger.click();
+      await expect(roleGroup).toHaveCount(0);
+      await expect(strip.getByRole('tab', { name: panel, exact: true })).toHaveAttribute('aria-selected', 'true');
+      await page.keyboard.press('Escape');
+      await expect(trigger).toBeFocused();
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(393);
   });
 
   /* SETTLE BEFORE MATCHING TEXT, and the count assertion is what does it.

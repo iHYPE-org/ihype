@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
 
 describe('referral code on signup', () => {
   it('the register page reads ?ref= and hands it to the form', () => {
-    const page = readFileSync('src/app/register/page.tsx', 'utf8');
+    const page = readFileSync('src/app/(public)/register/page.tsx', 'utf8');
     expect(page).toMatch(/ref\?: string \| string\[\]/);
     expect(page).toMatch(/<RegisterScreen[^>]*initialRef=\{initialRef\}/);
   });

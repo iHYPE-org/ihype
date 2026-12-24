@@ -61,7 +61,7 @@ const DOC = 'CLAUDE.md';
    its own inputs invents findings, and an invented finding is worse than a
    missed one — the lesson `audit:published-urls` records from its first
    draft. */
-const PATH_RE = /(?<![\w/.-])((?:src|scripts|workers|e2e|public|lib)\/[a-zA-Z0-9_./[\]-]+\.(?:tsx?|mjs|mts|cjs|css|json|js)|\.github\/workflows\/[a-zA-Z0-9_.-]+\.ya?ml)/g;
+const PATH_RE = /(?<![\w/.-])((?:src|scripts|workers|e2e|public|lib)\/[a-zA-Z0-9_./()[\]-]+\.(?:tsx?|mjs|mts|cjs|css|json|js)|\.github\/workflows\/[a-zA-Z0-9_.-]+\.ya?ml)/g;
 /* How a row says "this is gone" in its own words. Kept deliberately broad:
    a false EXEMPTION is a missed finding, but a false FINDING on a row that
    plainly reads as history is how a gate gets switched off. */

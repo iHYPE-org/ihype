@@ -2360,6 +2360,8 @@ input.mmm-row-title { min-height: 44px; }
   pointer-events: auto;
 }
 .mmm-mini-open {
+  /* Its upward drag opens the destination; horizontal panning remains native. */
+  touch-action: pan-x pinch-zoom;
   flex: 1;
   min-width: 0;
   min-height: 44px;
@@ -2375,6 +2377,7 @@ input.mmm-row-title { min-height: 44px; }
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
+.mmm-mini-expand { flex: 0 0 auto; margin-inline-start: auto; }
 .mmm-mini-art {
   width: 44px;
   height: 44px;

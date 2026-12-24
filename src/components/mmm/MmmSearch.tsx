@@ -143,17 +143,41 @@ const KIND_LABEL: Record<SearchResult['type'], string> = {
 export function MmmSearch({
   autoFocus = false,
   initialQuery = '',
-}: { autoFocus?: boolean; initialQuery?: string } = {}) {
+  compact = false,
+  onOpen,
+}: { autoFocus?: boolean; initialQuery?: string; compact?: boolean; onOpen?: () => void } = {}) {
   const [query, setQuery] = useState(initialQuery);
   const [scope, setScope] = useState('all');
   const [focused, setFocused] = useState(false);
+  const [expanded, setExpanded] = useState(autoFocus || Boolean(initialQuery));
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const focusPending = useRef(autoFocus);
   const [state, setState] = useState<{ status: 'idle' | 'loading' | 'ready' | 'error'; results: SearchResult[] }>({
     status: 'idle',
     results: [],
   });
   const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
+  const searchId = useId();
   const { t } = useI18n();
+
+  const openSearch = useCallback(() => {
+    if (compact && window.matchMedia('(max-width: 768px)').matches) {
+      onOpen?.();
+      focusPending.current = true;
+      setExpanded(true);
+      requestAnimationFrame(() => { if (focusPending.current) { focusPending.current = false; inputRef.current?.focus(); } });
+    } else inputRef.current?.focus();
+  }, [compact, onOpen]);
+  const closeSearch = () => {
+    focusPending.current = false;
+    setFocused(false);
+    if (compact && window.matchMedia('(max-width: 768px)').matches) {
+      triggerRef.current?.focus({ preventScroll: true });
+      setExpanded(false);
+    } else inputRef.current?.blur();
+  };
 
   // ⌘K / Ctrl-K focuses the field, matching the hint the field itself renders.
   // A key hint that does nothing is a promise the UI does not keep.
@@ -161,23 +185,24 @@ export function MmmSearch({
     function onKey(event: KeyboardEvent) {
       if (event.key.toLowerCase() === 'k' && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
-        inputRef.current?.focus();
-      }
-      if (event.key === 'Escape' && document.activeElement === inputRef.current) {
-        inputRef.current?.blur();
+        openSearch();
       }
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [openSearch]);
 
   // The player pill's phone search control navigates here rather than opening a
   // surface of its own — the field IS the search surface — so arriving with
   // `?focus=search` has to land in the field, or the tap costs a navigation and
   // still leaves the member with something to aim at.
   useEffect(() => {
-    if (autoFocus) inputRef.current?.focus();
-  }, [autoFocus]);
+    if (autoFocus) openSearch();
+  }, [autoFocus, openSearch]);
+  useEffect(() => {
+    setQuery(initialQuery);
+    if (initialQuery) setExpanded(true);
+  }, [initialQuery]);
 
   const trimmed = query.trim();
   const activeType = SCOPES.find((entry) => entry.id === scope)?.type ?? 'all';
@@ -210,20 +235,32 @@ export function MmmSearch({
 
   // Blur closes the scope row and the result list — but a click ON a result is
   // itself a blur, so the close is deferred past the click that caused it.
-  const onBlur = useCallback(() => {
-    setTimeout(() => setFocused(false), 140);
-  }, []);
+  // Keep scope/results mounted while focus moves between the input and its
+  // own controls; Tab and Enter must work, not just pointer mousedown.
+  const onBlur = (event: React.FocusEvent<HTMLDivElement>) => {
+    if (event.currentTarget.contains(event.relatedTarget)) return;
+    setTimeout(() => {
+      if (wrapRef.current?.contains(document.activeElement)) return;
+      setFocused(false);
+      if (compact && window.matchMedia('(max-width: 768px)').matches) setExpanded(false);
+    }, 140);
+  };
 
   const showResults = focused && trimmed.length >= 2;
 
   return (
-    <div className="mmm-search-wrap">
+    <div ref={wrapRef} className="mmm-search-wrap" data-compact={compact} data-search-open={expanded} onBlur={onBlur} onKeyDown={(event) => {
+      if (event.key === 'Escape') { event.stopPropagation(); closeSearch(); }
+    }}>
+      {compact && <button ref={triggerRef} className="music-search-trigger" type="button" aria-label={t('mmmSearch.inputLabel', 'Search artists, tracks, venues, cities and playlists')} aria-expanded={expanded} aria-controls={searchId} onClick={() => expanded ? closeSearch() : openSearch()}>
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="10.5" cy="10.5" r="6.5" /><path d="M16 16l5 5" /></svg>
+      </button>}
+      <div className="music-search-body" id={searchId}>
       <div className="mmm-search-field">
         <span aria-hidden="true" className="mmm-search-glyph">⌕</span>
         <input
           aria-label={t('mmmSearch.inputLabel', 'Search artists, tracks, venues, cities and playlists')}
           className="mmm-search-input"
-          onBlur={onBlur}
           onChange={(event) => setQuery(event.target.value)}
           onFocus={() => setFocused(true)}
           placeholder={t('mmmSearch.placeholder', 'Search artists, tracks, venues, cities, playlists')}
@@ -243,10 +280,8 @@ export function MmmSearch({
               key={entry.id}
               // onMouseDown, not onClick: a click on a chip blurs the input
               // first, which unmounts this row before the click can land.
-              onMouseDown={(event) => {
-                event.preventDefault();
-                setScope(entry.id);
-              }}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => setScope(entry.id)}
               type="button"
             >
               {translateScope(t, entry.label)}
@@ -275,7 +310,7 @@ export function MmmSearch({
             </p>
           )}
           {state.results.map((result) => (
-            <Link className="mmm-search-result" href={hrefFor(result)} key={`${result.type}-${result.id}`}>
+            <Link className="mmm-search-result" href={hrefFor(result)} key={`${result.type}-${result.id}`} onClick={closeSearch}>
               <span className="mmm-search-result-main">
                 <span className="mmm-row-title">{result.name}</span>
                 {result.subtitle && <span className="mmm-row-sub">{result.subtitle}</span>}
@@ -285,6 +320,7 @@ export function MmmSearch({
           ))}
         </div>
       )}
+      </div>
     </div>
   );
 }
