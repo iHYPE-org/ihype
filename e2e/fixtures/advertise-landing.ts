@@ -33,8 +33,13 @@ export async function expectAdvertiseLandingPhoneFit(page: Page) {
     const actual = await link.evaluate(el => {
       const rect = el.getBoundingClientRect();
       const style = getComputedStyle(el);
-      return { height: rect.height, width: rect.width, display: style.display, padding: parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) };
+      return {
+        height: rect.height, width: rect.width, display: style.display,
+        minHeight: parseFloat(style.minHeight),
+        padding: parseFloat(style.paddingTop) + parseFloat(style.paddingBottom),
+      };
     });
+    expect(actual.minHeight, name + ' intended 48px touch floor').toBeGreaterThanOrEqual(48);
     expect(actual.height, name + ' actual tap height').toBeGreaterThanOrEqual(44);
     expect(actual.width, name + ' actual tap width').toBeGreaterThanOrEqual(44);
     expect(actual.display).toContain('flex');
