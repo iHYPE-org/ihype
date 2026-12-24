@@ -8,18 +8,39 @@ import { createPortal } from 'react-dom';
 import { useI18n } from '@/components/I18nProvider';
 import {
   GUIDE_OPEN_PARAM,
-  GUIDE_SEEN_THIS_SESSION_KEY,
+  guideSeenKey,
   guideHiddenKey,
   guideProgress,
   type Guide,
-  type GuideStepId,
+  type GuideRole,
+  type GuideStep,
+  type NamedGuide,
 } from '@/lib/getting-started';
+import './getting-started-guide.css';
 
 type T = ReturnType<typeof useI18n>['t'];
 
 /** Every step's words, as literal t() calls so the extractor can see them. */
-function stepCopy(t: T, id: GuideStepId): { title: string; body: string } {
-  switch (id) {
+function stepCopy(t: T, step: GuideStep): { title: string; body: string } {
+  switch (step.id) {
+    case 'creator-verification': return {
+      title: t('gettingStarted.verificationTitle', 'Verify your page'),
+      body: step.reviewStatus === 'PENDING'
+        ? t('gettingStarted.verificationPending', 'Your application is under review. Check its status here.')
+        : step.reviewStatus === 'REJECTED'
+          ? t('gettingStarted.verificationRejected', 'Your verification needs attention. Review the next steps here.')
+          : step.reviewStatus === 'VERIFIED'
+            ? t('gettingStarted.verificationVerified', 'Your page ownership is verified.')
+            : t('gettingStarted.verificationBody', 'Confirm ownership of your page and submit details for review.'),
+    };
+    case 'advertiser-dashboard': return {
+      title: t('gettingStarted.advertiserDashboardTitle', 'Manage your campaigns'),
+      body: t('gettingStarted.advertiserDashboardBody', 'Find your advertiser profile, campaign status, delivery reports and billing details. No campaign is required.'),
+    };
+    case 'advertiser-terms': return {
+      title: t('gettingStarted.advertiserTermsTitle', 'Read the terms and privacy policy'),
+      body: t('gettingStarted.advertiserTermsBody', 'Understand the platform rules and how your data is handled.'),
+    };
     case 'artist-about': return {
       title: t('gettingStarted.artistAboutTitle', 'Add a photo and a short bio'),
       body: t('gettingStarted.artistAboutBody', 'Fans and venues see this first. Two sentences about who you are and where you play is plenty.'),
@@ -83,6 +104,15 @@ function stepCopy(t: T, id: GuideStepId): { title: string; body: string } {
   }
 }
 
+function roleLabel(t: T, role: GuideRole): string {
+  switch (role) {
+    case 'ARTIST': return t('verifyPage.typeArtist', 'Artist');
+    case 'VENUE': return t('verifyPage.typeVenue', 'Venue');
+    case 'ADVERTISER': return t('advertiseDashboardPage.roleBadge', 'Advertiser');
+    case 'FAN': return t('welcomePage.roleFan', 'Fan');
+  }
+}
+
 function readStorage(store: 'local' | 'session', key: string): string | null {
   try {
     return (store === 'local' ? window.localStorage : window.sessionStorage).getItem(key);
@@ -122,16 +152,25 @@ export function MmmGettingStarted() {
   const forced = searchParams.get(GUIDE_OPEN_PARAM) === '1';
 
   const [open, setOpen] = useState(false);
-  const [guide, setGuide] = useState<Guide | null>(null);
+  const [guides, setGuides] = useState<NamedGuide[]>([]);
+  const [selectedRole, setSelectedRole] = useState<GuideRole | null>(null);
+  const [openFor, setOpenFor] = useState<string | null>(null);
+  const guide = guides.find((entry) => entry.guide.role === selectedRole)?.guide ?? guides[0]?.guide ?? null;
+  const visible = open && openFor === userId && Boolean(userId);
   const [failed, setFailed] = useState(false);
   const [hideNextTime, setHideNextTime] = useState(false);
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    setOpen(false);
+    setGuides([]);
+    setSelectedRole(null);
+    setOpenFor(null);
     if (!userId) return;
+    const seenKey = guideSeenKey(userId);
     const hidden = readStorage('local', guideHiddenKey(userId)) === '1';
     if (!forced) {
-      if (hidden || readStorage('session', GUIDE_SEEN_THIS_SESSION_KEY) === '1') return;
+      if (hidden || readStorage('session', seenKey) === '1') return;
       // An automated browser is not a new member. Every browser spec and both
       // layout instruments (measure:layout, the tap census) start as a fresh
       // account, and a dialog over the pane would have them all testing and
@@ -140,31 +179,35 @@ export function MmmGettingStarted() {
       if (navigator.webdriver) return;
     }
     setHideNextTime(hidden);
-    writeStorage('session', GUIDE_SEEN_THIS_SESSION_KEY, '1');
-
     let cancelled = false;
     setFailed(false);
     fetch('/api/me/getting-started', { cache: 'no-store' })
       .then(async (res) => {
         if (!res.ok) throw new Error(String(res.status));
-        const body = (await res.json()) as { guide?: Guide };
+        const body = (await res.json()) as { guide?: Guide; name?: string | null; guides?: NamedGuide[] };
         if (!body.guide) throw new Error('no guide');
-        if (!cancelled) { setGuide(body.guide); setOpen(true); }
+        if (!cancelled) {
+          writeStorage('session', seenKey, '1');
+          setGuides(body.guides?.length ? body.guides : [{ guide: body.guide, name: body.name ?? null }]);
+          setSelectedRole(body.guide.role);
+          setOpenFor(userId);
+          setOpen(true);
+        }
       })
       .catch(() => {
         // Opened on request: say it failed. Opened automatically: stay quiet,
         // and let the next session try again.
         if (cancelled) return;
-        if (forced) { setFailed(true); setOpen(true); }
-        else writeStorage('session', GUIDE_SEEN_THIS_SESSION_KEY, null);
+        if (forced) { writeStorage('session', seenKey, '1'); setFailed(true); setOpenFor(userId); setOpen(true); }
+        else writeStorage('session', seenKey, null);
       });
     return () => { cancelled = true; };
   }, [userId, forced]);
 
-  const close = useCallback(() => {
+  const dismiss = useCallback((clearParam: boolean) => {
     if (userId) writeStorage('local', guideHiddenKey(userId), hideNextTime ? '1' : null);
     setOpen(false);
-    if (forced) {
+    if (forced && clearParam) {
       const next = new URLSearchParams(searchParams.toString());
       next.delete(GUIDE_OPEN_PARAM);
       const query = next.toString();
@@ -172,23 +215,40 @@ export function MmmGettingStarted() {
     }
   }, [userId, hideNextTime, forced, searchParams, pathname, router]);
 
+  const close = useCallback(() => dismiss(true), [dismiss]);
+  // The destination itself removes ?guide=1. Do not race Link navigation with
+  // a replace of the old page's URL (especially verification outside the shell).
+  const followStep = useCallback(() => dismiss(false), [dismiss]);
+  const closeRef = useRef(close);
+  useEffect(() => { closeRef.current = close; }, [close]);
+
   useEffect(() => {
-    if (!open) return;
+    if (!visible) return;
     const restore = document.activeElement as HTMLElement | null;
-    // Focus the dialog itself, not its first control: a ring on the close
-    // button is the first thing a new member would see. Tab reaches the steps.
-    dialogRef.current?.focus();
+    const dialog = dialogRef.current;
+    // Focus the dialog without moving focus again on a checkbox or role change.
+    dialog?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { event.preventDefault(); close(); }
+      if (event.key === 'Escape') { event.preventDefault(); closeRef.current(); return; }
+      if (event.key !== 'Tab' || !dialog) return;
+      const items = Array.from(dialog.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex="0"]'));
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (!first || !last) { event.preventDefault(); dialog.focus(); return; }
+      const current = document.activeElement;
+      if (!dialog.contains(current) || current === dialog || (event.shiftKey ? current === first : current === last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
     };
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
       restore?.focus?.();
     };
-  }, [open, close]);
+  }, [visible]);
 
-  if (!open) return null;
+  if (!visible) return null;
 
   const progress = guide ? guideProgress(guide) : null;
   // A guide that failed to load has no role: its heading is neutral, so the
@@ -199,10 +259,14 @@ export function MmmGettingStarted() {
       ? t('gettingStarted.headingVenue', 'Get your venue ready')
       : guide.role === 'ARTIST'
         ? t('gettingStarted.headingArtist', 'Get your artist page ready')
-        : t('gettingStarted.headingFan', 'How iHYPE works');
+        : guide.role === 'ADVERTISER'
+          ? t('gettingStarted.headingAdvertiser', 'Your advertiser guide')
+          : t('gettingStarted.headingFan', 'How iHYPE works');
   const lede = guide?.role === 'VENUE' || guide?.role === 'ARTIST'
     ? t('gettingStarted.ledeCreator', 'A few minutes each. Tap a step to go straight to it. Steps tick off as you finish them.')
-    : t('gettingStarted.ledeFan', 'Four things to know. The links at the top of every screen take you to each one.');
+    : guide?.role === 'ADVERTISER'
+      ? t('gettingStarted.ledeAdvertiser', 'Start with these two resources. You can explore without creating a campaign.')
+      : t('gettingStarted.ledeFan', 'Pick a tip to explore. You can come back to this guide any time.');
 
   // Portalled to <body>: `.mmm-frame` is its own stacking context, so a dialog
   // rendered inside it sits under the site header whatever its z-index.
@@ -225,6 +289,25 @@ export function MmmGettingStarted() {
           <p className="mmm-guide-lede">{t('gettingStarted.failed', 'The guide could not be loaded. Try again in a moment.')}</p>
         ) : (
           <>
+            {guides.length > 1 && (
+              <label className="mmm-guide-role-label">
+                <span>{t('gettingStarted.chooseRole', 'Guide for')}</span>
+                <select
+                  className="mmm-guide-role-select"
+                  value={guide.role}
+                  onChange={(event) => {
+                    const role = event.target.value;
+                    if (guides.some((entry) => entry.guide.role === role)) setSelectedRole(role as GuideRole);
+                  }}
+                >
+                  {guides.map((entry) => (
+                    <option key={entry.guide.role} value={entry.guide.role}>
+                      {roleLabel(t, entry.guide.role)}{entry.name ? ` · ${entry.name}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <p className="mmm-guide-lede">{lede}</p>
             {progress && progress.total > 0 && (
               <p className="mmm-guide-progress">
@@ -235,10 +318,10 @@ export function MmmGettingStarted() {
             )}
             <ol className="mmm-guide-steps">
               {guide.steps.map((step, index) => {
-                const copy = stepCopy(t, step.id);
+                const copy = stepCopy(t, step);
                 return (
                   <li key={step.id}>
-                    <Link className="mmm-guide-step" data-done={step.done ? 'true' : undefined} href={step.href} onClick={close}>
+                    <Link className="mmm-guide-step" data-done={step.done ? 'true' : undefined} href={step.href} onClick={followStep}>
                       <span aria-hidden="true" className="mmm-guide-mark">{step.done ? '✓' : index + 1}</span>
                       <span className="mmm-guide-text">
                         <span className="mmm-guide-step-title">
@@ -254,7 +337,7 @@ export function MmmGettingStarted() {
               })}
             </ol>
             {guide.wizardHref && (
-              <Link className="mmm-btn-primary mmm-guide-wizard" href={guide.wizardHref} onClick={close}>
+              <Link className="mmm-btn-primary mmm-guide-wizard" href={guide.wizardHref} onClick={followStep}>
                 {t('gettingStarted.wizard', 'Or do it all in the guided setup')}
               </Link>
             )}
