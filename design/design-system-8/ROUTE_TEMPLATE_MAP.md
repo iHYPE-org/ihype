@@ -28,7 +28,7 @@ Code: `src/app/app/layout.tsx`, `src/components/mmm/*`, `src/app/mmm.css`,
 
 | Route | Template | Code |
 |---|---|---|
-| `/` | `templates/landing/` | `src/app/page.tsx`, `src/components/FanFirstLanding.tsx` |
+| `/` | `templates/landing/` | `src/app/(public)/page.tsx`, `src/components/FanFirstLanding.tsx` |
 | `/about`, `/info` | `templates/about/` | `src/app/about/page.tsx` |
 | `/for-fans`, `/for-artists`, `/for-venues` | `templates/site-pages/` | `src/app/for-*/page.tsx` |
 | `/charter` | `templates/charter/` | `src/app/charter/page.tsx` |
@@ -37,7 +37,7 @@ Code: `src/app/app/layout.tsx`, `src/components/mmm/*`, `src/app/mmm.css`,
 | `/community-rules`, `/ticket-policy` | `templates/trust-policy/` | `src/app/community-rules|ticket-policy/page.tsx` |
 | `/status` | `templates/status/` | `src/app/status/page.tsx` |
 | `/support` | `templates/support-tickets/` | `src/app/support/page.tsx` |
-| `/advertise` | `templates/advertise/`, `templates/advertiser-signup/` | `src/app/advertise/page.tsx`, `src/lib/station-breaks.ts` |
+| `/advertise` | `templates/advertise/`, `templates/advertiser-signup/` | `src/app/(public)/advertise/page.tsx`, `src/lib/station-breaks.ts` |
 | `/audit` | `templates/audit/` | `src/app/audit/page.tsx` |
 | `/beta` | `templates/beta-launch-deck/`, `beta/*` | `src/app/beta/page.tsx` |
 

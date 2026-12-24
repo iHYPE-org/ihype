@@ -20,7 +20,7 @@ describe('loginLinkErrorFromCode', () => {
   });
 
   it('the login page hands it to the screen', () => {
-    const page = readFileSync('src/app/login/page.tsx', 'utf8');
+    const page = readFileSync('src/app/(public)/login/page.tsx', 'utf8');
     expect(page).toMatch(/linkError=\{loginLinkErrorFromCode\(resolvedSearchParams\.error\)\}/);
   });
 });

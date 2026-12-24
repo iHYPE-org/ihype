@@ -109,8 +109,9 @@ describe('the service worker precache list', () => {
 
   it('precaches only paths that resolve to a real page', () => {
     const missing = corePages.filter((page) => {
-      if (page === '/') return !existsSync('src/app/page.tsx');
-      return !existsSync(`src/app${page}/page.tsx`) && !existsSync(`src/app${page}/route.ts`);
+      const suffix = page === '/' ? '' : page;
+      return !existsSync(`src/app${suffix}/page.tsx`) &&
+        !existsSync(`src/app/(public)${suffix}/page.tsx`) && !existsSync(`src/app${suffix}/route.ts`);
     });
     expect(missing, 'cache.addAll rejects the whole batch on one bad entry').toEqual([]);
   });
