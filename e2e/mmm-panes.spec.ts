@@ -183,7 +183,7 @@ test('profile quick actions link to the actual role calendar and real released m
   const media = await seedPlayableStation({ fanUserId: seeded.user.id, key: 'profile-quick-actions' });
   const show = await seedShowWithTicket({ buyerUserId: seeded.user.id, buyerEmail: seeded.user.email, key: 'quick-actions' });
   await page.setViewportSize({ width: 393, height: 852 });
-  await page.goto(`/app/artists/${media.artistSlug}?tab=bio`);
+  await page.goto(`/app/artists/${media.artistSlug}?tab=merch`);
   const hero = page.locator('.mmm-profile-card:visible');
   const quick = hero.locator('.profile-quick-actions');
   const play = quick.getByRole('button', { name: /^Play E2E Station Track$/ });
