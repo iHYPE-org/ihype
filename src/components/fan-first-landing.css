@@ -103,6 +103,7 @@
   grid-template-columns: minmax(44px, 1fr) minmax(44px, max-content) minmax(44px, 1fr);
   align-items: stretch;
   overflow: hidden;
+  overflow: clip;
   touch-action: pan-y;
   user-select: none;
   max-width: 536px;

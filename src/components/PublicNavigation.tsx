@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 
 type Item = { href: string; text: string; current: boolean };
 type Direction = -1 | 1;
-type Gesture = { id: number; x: number; y: number; axis: 'pending' | 'horizontal' | 'vertical' };
+type Gesture = { id: number; x: number; y: number; axis: 'pending' | 'horizontal' | 'vertical'; limit: number; motion: boolean };
 type Motion = {
   href: string;
   time: number;
@@ -54,6 +54,7 @@ export function PublicNavigation({ label, items }: { label: string; items: Item[
   const suppressClick = useRef(false);
   const wheel = useRef({ time: 0, distance: 0, consumed: false });
   const drag = useRef(0);
+  const replayMotion = useRef<Motion | null>(null);
   const animations = useRef<Animation[]>([]);
   const snapAnimations = useRef<Animation[]>([]);
   const timeout = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -73,11 +74,17 @@ export function PublicNavigation({ label, items }: { label: string; items: Item[
 
   useLayoutEffect(() => {
     const list = track.current;
-    const motion = pendingMotion;
-    // Consume at most one matching navigation. A direct visit, popstate or
-    // unrelated page must not inherit an old interaction.
-    pendingMotion = null;
     if (!list) return;
+    // Consume only a matching route; a transient old render must not steal
+    // the incoming motion. Keep a local replay for React's development
+    // setup/cleanup/setup cycle, which otherwise cancels the first animation
+    // before its first frame. A different destination cannot replay it.
+    if (pendingMotion && Date.now() - pendingMotion.time > MOTION_EXPIRY_MS) pendingMotion = null;
+    if (pendingMotion?.href === activeHref && hasCurrent) {
+      replayMotion.current = pendingMotion;
+      pendingMotion = null;
+    }
+    const motion = replayMotion.current;
     drag.current = 0;
     list.style.removeProperty('--carousel-drag');
     if (motion && motion.href === activeHref && hasCurrent &&
@@ -99,6 +106,8 @@ export function PublicNavigation({ label, items }: { label: string; items: Item[
         });
       }
       if (motion.focus) list.querySelector<HTMLAnchorElement>('[data-carousel-position="center"] a')?.focus({ preventScroll: true });
+    } else {
+      replayMotion.current = null;
     }
     return () => {
       animations.current.forEach((animation) => animation.cancel());
@@ -141,7 +150,11 @@ export function PublicNavigation({ label, items }: { label: string; items: Item[
     snapAnimations.current = [];
     clearDrag();
     suppressClick.current = false;
-    gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, axis: 'pending' };
+    gesture.current = {
+      id: event.pointerId, x: event.clientX, y: event.clientY, axis: 'pending',
+      limit: Math.max(44, Math.min(96, (track.current?.clientWidth ?? 0) * 0.28)),
+      motion: !reducedMotion(),
+    };
   };
 
   const onPointerMove = (event: PointerEvent<HTMLElement>) => {
@@ -161,11 +174,10 @@ export function PublicNavigation({ label, items }: { label: string; items: Item[
       // scrolling stays native (touch-action: pan-y on the track).
       try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* pointer already gone */ }
     }
-    if (start.axis !== 'horizontal' || reducedMotion()) return;
+    if (start.axis !== 'horizontal' || !start.motion) return;
     // Follow the finger near its origin and add gentle resistance near the
     // edge, instead of jumping the labels only when the finger is lifted.
-    const limit = Math.max(44, Math.min(96, list.clientWidth * 0.28));
-    drag.current = limit * Math.tanh(dx / limit);
+    drag.current = start.limit * Math.tanh(dx / start.limit);
     list.style.setProperty('--carousel-drag', drag.current + 'px');
   };
 
