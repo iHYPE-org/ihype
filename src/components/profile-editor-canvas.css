@@ -5,8 +5,8 @@
 .profile-editor-savebar button { flex-shrink: 0; min-height: 44px; }
 .profile-editor-error { color: var(--accent-text); }
 .profile-editor-sheet { width: 100%; min-width: 0; box-sizing: border-box; border: 1px solid; border-radius: 16px; overflow: hidden; }
-.profile-editor-artwork { display: flex; align-items: end; justify-content: end; width: 100%; aspect-ratio: 3/1; min-height: 92px; padding: 12px; border: none; color: white; cursor: pointer; }
-.profile-editor-artwork span { background: #141414; padding: 8px 10px; border-radius: 8px; min-height: 44px; display: flex; align-items: center; }
+.profile-editor-artwork { display: flex; align-items: end; justify-content: end; width: 100%; aspect-ratio: 3/1; min-height: 92px; padding: 12px; border: none; color: var(--ink-on-media); cursor: pointer; }
+.profile-editor-artwork span { background: rgba(var(--scrim-rgb), .85); padding: 8px 10px; border-radius: 8px; min-height: 44px; display: flex; align-items: center; }
 .profile-editor-identity { display: flex; align-items: start; gap: 12px; padding: 16px; min-width: 0; }
 .profile-editor-avatar { flex: 0 0 64px; width: 64px; height: 64px; border: 1px solid currentColor; color: inherit; border-radius: 50%; font-size: 1.5rem; font-weight: 800; cursor: pointer; }
 .profile-editor-identity-copy { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; min-height: 44px; padding: 0; color: inherit; text-align: start; background: none; border: 0; cursor: pointer; overflow-wrap: anywhere; }
