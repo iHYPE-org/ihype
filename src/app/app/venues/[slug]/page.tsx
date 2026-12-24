@@ -11,6 +11,7 @@ import { ReportButton } from '@/components/ReportButton';
 import { MmmMissing } from '@/components/mmm/MmmMissing';
 import { getDemoCreatorExclusion, isDemoUser, shouldHideDemoContent } from '@/lib/runtime-flags';
 import { upcomingShowWhere } from '@/lib/profile-detail';
+import { ProfileQuickActions } from '@/components/profile/ProfileQuickActions';
 import { ProfileTabs } from '@/components/profile/ProfileTabs';
 import { VENUE_TABS, resolveTab } from '@/lib/profile-tabs';
 import { getServerI18n } from '@/lib/i18n/server';
@@ -186,9 +187,6 @@ export default async function MmmVenuePage({
             {sub && <div className="mmm-profile-sub">{sub}</div>}
           </div>
 
-          {(profile.headline || profile.bio) && (
-            <p className="mmm-profile-lede">{profile.headline || profile.bio}</p>
-          )}
 
           <div className="mmm-profile-actions">
             <HypeButton
@@ -204,6 +202,16 @@ export default async function MmmVenuePage({
             <MmmLikeButton name={profile.name} targetId={profile.id} targetType="VENUE" />
             {!isOwner && <ReportButton entityLabel="profile" targetId={profile.id} targetType="profile" />}
           </div>
+
+          <ProfileQuickActions
+            showsHref="?tab=calendar#tunerpanel-calendar"
+            showsLabel={t('venuesSlugCalendarPage.upcomingShowsHeading', 'Upcoming shows')}
+            ownerActions={isOwner ? { editHref: `/app/me/profiles?profile=${profile.id}`, editLabel: t('pagesHome.editPage', 'Edit page'), analyticsHref: `/app/me/venues/${profile.slug}/analytics`, analyticsLabel: t('pageRoleModules.analyticsTitle', 'Analytics') } : undefined}
+          ></ProfileQuickActions>
+
+          {(profile.headline || profile.bio) && (
+            <p className="mmm-profile-lede">{profile.headline || profile.bio}</p>
+          )}
 
           {/* The public stat catalogue's three venue figures. Capacity moved to
               Venue Info, where a coordinator looks for it. */}

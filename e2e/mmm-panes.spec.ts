@@ -1,5 +1,5 @@
 import { test, expect, type BrowserContext } from '@playwright/test';
-import { applySessionCookie, canSeedSession, seedShowWithTicket, seedTrackAndPlaylist } from './fixtures/session';
+import { applySessionCookie, canSeedSession, seedShowWithTicket, seedTrackAndPlaylist, seedPlayableStation } from './fixtures/session';
 
 /**
  * The in-shell detail panes actually render.
@@ -176,4 +176,32 @@ test.describe('MMM detail panes', () => {
     await page.goto('/app/music/discover?city=Portland');
     await expect(page.locator('.mmm-filter-chip:visible')).toContainText(/Portland/i);
   });
+});
+
+test('profile quick actions link to the actual role calendar and real released media', async ({ context, page }) => {
+  const seeded = await signIn(context);
+  const media = await seedPlayableStation({ fanUserId: seeded.user.id, key: 'profile-quick-actions' });
+  const show = await seedShowWithTicket({ buyerUserId: seeded.user.id, buyerEmail: seeded.user.email, key: 'quick-actions' });
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.goto(`/app/artists/${media.artistSlug}?tab=bio`);
+  const hero = page.locator('.mmm-profile-card:visible');
+  const quick = hero.locator('.profile-quick-actions');
+  const play = quick.getByRole('button', { name: /^Play E2E Station Track$/ });
+  await expect(play).toBeVisible();
+  await expect(quick.getByRole('link', { name: 'Upcoming shows' })).toHaveAttribute('href', /\?tab=tour#tunerpanel-tour$/);
+  await expect(quick.getByRole('link', { name: 'Analytics' })).toHaveCount(0);
+  expect((await play.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await play.click();
+  await expect(page.locator('.mmm-mini:visible')).toHaveCount(1);
+  await page.goto(`/app/venues/${show.venueSlug}?tab=info`);
+  await expect(quick.getByRole('button', { name: /^Play/ })).toHaveCount(0);
+  await expect(quick.getByRole('link', { name: 'Upcoming shows' })).toBeVisible();
+  await quick.getByRole('link', { name: 'Upcoming shows' }).click();
+  await expect(page.locator('#tunerpanel-calendar:visible')).toBeVisible();
+  await page.goto(`/app/artists/${show.artistSlug}`);
+  await expect(quick.getByRole('button', { name: /^Play/ })).toHaveCount(0);
+  const own = await applySessionCookie(context, 'e2e-profile-quick-owner@ihype.test', { profiles: [{ type: 'ARTIST', name: 'Quick owner', verified: true }] });
+  await page.goto(`/app/artists/${own.profiles[0].slug}`);
+  await expect(quick.getByRole('link', { name: 'Analytics' })).toHaveAttribute('href', `/app/me/artists/${own.profiles[0].slug}/analytics`);
+  await expect(quick.getByRole('link', { name: 'Edit page' })).toHaveAttribute('href', `/app/me/profiles?profile=${own.profiles[0].id}`);
 });

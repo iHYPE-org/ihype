@@ -16,6 +16,7 @@ import { MmmMissing } from '@/components/mmm/MmmMissing';
 import { MmmPlayHere } from '@/components/mmm/MmmPlayHere';
 import { getDemoCreatorExclusion, isDemoUser, shouldHideDemoContent } from '@/lib/runtime-flags';
 import { upcomingShowWhere } from '@/lib/profile-detail';
+import { ProfileQuickActions } from '@/components/profile/ProfileQuickActions';
 import { ProfileTabs } from '@/components/profile/ProfileTabs';
 import { ARTIST_TABS, resolveTab } from '@/lib/profile-tabs';
 import { getServerI18n } from '@/lib/i18n/server';
@@ -272,6 +273,7 @@ export default async function MmmArtistPage({
     truePeakDbtp: release.truePeakDbtp,
     artworkUrl: coverFor(release),
   }));
+  const firstPlayable = playableRows.find(row => row.mediaUrl && row.hexId);
   const playableById = new Map(playableRows.map((row) => [row.hexId, row]));
 
   const where = [profile.city, profile.stateRegion].filter(Boolean).join(', ');
@@ -331,9 +333,6 @@ export default async function MmmArtistPage({
             {sub && <div className="mmm-profile-sub">{sub}</div>}
           </div>
 
-          {(profile.headline || profile.bio) && (
-            <p className="mmm-profile-lede">{profile.headline || profile.bio}</p>
-          )}
 
           {/* The two things a listener actually does here. Both are the real
               components the legacy page mounts — the hype cooldown, the optimistic
@@ -354,6 +353,18 @@ export default async function MmmArtistPage({
             <MmmLikeButton name={profile.name} targetId={profile.id} targetType="ARTIST" />
             {!isOwner && <ReportButton entityLabel="profile" targetId={profile.id} targetType="profile" />}
           </div>
+
+          <ProfileQuickActions
+            showsHref="?tab=tour#tunerpanel-tour"
+            showsLabel={t('venuesSlugCalendarPage.upcomingShowsHeading', 'Upcoming shows')}
+            ownerActions={isOwner ? { editHref: `/app/me/profiles?profile=${profile.id}`, editLabel: t('pagesHome.editPage', 'Edit page'), analyticsHref: `/app/me/artists/${profile.slug}/analytics`, analyticsLabel: t('pageRoleModules.analyticsTitle', 'Analytics') } : undefined}
+          >
+            {firstPlayable && <ReleasePlayButton label={firstPlayable.title} rows={playableRows} track={firstPlayable} variant="hero" />}
+          </ProfileQuickActions>
+
+          {(profile.headline || profile.bio) && (
+            <p className="mmm-profile-lede">{profile.headline || profile.bio}</p>
+          )}
 
           {/* The public stat catalogue's three artist figures, as the console
               template draws them. "70% KEEPS" used to sit here — a charter
