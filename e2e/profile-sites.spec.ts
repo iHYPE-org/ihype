@@ -482,6 +482,11 @@ test.describe('One-page site navigation and privacy', () => {
           await audio.evaluate(async element => { await (element as HTMLAudioElement).play(); });
           await expect.poll(() => audio.evaluate(element => (element as HTMLAudioElement).currentTime))
             .toBeGreaterThan(0);
+          // The expanded player is an intentional overlay. Close it through
+          // its real control before following the show's public navigation.
+          await player.getByRole('button', { name: /Close/ }).first().click();
+          await expect(expandPlayer).toHaveAttribute('aria-expanded', 'false');
+          await site.getByRole('navigation', { name: 'Quick actions' }).getByRole('link', { name: 'Shows' }).click();
         } else {
           await expect(site.locator('#music')).toHaveCount(0);
         }
