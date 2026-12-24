@@ -116,6 +116,8 @@ export function MmmNowPlaying({
   const playIntent = usePlayIntent();
   const togglePlay = canTogglePlay ? onTogglePlay : (playIntent ?? onPlayFallback);
 
+  // A swipe opens the same overlay as a click, and never reaches transport.
+  const swipeStart = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   const audio = useRef<AudioContext | null>(null);
   const wakeAudio = useCallback(() => {
     try {
@@ -136,7 +138,22 @@ export function MmmNowPlaying({
       <button
         aria-label={t('mmmNowPlaying.openPlayer', 'Now playing: {title} by {artist}. Open the player.').replace('{title}', track.title).replace('{artist}', track.artist)}
         className="mmm-mini-open"
+        aria-haspopup="dialog"
         onClick={onExpand}
+        onPointerDown={(event) => {
+          if (event.pointerType !== 'touch' || !event.isPrimary) return;
+          swipeStart.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerCancel={() => { swipeStart.current = null; }}
+        onPointerUp={(event) => {
+          const start = swipeStart.current;
+          swipeStart.current = null;
+          if (!start || start.pointerId !== event.pointerId) return;
+          const rise = start.y - event.clientY;
+          const drift = Math.abs(event.clientX - start.x);
+          if (rise >= 48 && rise >= drift * 1.5) onExpand();
+        }}
         type="button"
       >
         <span className="mmm-mini-art">
@@ -148,6 +165,9 @@ export function MmmNowPlaying({
           <span className="mmm-mini-title">{track.title}</span>
           <span className="mmm-mini-artist">{track.artist}</span>
         </span>
+        <svg aria-hidden="true" className="mmm-mini-expand" fill="none" height="16" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 16 16" width="16">
+          <path d="M3 10l5-5 5 5" />
+        </svg>
       </button>
       <div className="mmm-mini-transport">
         <button

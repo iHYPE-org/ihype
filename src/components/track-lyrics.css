@@ -84,3 +84,9 @@
 .track-lyrics-large .track-lyrics-lines button {
   padding-block: 0.65rem;
 }
+
+.track-lyrics-status {
+  margin: 0.5rem 0;
+  text-align: center;
+  color: var(--ink-2);
+}
