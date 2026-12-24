@@ -14,7 +14,7 @@ test.skip(!canSeedSession(), 'Site builder requires scratch Postgres and workerd
 
 async function setProfileFields(
   profileId: string,
-  fields: { contactInfo?: string; discoverable?: boolean },
+  fields: { contactInfo?: string; discoverable?: boolean; capacity?: number; roomType?: string; addressLine1?: string; hoursText?: string },
 ) {
   const prisma = new PrismaClient({
     adapter: new PrismaPg({ connectionString: databaseUrl() }),
@@ -64,6 +64,60 @@ test.describe('One-page site navigation and privacy', () => {
     expect((await request.delete('/api/site-videos/not-mine')).status()).toBe(401);
   });
 
+  test('switches between separate artist and venue drafts and visitor view', async ({ page, context }) => {
+    const seeded = await applySessionCookie(context, `e2e-microsite-modes-${RUN}@example.test`, {
+      profiles: [
+        { type: 'ARTIST', verified: true, name: 'Mode artist' },
+        { type: 'VENUE', verified: true, name: 'Mode venue' },
+      ],
+    });
+    await context.addInitScript(() => { localStorage.setItem('ihype_cookie_consent', 'accepted'); });
+    const [artist, venue] = seeded.profiles;
+    await page.goto(`/app/me/sites/${artist.id}`);
+    await expect(page.getByRole('button', { name: 'Artist', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByText('Appearance', { exact: true }).click();
+    await page.getByLabel('Headline or tagline').fill('Artist draft headline');
+    await expect(page.getByRole('button', { name: 'Venue', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+    await expect(page.getByText('Private draft saved.', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'User view', exact: true }).click();
+    await expect(page.frameLocator('iframe[title="Visitor preview"]').locator('.ih-site:visible')).toContainText('Artist draft headline');
+    await page.getByRole('button', { name: 'Page admin', exact: true }).click();
+    await page.getByRole('button', { name: 'Venue', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/app/me/sites/${venue.id}$`));
+    await page.getByText('Appearance', { exact: true }).click();
+    await expect(page.getByLabel('Headline or tagline')).not.toHaveValue('Artist draft headline');
+    await page.getByRole('button', { name: 'Artist', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/app/me/sites/${artist.id}$`));
+    await page.getByText('Appearance', { exact: true }).click();
+    await expect(page.getByLabel('Headline or tagline')).toHaveValue('Artist draft headline');
+  });
+
+  test('venue creator links to the real scanner for an upcoming ticketed show', async ({ page, context }) => {
+    const venue = await signedIn(context, 'creator-scan', 'VENUE', true);
+    const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+    const showSlug = `e2e-creator-scan-${RUN}`;
+    try {
+      const { ownerId } = await prisma.profile.findUniqueOrThrow({ where: { id: venue.id }, select: { ownerId: true } });
+      await prisma.show.create({ data: {
+        slug: showSlug, title: 'Creator scan show', startsAt: new Date(Date.now() + 86_400_000),
+        timeZone: 'America/New_York', creatorId: ownerId, venueProfileId: venue.id,
+        status: 'SCHEDULED', moderationStatus: 'APPROVED', isTicketed: true,
+        ticketingOpensAt: new Date(Date.now() - 60_000),
+      } });
+    } finally {
+      await prisma.$disconnect();
+    }
+    await page.goto(`/app/me/sites/${venue.id}`);
+    await page.getByText('Manage your profile', { exact: true }).click();
+    const scanner = page.getByRole('link', { name: /Scan tickets/ });
+    await expect(scanner).toHaveAttribute('href', `/app/me/shows/${showSlug}/scan`);
+    await expect(scanner).toHaveAttribute('target', '_blank');
+    await expect(scanner).toHaveAttribute('rel', 'noopener noreferrer');
+    await page.getByRole('button', { name: 'User view' }).click();
+    await expect(scanner).toBeHidden();
+  });
+
   test('verified artist navigates from My Page to editor, previews, publishes and returns', async ({ page, context, browser }) => {
     const artist = await signedIn(context, 'artist-owner', 'ARTIST', true);
     const privateEmail = `private-booking-${RUN}@example.test`;
@@ -79,6 +133,11 @@ test.describe('One-page site navigation and privacy', () => {
     await expect(page.getByRole('link', { name: /Back to profiles/i })).toBeVisible();
     // The workspace backstop must not add a conflicting second back link.
     await expect(page.locator('.mmm-me-route-back')).toHaveCount(0);
+    await page.getByText('Manage your profile', { exact: true }).click();
+    await expect(page.getByRole('link', { name: /Booking inbox/ })).toHaveAttribute('href', `/app/me/artists/${artist.slug}/booking-inbox`);
+    await expect(page.getByRole('link', { name: /Scan tickets/ })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Add or restore section' }).click();
+    await expect(page.locator('.ih-builder-organizer')).toHaveAttribute('open', '');
     const contactSection = page.locator('#edit-site-contact');
     await expect(contactSection.getByRole('checkbox', { name: 'Show section: Contact us' })).not.toBeChecked();
 
@@ -97,6 +156,7 @@ test.describe('One-page site navigation and privacy', () => {
     await expect(preview.getByRole('heading', { level: 1 })).toHaveText(artist.name);
     await expect(preview.locator('.ih-site:visible')).toContainText('A new sound. Every night.');
     await expect(preview.locator('#contact')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Page admin', exact: true }).click();
     await publishWebsite(page);
     await expect(page.locator(`.ih-builder-live a[href="/site/${artist.slug}"]:visible`)).toBeVisible();
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -189,6 +249,76 @@ test.describe('One-page site navigation and privacy', () => {
     }
   });
 
+  test('venue details remain hidden until the owner enables and publishes them', async ({ browser }) => {
+    const ownerContext = await browser.newContext();
+    const guestContext = await browser.newContext();
+    try {
+      const venue = await signedIn(ownerContext, 'details-venue', 'VENUE', true);
+      await setProfileFields(venue.id, { capacity: 250, roomType: 'Listening room', addressLine1: '10 Music Street', hoursText: 'Doors at 7' });
+      const owner = await ownerContext.newPage();
+      await owner.goto(`/app/me/sites/${venue.id}`);
+      await publishWebsite(owner);
+      const guest = await guestContext.newPage();
+      await guest.goto(`/site/${venue.slug}`);
+      await expect(guest.locator('#venueSpecs')).toHaveCount(0);
+      await owner.getByRole('checkbox', { name: 'Show section: Venue details' }).check();
+      await publishWebsite(owner);
+      await guest.reload();
+      const details = guest.locator('#venueSpecs');
+      await expect(details).toContainText('250');
+      await expect(details).toContainText('Listening room');
+      await expect(details).toContainText('10 Music Street');
+      await expect(details.getByRole('link', { name: /Find on map/ })).toHaveAttribute('href', /openstreetmap\.org/);
+    } finally {
+      await ownerContext.close();
+      await guestContext.close();
+    }
+  });
+
+  test('venue opts into show pitches and receives a visitor proposal', async ({ browser }) => {
+    const venueContext = await browser.newContext();
+    const artistContext = await browser.newContext();
+    try {
+      const venue = await signedIn(venueContext, 'pitch-venue', 'VENUE', true);
+      await signedIn(artistContext, 'pitch-artist', 'ARTIST', true);
+      const owner = await venueContext.newPage();
+      await owner.goto(`/app/me/sites/${venue.id}`);
+      await owner.getByRole('checkbox', { name: 'Show section: Pitch a show' }).check();
+      await publishWebsite(owner);
+      const artist = await artistContext.newPage();
+      await artist.goto(`/site/${venue.slug}`);
+      await artist.getByLabel('Your show proposal').fill('A local show, Saturday, expected draw 75.');
+      await artist.getByRole('button', { name: 'Send proposal' }).click();
+      await expect(artist.locator('#pitch').getByRole('status')).toContainText('Your proposal was sent to the venue.');
+      await owner.goto(`/app/me/venues/${venue.slug}/booking-inbox`);
+      await expect(owner.getByText('A local show, Saturday, expected draw 75.')).toBeVisible();
+    } finally {
+      await venueContext.close();
+      await artistContext.close();
+    }
+  });
+
+  test('mobile quick actions only show sections available to visitors', async ({ browser }) => {
+    const ownerContext = await browser.newContext();
+    const guestContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true });
+    try {
+      const artist = await signedIn(ownerContext, 'quick-dock', 'ARTIST', true);
+      const owner = await ownerContext.newPage();
+      await owner.goto(`/app/me/sites/${artist.id}`);
+      await owner.getByRole('checkbox', { name: 'Show section: Hype' }).check();
+      await publishWebsite(owner);
+      const guest = await guestContext.newPage();
+      await guest.goto(`/site/${artist.slug}`);
+      const dock = guest.getByRole('navigation', { name: 'Quick actions' });
+      await expect(dock.getByRole('link', { name: 'Hype' })).toHaveAttribute('href', '#hype');
+      await expect(dock.getByRole('link', { name: /Shows/ })).toHaveCount(0);
+      await expect(dock.getByRole('link', { name: 'Contact' })).toHaveCount(0);
+    } finally {
+      await ownerContext.close();
+      await guestContext.close();
+    }
+  });
+
   test('verified artist and venue publish a shared show and the artist plays public-domain audio', async ({ page, context, browser }) => {
     test.setTimeout(90_000);
     const venueContext = await browser.newContext();
@@ -236,7 +366,9 @@ test.describe('One-page site navigation and privacy', () => {
         const site = visitor.locator('.ih-site:visible');
         await expect(site.getByRole('heading', { level: 1, name: profile.name })).toBeVisible();
         const tour = site.locator('#shows details');
-        if (await tour.getAttribute('open') === null) await tour.locator('summary').click();
+        if (await tour.getAttribute('open') !== null) await tour.locator('summary').click();
+        await site.getByRole('navigation', { name: 'Quick actions' }).getByRole('link', { name: 'Shows' }).click();
+        await expect(tour).toHaveAttribute('open', '');
         await expect(site.locator('#shows').getByRole('link', { name: new RegExp(showTitle) }))
           .toHaveAttribute('href', `/shows/${showSlug}`);
         await expect(site.locator('#contact')).toHaveCount(0);
@@ -294,3 +426,5 @@ test.describe('One-page site navigation and privacy', () => {
     expect(overflowing).toBe(false);
   });
 });
+
+

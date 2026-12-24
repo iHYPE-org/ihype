@@ -6,7 +6,6 @@ import { kvPut } from '@/lib/kv';
 import { log } from '@/lib/logger';
 
 const ALLOWED_FLAGS = new Set([
-  'invite_only_signup',
   'invite_code_sharing',
   'blob_media_storage',
   'registrations_enabled',

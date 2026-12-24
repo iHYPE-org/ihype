@@ -42,7 +42,7 @@ export default async function ArtistDashboardPage({ params }: { params: Promise<
 
   const profile = await db.profile.findUnique({
     where: { slug },
-    select: { id: true, slug: true, name: true, ownerId: true, type: true },
+    select: { id: true, slug: true, name: true, ownerId: true, type: true, owner: { select: { email: true, emailVerified: true } } },
   });
   if (!profile || profile.type !== 'ARTIST') return notFound();
 
@@ -206,6 +206,8 @@ export default async function ArtistDashboardPage({ params }: { params: Promise<
             <FanMailButton
               label={t('artistsSlugDashboardPage.sendFanMail', 'Email my followers')}
               profileId={profile.id}
+              senderName={profile.name}
+              replyEmail={profile.owner.emailVerified ? profile.owner.email : null}
               triggerClassName="ad-btn ad-btn-outline ad-btn-full"
             />
           </div>

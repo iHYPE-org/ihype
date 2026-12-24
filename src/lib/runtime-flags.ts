@@ -230,7 +230,8 @@ function isInviteCodeRequired() {
 }
 
 export async function isInviteCodeRequiredRuntime() {
-  return getRuntimeFlag('invite_only_signup', isInviteCodeRequired());
+  // Public registration no longer requires an invitation, regardless of legacy overrides.
+  return false;
 }
 
 export function isValidInviteCode(
