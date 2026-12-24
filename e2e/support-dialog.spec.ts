@@ -56,7 +56,9 @@ test('legal header uses the shared document date once', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Terms and privacy');
   await expect(page.locator('.legal-updated:visible')).toHaveCount(1);
   await expect(page.locator('.legal-updated:visible')).toContainText('September 27, 2026');
-  await page.getByRole('tab', { name: 'Transparency', exact: true }).click();
+  const navigation = page.getByRole('navigation', { name: 'Explore iHYPE' });
+  await navigation.getByRole('link', { name: 'Trust & Safety', exact: true }).click();
+  await navigation.getByRole('link', { name: 'Transparency', exact: true }).click();
   await expect(page.locator('.legal-updated:visible')).toHaveCount(0);
 });
 

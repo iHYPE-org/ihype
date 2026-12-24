@@ -29,7 +29,7 @@
  */
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import ts from 'typescript';
+import { parse } from '@babel/parser';
 
 export const MAPLIBRE_VENDOR_DIR = 'public/vendor/maplibre-gl';
 export const MAPLIBRE_WORKER_FILE = 'maplibre-gl-worker.mjs';
@@ -42,19 +42,29 @@ const SOURCE_DIR = 'node_modules/maplibre-gl/dist';
  * Parse syntax instead of assuming a quote/minifier format or import count.
  */
 export function relativeImportsOf(source) {
-  const file = ts.createSourceFile('worker.mjs', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-  if (file.parseDiagnostics.length) throw new Error('Cannot parse MapLibre worker module');
+  let file;
+  try {
+    file = parse(source, { sourceType: 'module', createImportExpressions: true });
+  } catch (error) {
+    throw new Error('Cannot parse MapLibre worker module', { cause: error });
+  }
   const imports = new Set();
   function visit(node) {
-    const specifier = (ts.isImportDeclaration(node) || ts.isExportDeclaration(node))
-      ? node.moduleSpecifier
-      : ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword
-        ? node.arguments[0] : undefined;
-    if (specifier && (ts.isStringLiteral(specifier) || ts.isNoSubstitutionTemplateLiteral(specifier))) {
-      if (specifier.text.startsWith('./')) imports.add(specifier.text.slice(2));
-      if (specifier.text.startsWith('../')) imports.add(specifier.text);
+    if (!node || typeof node.type !== 'string') return;
+    const specifier = ['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration', 'ImportExpression'].includes(node.type)
+      ? node.source : undefined;
+    const text = specifier?.type === 'StringLiteral' && typeof specifier.value === 'string'
+      ? specifier.value
+      : specifier?.type === 'TemplateLiteral' && specifier.expressions.length === 0
+        ? specifier.quasis[0].value.cooked : undefined;
+    if (typeof text === 'string') {
+      if (text.startsWith('./')) imports.add(text.slice(2));
+      if (text.startsWith('../')) imports.add(text);
     }
-    ts.forEachChild(node, visit);
+    for (const child of Object.values(node)) {
+      if (Array.isArray(child)) child.forEach(visit);
+      else if (child && typeof child === 'object') visit(child);
+    }
   }
   visit(file);
   return [...imports];

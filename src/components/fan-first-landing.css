@@ -1,14 +1,19 @@
+/* The public masthead is one shallow strip; the logo remains on the
+   physical centerline and action labels reflow rather than shrink. */
 .fan-entry .fan-entry-header {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   column-gap: 4px;
   height: auto;
-  min-height: 74px;
+  min-height: 62px;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--hair-100);
 }
+
+.fan-entry-anonymous::before { display: none; }
 
 .fan-entry .a11y-menu {
   min-width: 0;
-  max-width: 100%;
   justify-self: start;
 }
 
@@ -16,47 +21,73 @@
   justify-self: center;
 }
 
-.fan-entry .fan-entry-nav {
+.fan-entry .fan-entry-account {
+  position: relative;
+  justify-self: end;
   min-width: 0;
-  width: auto;
+}
+.fan-entry .fan-entry-account-popover {
+  position: absolute;
+  inset-block-start: calc(100% + 8px);
+  inset-inline-end: 0;
+  box-sizing: border-box;
+  width: min(280px, calc(100vw - 24px));
+  padding: 8px;
   gap: 4px;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  background: var(--bg-2);
+  border: 1px solid var(--hair-100);
+  border-radius: var(--radius-card, 18px);
+  box-shadow: 0 8px 24px var(--hair-100);
+  display: grid;
+  z-index: 100;
 }
+.fan-entry .fan-entry-account-popover[hidden] { display: none; }
 
-.fan-entry .nav-a11y-button {
-  display: block;
-  /* Leave a 4px cushion above the 44px floor for fractional layout. */
+.fan-entry .nav-a11y-button-compact {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: 48px;
-  min-width: 44px;
-  max-width: 100%;
-  padding-inline: 8px;
-  overflow-wrap: anywhere;
+  min-width: 48px;
+  padding: 0;
+  background: var(--bg);
 }
-.fan-entry .nav-a11y-button::before { display: none; }
+.fan-entry .nav-a11y-button-compact::before { display: none; }
+.fan-entry .nav-a11y-active-dot {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  inset-block-start: 7px;
+  inset-inline-end: 7px;
+  background: var(--accent);
+  border-radius: 50%;
+}
 .fan-entry .a11y-panel:not(.a11y-panel-inline) { left: 0; right: auto; }
-.fan-entry-account-divider { color: var(--ink-2); }
 .fan-entry .fan-entry-nav a {
-  text-transform: capitalize;
+  text-transform: none;
   white-space: normal;
   min-width: 44px;
-  max-width: 100%;
+  min-height: 48px;
+  box-sizing: border-box;
   overflow-wrap: anywhere;
   text-align: center;
+  line-height: 1.2;
+  padding-inline: 12px;
+  font-weight: 700;
 }
-@media (max-width: 720px) {
-  .fan-entry .fan-entry-header { min-height: 64px; padding: 8px 12px; }
-  .fan-entry .nav-a11y-button { padding-inline: 4px; }
+.fan-entry .fan-entry-nav .fan-entry-join {
+  background: var(--accent);
+  color: var(--ink-on-accent);
+  box-shadow: 0 1px 2px var(--hair-100);
+  border-radius: calc(var(--radius-card, 18px) - 3px);
+}
+@media (max-width: 880px) {
+  .fan-entry .fan-entry-header { min-height: 62px; padding: 8px 12px; }
   .fan-entry .a11y-panel:not(.a11y-panel-inline) { left: 12px; right: 12px; }
   .fan-entry .fan-entry-logo .ihype-mark { --ihype-mark-size: clamp(16px, 5vw, 24px) !important; }
 }
-@media (max-width: 360px) {
-  .fan-entry-account-divider { display: none; }
-  .fan-entry .fan-entry-nav { gap: 0; }
-  .fan-entry .fan-entry-nav a { padding-inline: 2px; }
-}
 
-.fan-entry .fan-entry-subnav ul,
 .fan-entry .fan-entry-section {
   max-width: 1184px;
   box-sizing: border-box;
@@ -65,30 +96,67 @@
 }
 
 .fan-entry .fan-entry-subnav {
-  border-bottom: 1px solid var(--hair-100);
+  padding: 8px 12px 0;
 }
-
 .fan-entry .fan-entry-subnav ul {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  text-align: center;
-  column-gap: clamp(12px, 3vw, 32px);
+  display: grid;
+  grid-template-columns: minmax(44px, 1fr) minmax(44px, max-content) minmax(44px, 1fr);
+  align-items: stretch;
+  touch-action: pan-y;
+  user-select: none;
+  max-width: 536px;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 3px;
+  gap: 3px;
+  border: 1px solid var(--hair-100);
+  border-radius: var(--radius-card, 18px);
+  background: var(--bg-2);
   list-style: none;
 }
-
+.fan-entry .fan-entry-subnav li { min-width: 0; }
+.fan-entry .fan-entry-subnav li[data-carousel-position="center"] {
+  max-width: max(44px, calc(100vw - 132px));
+}
 .fan-entry .fan-entry-subnav a {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  min-height: 44px;
+  justify-content: center;
+  text-align: center;
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 48px;
+  padding: 4px 8px;
+  font-size: 0.9375rem;
+  font-weight: 650;
+  line-height: 1.2;
+  white-space: nowrap;
   color: var(--ink-2);
-  text-underline-offset: 4px;
+  border-radius: calc(var(--radius-card, 18px) - 4px);
+  text-decoration: none;
+  transition: color .16s ease, background .16s ease;
 }
-
+.fan-entry .fan-entry-subnav a span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .fan-entry .fan-entry-subnav a:focus-visible,
-.fan-entry .fan-entry-subnav a:hover {
-  color: var(--fan-entry-orange-text);
+.fan-entry .fan-entry-subnav a:hover { color: var(--accent-text); }
+.fan-entry .fan-entry-subnav li[data-carousel-position="center"] a {
+  color: var(--ink-on-accent);
+  background: var(--accent);
+  font-weight: 750;
 }
+@media (prefers-reduced-motion: reduce) {
+  .fan-entry .fan-entry-subnav a,
+  .fan-entry .fan-entry-nav a { transition: none; }
+}
+html.a11y-underline-links .fan-entry .fan-entry-subnav a,
+html.a11y-underline-links .fan-entry .fan-entry-nav a { text-decoration: underline; }
+html.a11y-reduce-motion .fan-entry .fan-entry-subnav a,
+html.a11y-reduce-motion .fan-entry .fan-entry-nav a { transition: none; }
 
 .fan-entry #mission {
   min-height: 0;
@@ -197,7 +265,6 @@
 
 .fan-entry .fan-entry-main { flex: 1; }
 .fan-entry { display: flex; flex-direction: column; }
-.fan-entry .fan-entry-subnav a[aria-current="page"] { color: var(--accent-text); text-decoration: underline; }
 .public-mission { width: min(100% - 36px, 780px); margin: 0 auto; padding: clamp(48px, 8vw, 96px) 0; }
 .public-mission-eyebrow { color: var(--accent-text); font-weight: 700; text-transform: uppercase; letter-spacing: .12em; }
 .public-mission h1 { font: 800 clamp(2.5rem, 7vw, 5rem)/1.02 var(--f-d); letter-spacing: -.045em; margin: 16px 0 24px; }

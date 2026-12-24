@@ -123,6 +123,14 @@ test.describe('admin console', () => {
     const { FEATURE_CATALOGUE } = await import('../src/lib/admin-feature-board');
     await expect(page.locator('.admin-feature-card')).toHaveCount(FEATURE_CATALOGUE.length);
     await expect(page.getByRole('link', { name: 'Nightly QA results' })).toHaveAttribute('href', /actions\/workflows\/nightly\.yml$/);
+    const oversight = page.getByTestId('admin-oversight');
+    await expect(oversight).toBeVisible();
+    await expect(oversight.getByRole('heading', { name: 'Operations command center' })).toBeVisible();
+    await expect(oversight.getByRole('list', { name: 'Prioritized review queues' }).getByRole('listitem')).toHaveCount(5);
+    await expect(oversight.getByRole('link', { name: 'Privacy requests' })).toHaveAttribute('href', '/admin/tickets/support?status=OPEN&queue=privacy');
+    await expect(oversight.getByText('Projected additional track payload (60 days)')).toBeVisible();
+    await expect(oversight.getByText('Vendor spending, quota headroom and 60-day funding risk: unverified.')).toBeVisible();
+
     await expect(page.locator('.admin-feature-card').filter({ hasText: 'Website video uploads' })).toHaveCount(1);
     /* The fold: rows that need a decision are open, the rest are one summary
        line under a closed <details>. Every card is still in the document — a
@@ -150,6 +158,66 @@ test.describe('admin console', () => {
     const rank = ['blocked', 'attention', 'unknown', 'off', 'idle', 'ok'];
     const ranks = states.map((state) => rank.indexOf(state));
     expect(ranks, 'the board is not ordered worst-first').toEqual([...ranks].sort((a, b) => a - b));
+
+    // Even a verified admin with a registered device cannot mint old admission codes.
+    const oldAdmission = await context.request.post('/api/admin/invite-codes', {
+      headers: { Origin: new URL(page.url()).origin },
+      data: {},
+    });
+    expect(oldAdmission.status()).toBe(410);
+
+    const desktop = page.viewportSize();
+    await page.setViewportSize({ width: 393, height: 852 });
+    try {
+      await expect.poll(async () => oversight.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+    } catch (error) {
+      // Keep the actual overflow gate. Record offending descendants rather
+      // than leaving a false result without the element or dimensions.
+      console.error('Command center width diagnostics', await oversight.evaluate((panel) => {
+        const bounds = panel.getBoundingClientRect();
+        return {
+          clientWidth: panel.clientWidth,
+          scrollWidth: panel.scrollWidth,
+          descendants: [...panel.querySelectorAll('*')].flatMap((element) => {
+            const rect = element.getBoundingClientRect();
+            if (rect.right <= bounds.right + 1 && rect.left >= bounds.left - 1 && element.scrollWidth <= element.clientWidth + 1) return [];
+            return [{ tag: element.tagName, className: element.className, clientWidth: element.clientWidth, scrollWidth: element.scrollWidth, left: rect.left, right: rect.right }];
+          }).slice(0, 30),
+        };
+      }));
+      throw error;
+    }
+    expect((await oversight.getByRole('link', { name: 'Privacy requests' }).boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    if (desktop) await page.setViewportSize(desktop);
+
+    // The deep link must reach the full oldest-first queue, not only the six
+    // recent support records on the console. No real action is executed.
+    const queuePrisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+    const fixtureIds: string[] = [];
+    try {
+      const privacyFixture = await queuePrisma.supportRequest.create({
+        data: { type: 'PRIVACY_DELETION', subject: 'Synthetic deletion review', details: 'QA fixture only', status: 'OPEN', priority: 'HIGH', createdAt: new Date('2000-01-01T00:00:00Z') },
+      });
+      fixtureIds.push(privacyFixture.id);
+      const supportFixture = await queuePrisma.supportRequest.create({
+        data: { type: 'GENERAL', subject: 'Synthetic general support', details: 'QA fixture only', status: 'OPEN', priority: 'NORMAL', createdAt: new Date('2000-01-01T00:00:00Z') },
+      });
+      fixtureIds.push(supportFixture.id);
+      await page.getByTestId('admin-oversight').getByRole('link', { name: 'Privacy requests' }).click();
+      await expect(page.getByRole('navigation', { name: 'Support queue categories' }).getByRole('link', { name: 'Privacy requests' })).toHaveAttribute('aria-current', 'page');
+      await expect(page.getByText('Synthetic deletion review')).toBeVisible();
+      await expect(page.getByText('Synthetic general support')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Execute erasure' }).first()).toBeVisible();
+      await page.getByRole('navigation', { name: 'Support queue categories' }).getByRole('link', { name: 'Other support' }).click();
+      await expect(page.getByText('Synthetic general support')).toBeVisible();
+      await expect(page.getByText('Synthetic deletion review')).toHaveCount(0);
+    } finally {
+      try {
+        await queuePrisma.supportRequest.deleteMany({ where: { id: { in: fixtureIds } } });
+      } finally {
+        await queuePrisma.$disconnect();
+      }
+    }
 
     expect(failures, 'the console threw in the browser').toEqual([]);
     await context.close();

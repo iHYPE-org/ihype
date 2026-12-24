@@ -42,7 +42,7 @@ const CATEGORY_FOR_TYPE: Record<string, string> = {
   safety: 'Other',
 };
 
-export function SupportForm({ alphaModule, initialType = 'general', initialSubject = '' }: { alphaModule?: string; initialType?: string; initialSubject?: string } = {}) {
+export function SupportForm({ feedbackModule, initialType = 'general', initialSubject = '' }: { feedbackModule?: string; initialType?: string; initialSubject?: string } = {}) {
   const { t } = useI18n();
   const [category, setCategory] = useState(CATEGORY_FOR_TYPE[initialType] ?? '');
   const [email, setEmail] = useState('');
@@ -65,9 +65,9 @@ export function SupportForm({ alphaModule, initialType = 'general', initialSubje
     setIsSubmitting(true);
     try {
       const type = CATEGORIES.find((c) => c.label === category)?.type ?? 'general';
-      const diagnostic = alphaModule ? createAlphaDiagnostics(alphaModule) : null;
+      const diagnostic = feedbackModule ? createAlphaDiagnostics(feedbackModule) : null;
       const diagnosticDetails = diagnostic
-        ? `${details}\n\n---\nAlpha diagnostics: module=${diagnostic.module}; viewport=${diagnostic.viewport}; platform=${diagnostic.platform}; app=${diagnostic.appVersion}; ref=${diagnostic.errorId}`
+        ? `${details}\n\n---\nSupport diagnostics: module=${diagnostic.module}; viewport=${diagnostic.viewport}; platform=${diagnostic.platform}; app=${diagnostic.appVersion}; ref=${diagnostic.errorId}`
         : details;
       await postSupportRequest({ type, email, subject, details: diagnosticDetails, company });
       setSent(true);

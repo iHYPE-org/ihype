@@ -82,13 +82,9 @@ Keep the feature switch false until payment-provider onboarding, refund policy, 
 
 **OPEN INCIDENT (found 2026-08-28, needs the live Stripe dashboard):** since 2026-08-26 19:28 UTC, production `/api/stripe/webhook` has been rejecting POSTs with "No signatures found matching the expected signature" — Sentry [JAVASCRIPT-NEXTJS-D](https://ihype.sentry.io/issues/JAVASCRIPT-NEXTJS-D), 83 events in two days and escalating, still occurring after the 08-28 19:20 deploy. The onset coincides with the Connect signup (08-26/27). It is NOT the test sandbox: the sandbox has zero webhook endpoints (verified via the Stripe MCP), and a sandbox could not sign with a live secret anyway. The most likely cause is a live-mode endpoint whose signing secret no longer matches the Worker's `STRIPE_WEBHOOK_SECRET` — either the endpoint was re-created/rolled during Connect signup, or Connect setup added a second endpoint whose secret was never installed. The 2026-07-20 note above was true when written; this supersedes it until re-verified. Fix needs live-dashboard access: Developers → Webhooks, compare each endpoint's signing secret against the Worker secret, update the Worker (`wrangler secret put STRIPE_WEBHOOK_SECRET` on `ihype`), then confirm the Sentry issue stops. While the flag is off nothing is lost — live mode holds no PaymentIntents — but `account.updated` events for Connect onboarding are being dropped, which is exactly the backstop the runbook's KYC section relies on. Do not walk runbook step 3 before this is fixed.
 
-## Closed-beta invite codes
+## Public registration
 
-Set `FEATURE_REQUIRE_INVITE_CODE=true` and provide comma-separated random codes in `BETA_INVITE_CODES`. Production ignores short or known sample codes. Generate each code with at least 16 random characters, for example:
-
-```bash
-openssl rand -hex 16
-```
+Registration is public and requires no admission code. Existing HYPE links still attribute referrals; older access-request records remain available to authorized operations staff. Keep abuse prevention, email/passkey authentication, age consent and the independent emergency registration switch intact.
 
 ## Media storage
 
@@ -153,10 +149,10 @@ Stripe secrets are not required while `FEATURE_ENABLE_TICKET_PAYMENTS=false`.
 
 ## Launch configuration check
 
-Run the configuration validator before beta or production changes:
+Run the configuration validator before production changes:
 
 ```bash
-node -r dotenv/config scripts/beta-launch-check.mjs
+npm run check:launch
 ```
 
 The check validates required secrets, rejects weak invite codes, and requires Stripe settings only when paid ticketing is explicitly enabled.

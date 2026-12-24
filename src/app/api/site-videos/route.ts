@@ -68,7 +68,7 @@ export async function POST(request: Request) {
   if (!limit.allowed) return NextResponse.json({ error: 'Video upload limit reached. Try later.' }, { status: 429 });
   const count = await withDbRetry(() => db.profileVideo.count({ where: { profileId: profile.id } }));
   if (count >= MAX_VIDEOS_PER_PROFILE) {
-    return NextResponse.json({ error: `Limit of ${MAX_VIDEOS_PER_PROFILE} videos per profile during beta.` }, { status: 409 });
+    return NextResponse.json({ error: `Limit of ${MAX_VIDEOS_PER_PROFILE} videos per profile.` }, { status: 409 });
   }
 
   // A signed Mux direct upload avoids passing gigabytes through the Workers

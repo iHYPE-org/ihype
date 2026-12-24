@@ -19,6 +19,45 @@ test.describe('Public application smoke', () => {
     expect(hydrationErrors, 'public auth surfaces should hydrate without React mismatches').toEqual([]);
   });
 
+  test('public registration and old signup links have no invitation gate', async ({ page, request }) => {
+    await page.goto('/beta');
+    await expect(page).toHaveURL(/\/register(?:\?|$)/);
+    await expect(page.getByRole('tablist', { name: 'Signup method' })).toBeVisible();
+    await expect(page.getByText(/private alpha|request alpha access|HYPE referral code/i)).toHaveCount(0);
+    const headers = { Origin: new URL(page.url()).origin };
+    const retired = await request.post('/api/beta-access-request', { data: {}, headers });
+    expect(retired.status()).toBe(410);
+    expect(await retired.json()).toMatchObject({ registrationPath: '/register' });
+    // Older clients may still preflight a code; it cannot decide admission.
+    const legacy = await request.post('/api/referral/validate', { data: { code: 'retired-launch-probe' }, headers });
+    expect(legacy.status()).toBe(200);
+    expect(await legacy.json()).toMatchObject({ valid: true });
+  });
+
+  test('registration consent has usable tap targets on narrow screens', async ({ page }) => {
+    for (const width of [320, 393]) {
+      await page.setViewportSize({ width, height: 852 });
+      await page.goto('/register');
+      const methods = page.getByRole('tablist', { name: 'Signup method' });
+      for (const method of [/Magic link/, /Passkey/]) {
+        await methods.getByRole('tab', { name: method }).click();
+        const checkbox = page.getByRole('checkbox', { name: /I attest that I am 13/ });
+        const consentLinks = page.locator('.authcard-consent a');
+        await expect(checkbox).toBeVisible();
+        await expect(checkbox).not.toBeChecked();
+        await expect(consentLinks).toHaveCount(3);
+        for (const target of [checkbox, ...await consentLinks.all()]) {
+          await expect(target).toBeVisible();
+          const box = await target.boundingBox();
+          expect(box, `tap target at ${width}px`).not.toBeNull();
+          expect(box!.height, `tap target height at ${width}px`).toBeGreaterThanOrEqual(44);
+          expect(box!.width, `tap target width at ${width}px`).toBeGreaterThanOrEqual(44);
+        }
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      }
+    }
+  });
+
   test('the home alias enters canonical MMM and anonymous MMM requires login', async ({ page }) => {
     await page.goto('/home');
     await expect(page).toHaveURL(/\/login(?:\?|$)/, { timeout: 20_000 });
@@ -36,14 +75,15 @@ test.describe('Public application smoke', () => {
     ]);
     const sectionNav = landing.getByRole('navigation', { name: 'Explore iHYPE' });
     const links = sectionNav.getByRole('link');
-    await expect(links).toHaveText(['Transparency', 'Mission', 'Advertise']);
+    await expect(links).toHaveText(['Advertise', 'Mission', 'Transparency']);
     expect(await links.evaluateAll((elements) => elements.map((link) => link.getAttribute('href')))).toEqual([
-      '/info?tab=transparency', '/mission', '/advertise',
+      '/advertise', '/mission', '/info?tab=transparency',
     ]);
     await expect(landing.locator('.fan-entry-legal')).toHaveText('© 2026 iHYPE');
     await expect(landing.locator('.fan-entry-legal a')).toHaveCount(0);
-    await expect(landing.getByRole('link', { name: 'Sign Up' })).toHaveAttribute('href', '/register');
-    await expect(landing.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+    await landing.getByRole('button', { name: 'Account', exact: true }).click();
+    await expect(landing.getByRole('link', { name: 'Sign Up to Join' })).toHaveAttribute('href', '/register');
+    await expect(landing.getByRole('link', { name: 'Sign In' })).toHaveAttribute('href', '/login');
     await expect(landing.locator('audio, form')).toHaveCount(0);
     await expect(page.locator('.search-bar-desktop')).toHaveCount(0);
   });
@@ -53,8 +93,21 @@ test.describe('Public application smoke', () => {
       const response = await page.goto(path);
       expect(response?.status(), path).toBeLessThan(400);
       const shell = page.locator('.fan-entry');
-      await expect(shell.getByRole('navigation', { name: 'Explore iHYPE' }).getByRole('link')).toHaveText(['Transparency', 'Mission', 'Advertise']);
-      await expect(shell.getByRole('navigation', { name: 'Account' }).getByRole('link')).toHaveText(['Sign in', 'Sign Up']);
+      const nav = shell.getByRole('navigation', { name: 'Explore iHYPE' });
+      await expect(nav.getByRole('link')).toHaveCount(3);
+      const centered = nav.locator('[data-carousel-position="center"] a');
+      await expect(centered).toHaveText(path === '/info?tab=transparency' ? 'Transparency' : path === '/advertise' ? 'Advertise' : 'Mission');
+      const trigger = shell.getByRole('button', { name: 'Account', exact: true });
+      await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      await trigger.click();
+      const account = shell.getByRole('navigation', { name: 'Account' });
+      await expect(account).toHaveClass(/fan-entry-account-popover/);
+      await expect(account.getByRole('link')).toHaveCount(2);
+      await expect(account.getByRole('link', { name: 'Sign In' })).toHaveAttribute('href', '/login');
+      await expect(account.getByRole('link', { name: 'Sign Up to Join' })).toHaveAttribute('href', '/register');
+      await page.keyboard.press('Escape');
+      await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      await expect(trigger).toBeFocused();
       await expect(shell.getByRole('button', { name: 'Open accessibility preferences' })).toBeVisible();
       await expect(shell.locator('.fan-entry-legal')).toHaveText('© 2026 iHYPE');
       await expect(shell.locator('.fan-entry-legal a')).toHaveCount(0);
@@ -71,7 +124,7 @@ test.describe('Public application smoke', () => {
     await page.goto('/info?tab=transparency');
     await expect(page.getByRole('heading', { name: 'Who runs iHYPE' })).toBeVisible();
     const unavailable = 'Live statistics are temporarily unavailable. Please try again later.';
-    const transparency = page.getByRole('tabpanel', { name: 'Transparency' });
+    const transparency = page.getByRole('region', { name: 'Transparency' });
     if (health.status() === 503) {
       await expect(transparency.getByRole('status')).toHaveText(unavailable);
       await expect(transparency.locator('.lp-stat-val')).toHaveCount(0);
@@ -79,8 +132,8 @@ test.describe('Public application smoke', () => {
       await expect(transparency.getByText('Artists on platform', { exact: true })).toBeVisible();
     }
 
-    await page.getByRole('tab', { name: 'Trust & Safety' }).click();
-    const trust = page.getByRole('tabpanel', { name: 'Trust & Safety' });
+    await page.getByRole('link', { name: 'Trust & Safety', exact: true }).click();
+    const trust = page.getByRole('region', { name: 'Trust & Safety' });
     if (health.status() === 503) {
       await expect(trust.getByRole('status')).toHaveText(unavailable);
       await expect(trust.locator('.lp-stat-val')).toHaveCount(0);
@@ -88,8 +141,23 @@ test.describe('Public application smoke', () => {
       await expect(trust.getByText('Reports received (all time)', { exact: true })).toBeVisible();
     }
 
-    await page.getByRole('tab', { name: 'Terms and privacy' }).click();
+    await page.getByRole('link', { name: 'Terms and privacy', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Terms of service', exact: true })).toBeVisible();
+  });
+
+  test('transparency documents open directly without the old masthead or print action', async ({ page }) => {
+    for (const [tab, label] of [
+      ['trust', 'Trust & Safety'], ['transparency', 'Transparency'], ['terms', 'Terms and privacy'],
+      ['charter', 'The Charter'], ['dmca', 'DMCA'], ['privacy', 'Terms and privacy'],
+    ]) {
+      await page.goto(`/info?tab=${tab}`);
+      const wrap = page.locator('.legal-wrap');
+      await expect(wrap.locator('.legal-label, .legal-standfirst, .legal-print-btn')).toHaveCount(0);
+      await expect(wrap.getByRole('heading', { level: 1, name: label })).toHaveCount(1);
+      await expect(page.getByRole('navigation', { name: 'Explore iHYPE' }).getByRole('link', { name: label, exact: true })).toHaveAttribute('aria-current', 'page');
+      await expect(wrap.getByRole('region', { name: label, exact: true })).toBeVisible();
+      if (tab === 'terms' || tab === 'privacy') await expect(wrap.getByRole('region', { name: label, exact: true }).locator('.legal-updated:visible')).toHaveCount(1);
+    }
   });
 
   test('public header fits a narrow screen', async ({ page }) => {
@@ -99,13 +167,152 @@ test.describe('Public application smoke', () => {
       const shell = page.locator('.fan-entry');
       const accessibility = await shell.getByRole('button', { name: 'Open accessibility preferences' }).boundingBox();
       const logo = await shell.getByRole('link', { name: 'iHYPE home' }).boundingBox();
-      const account = await shell.getByRole('navigation', { name: 'Account' }).boundingBox();
+      const trigger = shell.getByRole('button', { name: 'Account', exact: true });
+      const account = await trigger.boundingBox();
       expect(accessibility && logo && account).toBeTruthy();
       expect(accessibility!.x + accessibility!.width).toBeLessThanOrEqual(logo!.x);
       expect(logo!.x + logo!.width).toBeLessThanOrEqual(account!.x);
       expect(Math.abs(logo!.x + logo!.width / 2 - width / 2)).toBeLessThanOrEqual(1);
       expect(accessibility!.height).toBeGreaterThanOrEqual(44);
+      expect(account!.height).toBeGreaterThanOrEqual(44);
+      expect(account!.width).toBeGreaterThanOrEqual(44);
+      await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      await trigger.focus();
+      await page.keyboard.press('Enter');
+      const accountNav = shell.getByRole('navigation', { name: 'Account' });
+      await expect(accountNav).toBeVisible();
+      for (const link of await accountNav.getByRole('link').all()) {
+        const box = await link.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.width).toBeGreaterThanOrEqual(44);
+        expect(box!.height).toBeGreaterThanOrEqual(44);
+        expect(box!.x).toBeGreaterThanOrEqual(0);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+      }
+      await page.keyboard.press('Escape');
+      await expect(accountNav).toBeHidden();
+      await expect(trigger).toBeFocused();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+  });
+
+  test('the play account control reaches both authentication routes', async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 852 });
+    await page.goto('/');
+    const trigger = page.getByRole('button', { name: 'Account', exact: true });
+    await trigger.click();
+    await page.getByRole('navigation', { name: 'Account' }).getByRole('link', { name: 'Sign In', exact: true }).click();
+    await expect(page).toHaveURL(/\/login(?:\?|$)/);
+    await trigger.click();
+    await page.getByRole('navigation', { name: 'Account' }).getByRole('link', { name: 'Sign Up to Join', exact: true }).click();
+    await expect(page).toHaveURL(/\/register(?:\?|$)/);
+  });
+
+  test('the three-choice carousel loops in both directions and supports swipes', async ({ page }) => {
+    test.setTimeout(90_000);
+    const paths = ['/mission', '/info?tab=transparency', '/info?tab=trust', '/info?tab=terms', '/info?tab=charter', '/info?tab=dmca', '/advertise'];
+    await page.setViewportSize({ width: 393, height: 852 });
+    await page.goto('/');
+    const rail = page.getByRole('navigation', { name: 'Explore iHYPE' });
+    const center = rail.locator('[data-carousel-position="center"] a');
+    const next = rail.locator('[data-carousel-position="next"] a');
+    const previous = rail.locator('[data-carousel-position="previous"] a');
+    await expect(center).toHaveText('Mission');
+    for (const path of [...paths.slice(1), paths[0]]) {
+      await expect(next).toHaveAttribute('href', path);
+      await next.click();
+      await expect(page).toHaveURL(new URL(path, page.url()).href);
+      await expect(center).toHaveAttribute('href', path);
+      await expect(center).toHaveAttribute('aria-current', 'page');
+    }
+    for (const path of [...paths.slice(1).reverse(), paths[0]]) {
+      await expect(previous).toHaveAttribute('href', path);
+      await previous.click();
+      await expect(page).toHaveURL(new URL(path, page.url()).href);
+      await expect(center).toHaveAttribute('href', path);
+    }
+    // A real pointer swipe must cross the cycle boundary without activating
+    // the link the pointer happens to land on.
+    const box = await rail.locator('ul').boundingBox();
+    expect(box).not.toBeNull();
+    const y = box!.y + box!.height / 2;
+    await page.mouse.move(box!.x + 70, y);
+    await page.mouse.down();
+    await page.mouse.move(box!.x + box!.width - 70, y, { steps: 8 });
+    await page.mouse.up();
+    await expect(page).toHaveURL(/\/advertise$/);
+    await expect(center).toHaveText('Advertise');
+    await page.mouse.move(box!.x + box!.width - 70, y);
+    await page.mouse.down();
+    await page.mouse.move(box!.x + 70, y, { steps: 8 });
+    await page.mouse.up();
+    await expect(page).toHaveURL(/\/mission$/);
+    await expect(center).toHaveText('Mission');
+    await center.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page).toHaveURL(/\/info\?tab=transparency$/);
+    await expect(center).toHaveText('Transparency');
+  });
+
+  test('public Transparency starts content immediately after compact navigation, including large text', async ({ page }) => {
+    // Set the saved preference before the application bootstrap or hydration
+    // runs, so a previous provider cannot overwrite the requested setting.
+    await page.addInitScript(() => {
+      const scale = new URL(location.href).searchParams.get('e2eTextScale');
+      if (scale !== '1' && scale !== '1.4') return;
+      const key = 'ihype-accessibility-settings';
+      localStorage.setItem(key, JSON.stringify({ textScale: Number(scale) }));
+    });
+    for (const width of [320, 393]) {
+      for (const textScale of [1, 1.4]) {
+        await page.setViewportSize({ width, height: 852 });
+        await page.goto(`/info?tab=transparency&e2eTextScale=${textScale}`);
+        await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ihype-text-scale').trim())).toBe(String(textScale));
+        const tabs = page.getByRole('navigation', { name: 'Explore iHYPE' });
+        const heading = page.getByRole('heading', { name: 'Transparency report', exact: true });
+        await expect(heading).toBeVisible();
+        const tabsBox = await tabs.boundingBox();
+        const headingBox = await heading.boundingBox();
+        expect(tabsBox).not.toBeNull();
+        expect(headingBox).not.toBeNull();
+        expect(headingBox!.y - tabsBox!.y - tabsBox!.height).toBeGreaterThanOrEqual(0);
+        expect(headingBox!.y - tabsBox!.y - tabsBox!.height, `report heading gap at ${width}px / ${textScale}× text`).toBeLessThan(88);
+        expect(headingBox!.y).toBeLessThan(540);
+        const account = page.getByRole('button', { name: 'Account', exact: true });
+        // The active choice remains exactly centered, with the adjacent
+        // choices on either side. Labels never split mid-word; side labels
+        // can ellipsize at extreme sizes and remain full accessible names.
+        const rail = tabs.locator('ul');
+        const center = rail.locator('[data-carousel-position="center"] a');
+        const centerBox = await center.boundingBox();
+        expect(centerBox).not.toBeNull();
+        expect(Math.abs(centerBox!.x + centerBox!.width / 2 - width / 2)).toBeLessThanOrEqual(1);
+        await expect(center).toHaveText('Transparency');
+        await expect(tabs.getByRole('link')).toHaveCount(3);
+        for (const link of await tabs.getByRole('link').all()) {
+          const result = await link.locator('span').evaluate((node) => {
+            const range = new Range();
+            range.selectNodeContents(node);
+            const rects = [...range.getClientRects()];
+            const style = getComputedStyle(node);
+            return {
+              label: node.textContent,
+              whiteSpace: style.whiteSpace,
+              verticalSpread: Math.max(...rects.map(rect => rect.top)) - Math.min(...rects.map(rect => rect.top)),
+            };
+          });
+          // Chromium can return multiple rectangles for an ellipsized single
+          // line. Check baselines instead of the raw rectangle count.
+          expect(result.whiteSpace).toBe('nowrap');
+          expect(result.verticalSpread, `${result.label} at ${width}px/${textScale}x`).toBeLessThanOrEqual(2);
+        }
+        for (const target of [...await tabs.getByRole('link').all(), account]) {
+          const box = await target.boundingBox();
+          expect(box!.height).toBeGreaterThanOrEqual(44);
+          expect(box!.width).toBeGreaterThanOrEqual(44);
+        }
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      }
     }
   });
 

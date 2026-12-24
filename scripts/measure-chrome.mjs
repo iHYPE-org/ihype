@@ -180,7 +180,7 @@ function Probe() {
     (on) => setTrack(on ? TRACK : null);
   return (
     <>
-      <AdaptiveSiteHeader inviteOnly={false} label="Primary site header" />
+      <AdaptiveSiteHeader label="Primary site header" />
       <div id="frame">
         <MmmNowPlaying
           canTogglePlay={Boolean(track)}

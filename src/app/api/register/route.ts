@@ -15,11 +15,11 @@ import { profileAccentToneIds, profileBackdropToneIds, profileDesignPresetIds } 
 import { consumeRateLimit } from '@/lib/rate-limit';
 import { readClientAddress } from '@/lib/request-meta';
 import { verifyTurnstileToken } from '@/lib/turnstile';
-import { areRegistrationsEnabledRuntime, isInviteCodeRequiredRuntime, isInviteCodeSharingEnabledRuntime, isReservedPlatformEmail, isValidInviteCode } from '@/lib/runtime-flags';
+import { areRegistrationsEnabledRuntime, isReservedPlatformEmail } from '@/lib/runtime-flags';
 import { deriveUsernameCandidate, getUsernameValidationMessage, isValidUsername, normalizeUsername } from '@/lib/usernames';
 import { generateUniqueNonwordSlug } from '@/lib/nonword-slug';
 import { log } from '@/lib/logger';
-import { resolveReferrer, runRegistrationPostProcessing } from '@/lib/registration-post-processing';
+import { runRegistrationPostProcessing } from '@/lib/registration-post-processing';
 import { readReferralCookie } from '@/lib/referral-attribution';
 import {
   createPasskeyBootstrapCapability,
@@ -106,14 +106,11 @@ const schema = z.object({
   themePreset: z.enum(profileDesignPresetIds).optional(),
   themeAccentTone: z.enum(profileAccentToneIds).optional(),
   themeBackdropTone: z.enum(profileBackdropToneIds).optional(),
-  inviteCode: z.string().trim().max(80).optional(),
   ref: z.string().trim().max(80).optional(),
   company: z.string().trim().max(120).optional(),
   passkeyFlow: z.boolean().optional().default(false),
   turnstileToken: z.string().optional(),
 });
-
-class InviteCodeClaimedError extends Error {}
 
 function getVenueProfileOverrides(body: z.infer<typeof schema>) {
   return {
@@ -214,70 +211,6 @@ export async function POST(request: Request) {
         { error: 'You must attest that you are 13 or older before creating an account.' },
         { status: 400 },
       );
-    }
-
-    const inviteCodeRequired = await isInviteCodeRequiredRuntime();
-    const sharingAllowed = inviteCodeRequired ? await isInviteCodeSharingEnabledRuntime() : false;
-    const submittedInviteCode = body.inviteCode?.trim() || null;
-    // Three invite channels: shared codes from BETA_INVITE_CODES (one per
-    // distribution channel), single-use codes minted by admins via
-    // /api/admin/invite-codes (claimed inside the signup transaction below
-    // so a code can never admit two accounts), and — during closed beta — a
-    // real existing user's own personal /invite/[code] link (their
-    // Profile.hexId, or their username). Unlike an admin-minted code this
-    // is never "claimed"/consumed: it identifies a real account, not a
-    // one-time token, so the same alpha user can invite any number of
-    // friends with the same link.
-    //
-    // The first and third are SHARING and are gated behind
-    // `invite_code_sharing`, which is off: for now the landing page's request
-    // form is the only way in, and an admin issues each approved requester a
-    // single-use code. See `isInviteCodeSharingEnabledRuntime`.
-    let dbInviteCodeId: string | null = null;
-    let refSatisfiesInviteGate = false;
-    // A HYPE code typed straight into the invite field — an existing member's
-    // own code (their @username or profile hexId, the same value their
-    // /invite/[code] link carries). Captured here so it also credits the
-    // inviter as a referrer, exactly like arriving via their ?ref= link would.
-    let hypeCodeRef: string | null = null;
-    if (inviteCodeRequired && !(sharingAllowed && isValidInviteCode(submittedInviteCode, inviteCodeRequired))) {
-      if (submittedInviteCode) {
-        const dbCode = await db.inviteCode.findUnique({
-          where: { code: submittedInviteCode.toUpperCase() },
-          select: { id: true, usedByUserId: true, expiresAt: true },
-        }).catch(() => null);
-        if (dbCode && !dbCode.usedByUserId && (!dbCode.expiresAt || dbCode.expiresAt > new Date())) {
-          dbInviteCodeId = dbCode.id;
-        }
-        // Not a shared/admin code — try it as an existing member's HYPE code.
-        // Like a personal invite link (and unlike an admin code), this is
-        // never claimed/consumed, so one member can invite any number of
-        // friends with the same code.
-        if (!dbInviteCodeId && sharingAllowed) {
-          const hypeReferrer = await resolveReferrer(submittedInviteCode);
-          if (hypeReferrer) {
-            refSatisfiesInviteGate = true;
-            hypeCodeRef = submittedInviteCode;
-          }
-        }
-      }
-      if (sharingAllowed && !dbInviteCodeId && !refSatisfiesInviteGate && body.ref) {
-        const referrer = await resolveReferrer(body.ref.trim());
-        refSatisfiesInviteGate = referrer !== null;
-      }
-      if (!dbInviteCodeId && !refSatisfiesInviteGate) {
-        return NextResponse.json(
-          {
-            // The message has to describe the door that is actually open. While
-            // sharing is off, telling someone to go find a member's HYPE code
-            // sends them after a key that no longer fits.
-            error: sharingAllowed
-              ? 'A HYPE code from an existing member (or a beta invite code) is required while invite-only signup is enabled.'
-              : 'iHYPE is invite-only right now, and invites are issued one at a time. Request access from the home page and we will send you a code.',
-          },
-          { status: 403 },
-        );
-      }
     }
 
     if (normalizedEmail && isReservedPlatformEmail(normalizedEmail)) {
@@ -402,16 +335,6 @@ export async function POST(request: Request) {
         });
       }
 
-      if (dbInviteCodeId) {
-        const claimed = await tx.inviteCode.updateMany({
-          where: { id: dbInviteCodeId, usedByUserId: null },
-          data: { usedByUserId: createdUser.id, usedAt: new Date() },
-        });
-        if (claimed.count === 0) {
-          throw new InviteCodeClaimedError();
-        }
-      }
-
       return { user: createdUser, profile: createdProfile };
     });
 
@@ -425,8 +348,6 @@ export async function POST(request: Request) {
         role: user.role,
         profileType: profile.type,
         profileId: profile.id,
-        inviteCode: submittedInviteCode?.toLowerCase() ?? null,
-        inviteKind: dbInviteCodeId ? 'single-use' : submittedInviteCode ? 'shared' : null,
       },
     }).catch((error) => {
       log.error('[register]', error instanceof Error ? error : null, 'Registration audit event failed');
@@ -440,11 +361,7 @@ export async function POST(request: Request) {
       user,
       clientAddress,
       spamText,
-      /* The body's `ref` first, then a HYPE code typed into the invite field,
-         then the `ihype_ref` cookie the /h/<code> link set — a member who
-         followed a friend's link, looked around, and signed up later is the
-         same referral (row 513). */
-      referral: body.ref ?? hypeCodeRef ?? (await readReferralCookie()) ?? undefined,
+      referral: body.ref ?? (await readReferralCookie()) ?? undefined,
     });
 
     const response = NextResponse.json({
@@ -479,12 +396,6 @@ export async function POST(request: Request) {
     }
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
       return NextResponse.json({ error: 'Username or email already taken.' }, { status: 409 });
-    }
-    if (error instanceof InviteCodeClaimedError) {
-      return NextResponse.json(
-        { error: 'That invite code was just used by someone else. Ask for a fresh one.' },
-        { status: 403 },
-      );
     }
     log.error('[register]', error instanceof Error ? error : null, 'Registration failed');
     return NextResponse.json({ error: 'Something went wrong. Please try again.' }, { status: 500 });

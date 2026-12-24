@@ -7,7 +7,7 @@ import { PublicLandingShell } from '@/components/PublicLandingShell';
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'Info',
+  title: 'Transparency',
   description: 'Trust & safety, transparency, privacy, terms, the charter and DMCA — the public record of how iHYPE operates.',
 };
 
@@ -20,9 +20,11 @@ export const metadata: Metadata = {
  * their Prisma aggregates on the server; only the tab strip is client-side,
  * and it receives those panels as already-rendered slots.
  */
-export default function InfoPage() {
+export default async function InfoPage({ searchParams }: { searchParams: Promise<{ tab?: string | string[] }> }) {
+  const raw = (await searchParams).tab;
+  const infoTab = typeof raw === 'string' && ['transparency', 'trust', 'terms', 'privacy', 'charter', 'dmca'].includes(raw) ? raw : 'trust';
   return (
-    <PublicLandingShell active="transparency"><InfoTabsShell
+    <PublicLandingShell active="transparency" infoTab={infoTab}><InfoTabsShell
       trustPanel={<TrustSafetyPanel />}
       transparencyPanel={<TransparencyPanel />}
     /></PublicLandingShell>

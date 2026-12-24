@@ -1,7 +1,7 @@
-# Alpha Release Checklist
+# Public Release Checklist
 
 **Owners:** both iHYPE operators  
-**Rule:** do not expand the alpha while any required item is failing or unverified.
+**Rule:** do not ship a release while any required item is failing or unverified.
 
 ## Before merging
 
@@ -13,7 +13,7 @@
 
 ## Before deploying
 
-- [ ] Run `npm run check:alpha` with the production configuration available locally.
+- [ ] Run `npm run check:launch` with the production configuration available locally.
 - [ ] Confirm the Cloudflare `ihype-cron` Worker contains both `CRON_SECRET` and `HEARTBEAT_URL`.
 - [ ] Confirm the Production GitHub environment requires an operator approval.
 - [ ] Confirm registration, upload, outbound-email, advertising, payment,
@@ -33,12 +33,12 @@
 
 - [ ] Production smoke passes; a Cloudflare block is a failure, not a waiver.
 - [ ] Authenticated `/api/health` reports `launchReadiness.ready: true`.
-- [ ] Authenticated `/api/health` reports `alphaReadiness.ready: true`.
+- [ ] Authenticated `/api/health` reports `operationalReadiness.ready: true`.
 - [ ] The external heartbeat receives a successful ping after the next five-minute batch.
 - [ ] No failed notification jobs or overdue notification backlog appears.
 - [ ] Sentry has no new release regression.
 
-## End-to-end alpha rehearsal
+## End-to-end public launch rehearsal
 
 - [ ] Register a new fan and complete authentication.
 - [ ] Complete a published song and verify one idempotent HYPE reward.
@@ -53,7 +53,7 @@
 
 ## Human resilience
 
-- [ ] Both operators receive `ADMIN_ALERT_EMAIL` messages.
+- [ ] Verify delivery to the established operations mailbox.
 - [ ] A second administrator can sign in and use the emergency switches.
 - [ ] Complete and record the monthly backup restore drill.
 - [ ] Walk through the incident-response runbook together.
@@ -61,22 +61,9 @@
 
 ## Content and native clients
 
-- [ ] Alpha readiness reports at least 5 artists, 2 venues, and 2 upcoming events.
-      <!-- "10 playable tracks" was here until 2026-09-02 and is deliberately gone
-      (owner: "There should be no minimum number of uploads"). The playable
-      track count is still shown on /api/health so an empty station is visible;
-      it is information, not a gate. -->
-      <!-- A DJ-authored show requirement was here and is deliberately gone (2026-08-14). It
-      could not be satisfied: DJ-authored shows were retired as a product
-      decision, `RadioShowCreator` is gone, and nothing in the app can author
-      one — the check counted `Show.isRadioShow` rows, of which only
-      pre-retirement rows can exist. `ALPHA_CONTENT_TARGETS` in
-      `src/lib/alpha-readiness.ts` dropped it for that reason and this line did
-      not, so the code and the checklist disagreed, with the checklist asking
-      operators for something impossible. Radio is still covered: `/radio` is
-      the always-on station assembled from published tracks, so playable track count is reported for visibility, not as a readiness gate. This list must match
-      `ALPHA_CONTENT_TARGETS` — a permanently failing item teaches everyone to
-      read past the board. -->
+- [ ] Report discoverable artists, venues, tracks, and upcoming events; counts are not admission gates.
+- [ ] Verify advertiser onboarding and campaign configuration, and exercise payment paths only in an authorized test sandbox.
+- [ ] Review growth, vendor usage, spending, quota forecasts and funding lead time without changing billing settings.
 
 - [ ] Run the native workflow with `publish=false`; install and exercise both retained signed artifacts.
 - [ ] Only after signed-device testing passes, explicitly approve a `publish=true` internal-store upload.
