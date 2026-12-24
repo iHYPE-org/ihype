@@ -95,7 +95,7 @@ test.describe('Public application smoke', () => {
       await expect(shell.getByRole('navigation', { name: 'Explore iHYPE' }).getByRole('link')).toHaveText(['Transparency', 'Mission', 'Advertise']);
       const account = shell.getByRole('navigation', { name: 'Account' });
       await expect(account).toHaveClass(/fan-entry-account-pill/);
-      await expect(account.getByRole('link')).toHaveText(['Sign In', 'Sign Up to Join']);
+      await expect(account.getByRole('link')).toHaveCount(2);
       await expect(account.getByRole('link', { name: 'Sign In' })).toHaveAttribute('href', '/login');
       await expect(account.getByRole('link', { name: 'Sign Up to Join' })).toHaveAttribute('href', '/register');
       await expect(shell.getByRole('button', { name: 'Open accessibility preferences' })).toBeVisible();
@@ -170,7 +170,47 @@ test.describe('Public application smoke', () => {
       expect(logo!.x + logo!.width).toBeLessThanOrEqual(account!.x);
       expect(Math.abs(logo!.x + logo!.width / 2 - width / 2)).toBeLessThanOrEqual(1);
       expect(accessibility!.height).toBeGreaterThanOrEqual(44);
+      const signIn = await accountNav.getByRole('link', { name: 'Sign In' }).boundingBox();
+      const join = await accountNav.getByRole('link', { name: 'Sign Up to Join' }).boundingBox();
+      expect(Math.abs(signIn!.y - join!.y)).toBeLessThanOrEqual(1);
+      await expect(accountNav.locator('.fan-entry-join-short')).toBeVisible();
+      await expect(accountNav.locator('.fan-entry-join-full')).toBeHidden();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+  });
+
+  test('public Transparency starts content immediately after compact navigation, including large text', async ({ page }) => {
+    // Set the saved preference before the application bootstrap or hydration
+    // runs, so a previous provider cannot overwrite the requested setting.
+    await page.addInitScript(() => {
+      const scale = new URL(location.href).searchParams.get('e2eTextScale');
+      if (scale !== '1' && scale !== '1.4') return;
+      const key = 'ihype-accessibility-settings';
+      localStorage.setItem(key, JSON.stringify({ textScale: Number(scale) }));
+    });
+    for (const width of [320, 393]) {
+      for (const textScale of [1, 1.4]) {
+        await page.setViewportSize({ width, height: 852 });
+        await page.goto(`/info?tab=transparency&e2eTextScale=${textScale}`);
+        await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ihype-text-scale').trim())).toBe(String(textScale));
+        const tabs = page.getByRole('tablist', { name: 'Transparency' });
+        const heading = page.getByRole('heading', { name: 'Transparency report', exact: true });
+        await expect(heading).toBeVisible();
+        const tabsBox = await tabs.boundingBox();
+        const headingBox = await heading.boundingBox();
+        expect(tabsBox).not.toBeNull();
+        expect(headingBox).not.toBeNull();
+        expect(headingBox!.y - tabsBox!.y - tabsBox!.height).toBeGreaterThanOrEqual(0);
+        expect(headingBox!.y - tabsBox!.y - tabsBox!.height, `report heading gap at ${width}px / ${textScale}× text`).toBeLessThan(88);
+        expect(headingBox!.y).toBeLessThan(540);
+        const account = page.getByRole('navigation', { name: 'Account' });
+        for (const target of [...await tabs.getByRole('tab').all(), ...await account.getByRole('link').all()]) {
+          const box = await target.boundingBox();
+          expect(box!.height).toBeGreaterThanOrEqual(44);
+          expect(box!.width).toBeGreaterThanOrEqual(44);
+        }
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      }
     }
   });
 
