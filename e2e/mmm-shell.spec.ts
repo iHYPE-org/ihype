@@ -552,12 +552,26 @@ test.describe('Music · Map · Me shell', () => {
       }
       if (surface === '/app/music/radio') {
         const trigger = page.getByRole('button', { name: /Sections in MUSIC: Radio/i });
-        await trigger.click();
+        await trigger.focus();
+        await page.evaluate(() => window.addEventListener('keydown', event => { document.documentElement.dataset.playerShortcutProbe = String(event.defaultPrevented); }, { once: true }));
+        await page.keyboard.press('Space');
+        await expect(page.locator('html')).toHaveAttribute('data-player-shortcut-probe', 'false');
         await expect(page.getByRole('tablist', { name: /Sections in MUSIC/i })).toBeVisible();
         await expect(pill).toHaveCount(1);
         await expect(pill.locator('.mmm-key')).toHaveCount(3);
         await page.keyboard.press('Escape');
         await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+        await expect(pill).toHaveCount(1);
+        // The global shortcut still handles Space away from interactive
+        // controls. A real keyboard event is observed AFTER the global
+        // listener, while the actual track remains loaded in the pill.
+        await page.evaluate(() => {
+          document.body.tabIndex = -1;
+          document.body.focus();
+          window.addEventListener('keydown', event => { document.documentElement.dataset.playerShortcutProbe = String(event.defaultPrevented); }, { once: true });
+        });
+        await page.keyboard.press('Space');
+        await expect(page.locator('html')).toHaveAttribute('data-player-shortcut-probe', 'true');
         await expect(pill).toHaveCount(1);
       }
     });
