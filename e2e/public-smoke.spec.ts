@@ -180,19 +180,18 @@ test.describe('Public application smoke', () => {
   });
 
   test('public Transparency starts content immediately after compact navigation, including large text', async ({ page }) => {
+    // Set the saved preference before the application bootstrap or hydration
+    // runs, so a previous provider cannot overwrite the requested setting.
+    await page.addInitScript(() => {
+      const scale = new URL(location.href).searchParams.get('e2eTextScale');
+      if (scale !== '1' && scale !== '1.4') return;
+      const key = 'ihype-accessibility-settings';
+      localStorage.setItem(key, JSON.stringify({ textScale: Number(scale) }));
+    });
     for (const width of [320, 393]) {
       for (const textScale of [1, 1.4]) {
         await page.setViewportSize({ width, height: 852 });
-        await page.goto('/info?tab=transparency');
-        // Persist the real preference before reloading, rather than setting a
-        // transient property that AccessibilityProvider could overwrite.
-        await expect.poll(() => page.evaluate(() => Boolean(localStorage.getItem('ihype-accessibility-settings')))).toBe(true);
-        await page.evaluate((scale) => {
-          const key = 'ihype-accessibility-settings';
-          const settings = JSON.parse(localStorage.getItem(key) || '{}');
-          localStorage.setItem(key, JSON.stringify({ ...settings, textScale: scale }));
-        }, textScale);
-        await page.reload();
+        await page.goto(`/info?tab=transparency&e2eTextScale=${textScale}`);
         await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ihype-text-scale').trim())).toBe(String(textScale));
         const tabs = page.getByRole('tablist', { name: 'Transparency' });
         const heading = page.getByRole('heading', { name: 'Transparency report', exact: true });
