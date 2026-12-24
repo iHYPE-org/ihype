@@ -155,7 +155,7 @@ export async function TrustSafetyPanel() {
       )}
 
       <section className="lp-hype-explainer">
-        <p className="lp-hype-eyebrow" style={{ color: 'var(--accent-2)' }}>{t('auditPage.eyebrowRadioAds', 'RADIO ADS')}</p>
+        <p className="lp-hype-eyebrow" style={{ color: 'var(--accent-text)' }}>{t('auditPage.eyebrowRadioAds', 'RADIO ADS')}</p>
         <h2 className="lp-section-head">{t('auditPage.adVettingTitle', 'Ad vetting')}</h2>
         <p className="lp-hero-sub" style={{ margin: '8px 0 20px' }}>
           {t('auditPage.adVettingBody', 'iHYPE only ever runs radio-style audio ad spots — no banners, no visual placements. Every campaign is screened by AI before it can run.')}
