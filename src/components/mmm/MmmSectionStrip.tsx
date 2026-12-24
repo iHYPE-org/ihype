@@ -104,7 +104,10 @@ export function MmmSectionStrip({
   const compactMusic = variant === 'pane' && !registered && moduleForPath(pathname) === 'music';
   const current = stations.find(station => station.id === active);
   const activeText = current ? translateStationLabel(t, current.label) : label;
-  const [open, setOpen] = useState(false);
+  // Route-keyed state avoids a stale route-change effect closing a menu the
+  // member just reopened on the newly committed section.
+  const [openPath, setOpenPath] = useState<string | null>(null);
+  const open = openPath === pathname;
   const disclosureRef = useRef<HTMLButtonElement>(null);
   const pendingRouteFocus = useRef<string | null>(null);
   const stripId = useId();
@@ -113,7 +116,7 @@ export function MmmSectionStrip({
     // keyboard target. Desktop still has the ordinary always-visible links.
     if (compactMusic && window.matchMedia('(max-width: 768px)').matches) {
       disclosureRef.current?.focus({ preventScroll: true });
-      setOpen(false);
+      setOpenPath(null);
     }
   };
 
@@ -165,11 +168,11 @@ export function MmmSectionStrip({
     if (!compactMusic) return;
     const narrow = window.matchMedia('(max-width: 768px)');
     const onChange = () => {
-      if (narrow.matches && stripRef.current?.contains(document.activeElement)) setOpen(true);
+      if (narrow.matches && stripRef.current?.contains(document.activeElement)) setOpenPath(pathname);
     };
     narrow.addEventListener('change', onChange);
     return () => narrow.removeEventListener('change', onChange);
-  }, [compactMusic]);
+  }, [compactMusic, pathname]);
 
   if (stations.length < 2) return null;
 
@@ -236,7 +239,7 @@ export function MmmSectionStrip({
         }
       }}
     >
-      <button ref={disclosureRef} type="button" className="music-section-trigger" aria-label={`${label}: ${activeText}`} aria-expanded={open} aria-controls={stripId} onClick={() => setOpen(value => !value)}>
+      <button ref={disclosureRef} type="button" className="music-section-trigger" aria-label={`${label}: ${activeText}`} aria-expanded={open} aria-controls={stripId} onClick={() => setOpenPath(value => value === pathname ? null : pathname)}>
         {current && <SectionIcon id={current.id} />}
         <span>{activeText}</span>
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
