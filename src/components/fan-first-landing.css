@@ -26,7 +26,8 @@
 
 .fan-entry .nav-a11y-button {
   display: block;
-  min-height: 44px;
+  /* Leave a 4px cushion above the 44px floor for fractional layout. */
+  min-height: 48px;
   min-width: 44px;
   max-width: 100%;
   padding-inline: 8px;
