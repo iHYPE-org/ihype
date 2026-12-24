@@ -1,0 +1,117 @@
+/* The full player is a destination, not a pile of all of its tools. Art is
+ * the default view, lyrics/queue are separate panes, and the same shared
+ * audio element stays mounted in the provider. No browser fullscreen API
+ * is needed: fixed positioning fills only the currently available viewport. */
+.mmm-full.mmm-immersive {
+  min-width: 0;
+  background: radial-gradient(ellipse at 50% 25%, rgba(var(--accent-rgb), .10), transparent 65%), var(--walnut-2);
+}
+.mmm-immersive-header {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 38rem;
+  margin-inline: auto;
+  padding: 4px max(12px, env(safe-area-inset-right, 0px)) 4px max(12px, env(safe-area-inset-left, 0px));
+}
+.mmm-immersive .mmm-full-back {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-pill);
+  background: var(--rule-on-walnut);
+  color: var(--ink-on-walnut);
+  box-shadow: none;
+}
+.mmm-immersive-header .mmm-full-state { min-width: 0; overflow-wrap: anywhere; }
+
+.mmm-immersive-modes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(60px, 1fr));
+  gap: 4px;
+  width: 100%;
+  max-width: 38rem;
+  margin-inline: auto;
+  padding: 4px max(12px, env(safe-area-inset-right, 0px)) 4px max(12px, env(safe-area-inset-left, 0px));
+}
+.mmm-immersive-modes button {
+  min-height: 44px;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--ink-on-walnut-2);
+  font: inherit;
+  font-size: 0.9375rem;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.mmm-immersive-modes button[aria-selected="true"] {
+  border-color: var(--rule-on-walnut-2);
+  background: var(--rule-on-walnut);
+  color: var(--ink-on-walnut);
+  font-weight: 700;
+}
+.mmm-immersive-modes button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.mmm-full.mmm-immersive .mmm-full-scroll {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  padding: 12px max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px));
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+.mmm-immersive .mmm-full-scroll > * {
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 36rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mmm-immersive [hidden] { display: none; }
+.mmm-immersive-stage { min-width: 0; }
+.mmm-immersive .mmm-full-art {
+  width: min(100%, 49vh, 34rem);
+  width: min(100%, 49dvh, 34rem);
+  margin: 0 auto;
+}
+.mmm-immersive .mmm-full-title { overflow-wrap: anywhere; font-size: clamp(1.375rem, 5vw, 2rem); }
+.mmm-immersive .mmm-full-titles { margin-top: 12px; }
+.mmm-immersive .mmm-full-meta { flex-wrap: wrap; overflow-wrap: anywhere; }
+.mmm-immersive button.mmm-full-name { min-height: 44px; min-width: 44px; }
+.mmm-immersive .mmm-full-seek { margin-top: 6px; }
+.mmm-immersive .mmm-player-range { min-width: 0; }
+.mmm-immersive .mmm-full-transport { margin-top: 4px; gap: clamp(10px, 5vw, 24px); }
+.mmm-immersive .mmm-full-acts { margin-top: 12px; gap: 8px; }
+.mmm-immersive .mmm-full-hype { min-height: 44px; height: auto; padding: 8px; flex-wrap: wrap; min-width: 0; }
+.mmm-immersive .mmm-full-hype-wait { overflow-wrap: anywhere; }
+.mmm-immersive .mmm-full-list { margin-top: 12px; }
+.mmm-immersive .mmm-queue-row { min-height: 44px; }
+
+.mmm-immersive .track-lyrics-immersive {
+  font-size: clamp(1.25rem, 5vw, 2rem);
+  line-height: 1.45;
+}
+.mmm-immersive .track-lyrics-immersive .track-lyrics-lines {
+  max-block-size: 42vh;
+  max-block-size: 42dvh;
+  overscroll-behavior-y: contain;
+}
+.mmm-immersive-video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 48vh;
+  max-height: 48dvh;
+  border: 0;
+  margin-top: 12px;
+  border-radius: var(--art-radius);
+}
+@media (prefers-reduced-motion: reduce) {
+  .mmm-immersive .mmm-full-play,
+  .mmm-immersive .mmm-full-step { transition: none; }
+}

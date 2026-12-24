@@ -33,7 +33,7 @@ function sentryIngestOrigin() {
   return cachedSentryOrigin;
 }
 
-function buildContentSecurityPolicy(nonce: string, allowEmbedding: boolean, allowSceneMap: boolean, allowMuxPlayer = false, allowMuxUploader = false, allowSitePreview = false) {
+function buildContentSecurityPolicy(nonce: string, allowEmbedding: boolean, allowSceneMap: boolean, allowMuxPlayer = false, allowMuxUploader = false, allowSitePreview = false, allowMemberVideoPlayer = false) {
   const developmentEval = process.env.NODE_ENV === 'production' ? '' : " 'unsafe-eval'";
   // One map, one tile host: src/components/mmm/MmmMap.tsx draws CartoDB
   // raster tiles, and MAP_TILE_HOSTS in csp-routes.ts is the list. There used
@@ -63,7 +63,7 @@ function buildContentSecurityPolicy(nonce: string, allowEmbedding: boolean, allo
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     `script-src 'self' 'nonce-${nonce}' 'wasm-unsafe-eval' https://challenges.cloudflare.com https://js.stripe.com${developmentEval}`,
     `connect-src 'self' https://challenges.cloudflare.com https://api.stripe.com${sceneMapConnect}${videoUploadConnect}${sentryIngestOrigin()}`,
-    `frame-src 'self' https://challenges.cloudflare.com https://js.stripe.com${allowMuxPlayer ? ' https://player.mux.com https://www.youtube-nocookie.com https://player.vimeo.com' : ''}`,
+    `frame-src 'self' https://challenges.cloudflare.com https://js.stripe.com${allowMuxPlayer ? ' https://player.mux.com https://www.youtube-nocookie.com https://player.vimeo.com' : allowMemberVideoPlayer ? ' https://player.mux.com' : ''}`,
     ...(allowSceneMap ? ["worker-src 'self' blob:", "child-src 'self' blob:"] : []),
     'upgrade-insecure-requests',
   ].join('; ');
@@ -99,6 +99,7 @@ function applySecurityHeaders(response: NextResponse, nonce: string, pathname: s
     pathname.startsWith('/site/'), // Public site video providers.
     pathname.startsWith('/app/me/sites/'), // Owner's browser uploads directly to Mux.
     allowSitePreview,
+    pathname === '/app' || pathname.startsWith('/app/'), // Authorized hosted artist videos; no external embeds or uploader permissions.
   ));
   return response;
 }

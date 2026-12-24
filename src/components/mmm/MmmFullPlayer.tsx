@@ -1,9 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { MmmPlayerTrack } from '@/components/mmm/MmmShell';
 import { TrackLyrics } from '@/components/TrackLyrics';
 import { useI18n } from '@/components/I18nProvider';
+import './mmm-immersive-player.css';
 
 /** Everything the playlist-items endpoint needs to store a playable row. */
 export type PlaylistAddTarget = {
@@ -147,7 +148,7 @@ function AddToPlaylist({ target }: { target: PlaylistAddTarget }) {
 }
 
 /**
- * The full-screen player. Phone only.
+ * The immersive full-screen player, only while the member explicitly opens it.
  *
  * Built to `design/design-system-8/components/shell/FullPlayer.d.ts` and the
  * geometry in `SHELL_LOCK_2026-08-08.md`.
@@ -258,6 +259,67 @@ export function MmmFullPlayer({
 }) {
   const { t } = useI18n();
   const closeRef = useRef<HTMLButtonElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const modeId = useId();
+  type Mode = 'art' | 'lyrics' | 'queue' | 'videos';
+  type ArtistVideo = { id: string; title: string; muxPlaybackId: string };
+  const [mode, setMode] = useState<Mode>('art');
+  const [artistVideos, setArtistVideos] = useState<{ mediaId: string; clips: ArtistVideo[] } | null>(null);
+  const [pendingVideo, setPendingVideo] = useState<ArtistVideo | null>(null);
+  const [activeVideo, setActiveVideo] = useState<ArtistVideo | null>(null);
+  const mediaId = addTarget?.mediaId ?? '';
+  const clips = artistVideos?.mediaId === mediaId ? artistVideos.clips : [];
+  const modes: { id: Mode; label: string }[] = [
+    { id: 'art', label: t('mmmFullPlayer.cover', 'Cover') },
+    { id: 'lyrics', label: t('trackLyrics.title', 'Lyrics') },
+    { id: 'queue', label: t('mmmFullPlayer.upNext', 'Up next') },
+    ...(clips.length ? [{ id: 'videos' as const, label: t('mmmFullPlayer.artistVideos', 'Artist videos') }] : []),
+  ];
+
+  // Only fetch bounded metadata for the loaded track when the full player
+  // is intentionally opened. The video's actual asset is not loaded until
+  // chosen; no persistent cache can outlive a creator unpublishing a clip.
+  useEffect(() => {
+    if (!open || !/^0x[0-9a-f]+$/i.test(mediaId)) return;
+    const controller = new AbortController();
+    void fetch(`/api/media/${encodeURIComponent(mediaId)}/player-videos`, { signal: controller.signal, cache: 'no-store' })
+      .then(async response => response.ok ? response.json() as Promise<{ videos?: ArtistVideo[] }> : null)
+      .then(data => {
+        if (!controller.signal.aborted) {
+          const clips = (data?.videos ?? []).filter(v => typeof v.muxPlaybackId === 'string' && v.muxPlaybackId.length > 0);
+          setArtistVideos({ mediaId, clips });
+        }
+      }).catch(() => {});
+    return () => controller.abort();
+  }, [mediaId, open]);
+
+  useEffect(() => {
+    setActiveVideo(null);
+    setPendingVideo(null);
+    setMode(previous => previous === 'videos' ? 'art' : previous);
+  }, [mediaId]);
+
+  // A video choice pauses audio through the same shared transport, then
+  // reveals the user-selected clip. No automatic audio/video resumption.
+  useEffect(() => {
+    if (playing && activeVideo) setActiveVideo(null);
+    if (!playing && pendingVideo) {
+      setActiveVideo(pendingVideo);
+      setPendingVideo(null);
+    }
+  }, [playing, activeVideo, pendingVideo]);
+
+  const chooseMode = (next: Mode) => {
+    setMode(next);
+    if (next !== 'videos') { setActiveVideo(null); setPendingVideo(null); }
+  };
+
+  const collapse = useCallback(() => {
+    onClose();
+    // The mini player remains mounted; restore focus only on an intentional
+    // close, not after navigating to an artist or another member screen.
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('.mmm-mini-open')?.focus());
+  }, [onClose]);
 
   // Escape closes, the way it closes every other overlay in the app. The
   // listener is only bound while open, so it cannot swallow Escape elsewhere.
@@ -266,12 +328,21 @@ export function MmmFullPlayer({
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.stopPropagation();
-        onClose();
+        collapse();
+      } else if (event.key === 'Tab' && dialogRef.current) {
+        const buttons = [...dialogRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), a[href], iframe, [tabindex="0"]')].filter(el => el.getClientRects().length > 0 && el.tabIndex >= 0);
+        if (!buttons.length) return;
+        const first = buttons[0], last = buttons[buttons.length - 1];
+        const active = document.activeElement;
+        if (!dialogRef.current.contains(active) || (event.shiftKey ? active === first : active === last)) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+        }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, open]);
+  }, [collapse, open]);
 
   // Focus lands on the way out, so a keyboard or switch user is never dropped
   // into a full-screen dialog with no announced exit.
@@ -290,24 +361,62 @@ export function MmmFullPlayer({
   if (!open || !track) return null;
 
   return (
-    <div aria-label={t('mmmFullPlayer.nowPlaying', 'Now playing')} aria-modal="true" className="mmm-full" role="dialog">
-      <div className="mmm-full-scroll">
+    <div aria-label={t('mmmFullPlayer.nowPlaying', 'Now playing')} aria-modal="true" className="mmm-full mmm-immersive" role="dialog" ref={dialogRef} data-mode={mode}>
+      <header className="mmm-immersive-header">
+        <button aria-label={t('mmmFullPlayer.shrink', 'Shrink back to the mini player')} className="mmm-full-back" onClick={collapse} ref={closeRef} type="button">
+          <svg aria-hidden="true" fill="none" height="22" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24" width="22">
+            <path d="M6 9l6 6 6-6" />
+          </svg>
+        </button>
         <p className="mmm-full-state">{playing ? t('mmmFullPlayer.nowPlaying', 'Now playing') : t('mmmFullPlayer.paused', 'Paused')}</p>
+      </header>
+      <div aria-label={t('mmmFullPlayer.modes', 'Player view')} className="mmm-immersive-modes" role="tablist">
+        {modes.map((item, index) => (
+          <button aria-controls={`${modeId}-${item.id}-panel`} aria-selected={mode === item.id}
+            id={`${modeId}-${item.id}-tab`} key={item.id} role="tab" tabIndex={mode === item.id ? 0 : -1}
+            onClick={() => chooseMode(item.id)}
+            onKeyDown={event => {
+              const target = event.key === 'ArrowRight' ? (index + 1) % modes.length
+                : event.key === 'ArrowLeft' ? (index + modes.length - 1) % modes.length
+                  : event.key === 'Home' ? 0 : event.key === 'End' ? modes.length - 1 : -1;
+              if (target < 0) return;
+              event.preventDefault();
+              chooseMode(modes[target].id);
+              document.getElementById(`${modeId}-${modes[target].id}-tab`)?.focus();
+            }} type="button">{item.label}{item.id === 'queue' ? ` (${queue.length})` : ''}</button>
+        ))}
+      </div>
 
-        <TrackLyrics
-          key={addTarget?.mediaId ?? track.title}
-          mediaId={addTarget?.mediaId ?? ''}
-          showUnavailable
-          currentTime={currentTime}
-          onSeek={seekTo}
-          cover={
-            <span className="mmm-full-art">
-              {track.artworkUrl
-                ? <img alt="" src={track.artworkUrl} />
-                : <span aria-hidden="true">{track.initial}</span>}
-            </span>
-          }
-        />
+      <div className="mmm-full-scroll">
+        <section aria-labelledby={`${modeId}-art-tab`} className="mmm-immersive-stage" id={`${modeId}-art-panel`} role="tabpanel" hidden={mode !== 'art'}>
+          <span className="mmm-full-art">
+            {track.artworkUrl
+              ? <img alt="" src={track.artworkUrl} />
+              : <span aria-hidden="true">{track.initial}</span>}
+          </span>
+        </section>
+        <section aria-labelledby={`${modeId}-lyrics-tab`} className="mmm-immersive-stage" id={`${modeId}-lyrics-panel`} role="tabpanel" hidden={mode !== 'lyrics'}>
+          {mode === 'lyrics' && <TrackLyrics key={mediaId || track.title} mediaId={mediaId} currentTime={currentTime} onSeek={seekTo} showUnavailable immersive />}
+        </section>
+        {clips.length > 0 && <section aria-labelledby={`${modeId}-videos-tab`} className="mmm-immersive-stage" id={`${modeId}-videos-panel`} role="tabpanel" hidden={mode !== 'videos'}>
+          {mode === 'videos' && <>
+            <p className="mmm-full-meta">{t('mmmFullPlayer.artistVideoNote', 'Published videos from the artist, separate from this track.')}</p>
+            {pendingVideo && <p role="status" className="mmm-full-meta">{t('mmmFullPlayer.pausingAudio', 'Pausing music…')}</p>}
+            {activeVideo && !playing && <iframe className="mmm-immersive-video" title={activeVideo.title}
+              src={`https://player.mux.com/${encodeURIComponent(activeVideo.muxPlaybackId)}?autoplay=false`}
+              allow="encrypted-media; picture-in-picture; fullscreen" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />}
+            <div className="mmm-full-list">
+              {clips.map(clip => <button aria-pressed={activeVideo?.id === clip.id} className="mmm-queue-row" key={clip.id}
+                onClick={() => {
+                  if (playing) { setPendingVideo(clip); onTogglePlay(); }
+                  else { setPendingVideo(null); setActiveVideo(clip); }
+                }} type="button">
+                <span aria-hidden="true" className="mmm-queue-index">▶</span>
+                <span className="mmm-queue-title">{clip.title}</span>
+              </button>)}
+            </div>
+          </>}
+        </section>}
 
         <div className="mmm-full-titles">
           <h2 className="mmm-full-title">{track.title}</h2>
@@ -359,7 +468,7 @@ export function MmmFullPlayer({
               aria-label={playing ? t('globalMediaPlayer.pause', 'Pause') : t('globalMediaPlayer.play', 'Play')}
               className="mmm-full-play"
               data-paused={!playing || undefined}
-              onClick={onTogglePlay}
+              onClick={() => { setActiveVideo(null); setPendingVideo(null); onTogglePlay(); }}
               type="button"
             >
               {/* `pathLength` normalises the circle to 100 so progress maps
@@ -442,6 +551,7 @@ export function MmmFullPlayer({
           </div>
         )}
 
+        <section aria-labelledby={`${modeId}-queue-tab`} id={`${modeId}-queue-panel`} role="tabpanel" hidden={mode !== 'queue'}>
         {onSearch ? (
           /* Search leaves for discovery rather than filtering in place: this
              sheet is what is playing, and a result list inside it would be a
@@ -505,24 +615,7 @@ export function MmmFullPlayer({
           </div>
         )}
 
-        {/* Clears the fixed way-out square below. */}
-        <div aria-hidden="true" className="mmm-full-tail" />
-      </div>
-
-      {/* The way out, in the corner the way out always lives in — the same
-          square, in the same place, as the shell's nav trigger. Here it means
-          back, so it carries its own label. */}
-      <div className="mmm-full-exit">
-        {/* A down arrow, not the mark. This sheet is pulled UP from the mini
-            player and shrinks back down to it, so the control that closes it
-            should be the inverse of the gesture that opened it. The mark read
-            as "go to iHYPE" — a destination — which is not what this does. */}
-        <button aria-label={t('mmmFullPlayer.shrink', 'Shrink back to the mini player')} className="mmm-full-back" onClick={onClose} ref={closeRef} type="button">
-          <svg aria-hidden="true" fill="none" height="22" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24" width="22">
-            <path d="M6 9l6 6 6-6" />
-          </svg>
-        </button>
-        <span className="mmm-full-exit-label">{t('mmmFullPlayer.close', 'Close')}</span>
+        </section>
       </div>
     </div>
   );

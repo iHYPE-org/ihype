@@ -1,6 +1,9 @@
 import { test, expect, type APIRequestContext, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { applySessionCookie, canSeedSession, openHypeWindow, seedPlayableStation, seedShowWithTicket } from './fixtures/session';
+import { PrismaClient, Prisma } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { newProfileSite } from '../src/lib/profile-site';
+import { applySessionCookie, canSeedSession, databaseUrl, openHypeWindow, seedPlayableStation, seedShowWithTicket } from './fixtures/session';
 import { MMM_MUSIC_TABS } from '../src/lib/mmm-nav';
 
 /**
@@ -564,7 +567,10 @@ test.describe('Music · Map · Me shell', () => {
 
     const full = page.locator('.mmm-full:visible');
     await expect(full).toHaveCount(1);
+    await expect(full.getByRole('tab', { name: 'Cover' })).toHaveAttribute('aria-selected', 'true');
+    await full.getByRole('tab', { name: /Up next/ }).click();
     await expect(full.getByRole('region', { name: 'Up next' }).getByText(warmed.neighbourTitle)).toBeVisible();
+    await full.getByRole('tab', { name: 'Lyrics', exact: true }).click();
     await expect(full.getByText('Lyrics unavailable')).toBeVisible();
     await full.getByRole('button', { name: 'Shrink back to the mini player' }).click();
 
@@ -576,12 +582,151 @@ test.describe('Music · Map · Me shell', () => {
     await expect(audio).toHaveAttribute('data-retention-probe', 'same-element');
     await expect.poll(() => audio.evaluate((element) => !(element as HTMLAudioElement).paused && (element as HTMLAudioElement).readyState >= 2)).toBe(true);
     await open.click();
+    await full.getByRole('tab', { name: /Up next/ }).click();
     await expect(full.getByRole('region', { name: 'Up next' }).getByText(warmed.neighbourTitle)).toBeVisible();
     // Selecting the remaining track from the queue must use the same provider.
     await full.getByRole('region', { name: 'Up next' }).getByRole('button', { name: new RegExp(warmed.neighbourTitle) }).click();
     await expect(full.locator('.mmm-full-title')).toHaveText(warmed.neighbourTitle);
     await expect(full.getByRole('region', { name: 'Up next' }).getByText('Queue is empty.')).toBeVisible();
     await expect(audio).toHaveAttribute('data-retention-probe', 'same-element');
+  });
+
+  test('immersive player fits mobile web, reveals real lyrics and authorized artist-video choices explicitly', async ({ page, context, request }) => {
+    const listener = await applySessionCookie(context, 'e2e-mmm-immersive@ihype.org', { profiles: [] });
+    const warmed = await seedPlayableStation({ fanUserId: listener.user.id, key: 'immersive-player', includeNeighbour: true });
+    const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+    const profile = await prisma.profile.findUniqueOrThrow({ where: { slug: warmed.artistSlug } });
+    const track = await prisma.artistMediaAsset.findUniqueOrThrow({ where: { hexId: warmed.trackHexId } });
+    const playlist = await prisma.fanPlaylistItem.findFirstOrThrow({ where: { playlistId: warmed.playlistId, mediaId: warmed.trackHexId } });
+    const site = newProfileSite('ARTIST');
+    const clipIds: string[] = [];
+    const videoRequests: string[] = [];
+    try {
+      // Reuse the exact existing track-lyrics unit-test string, not a song
+      // transcription or generated music. The app icon is fixture artwork.
+      await prisma.artistMediaAsset.update({ where: { id: track.id }, data: { lyrics: 'First verse\n\nSecond verse' } });
+      await prisma.fanPlaylistItem.update({ where: { id: playlist.id }, data: { artworkUrl: '/icons/icon-512.png' } });
+      await prisma.profile.update({ where: { id: profile.id }, data: {
+        verificationStatus: 'VERIFIED', discoverable: true,
+        siteConfig: JSON.parse(JSON.stringify({ ...site, published: true, sections: { ...site.sections, videos: true } })),
+      } });
+      for (const [title, status, isPublished, playbackId] of [
+        ['Synthetic public artist video', 'READY', true, 'qa-player-hosted-video'],
+        ['Synthetic hidden video', 'READY', false, 'qa-player-hidden-video'],
+        ['Synthetic pending video', 'WAITING', true, 'qa-player-pending-video'],
+      ] as const) {
+        const clip = await prisma.profileVideo.create({ data: { profileId: profile.id, title, status, isPublished, muxPlaybackId: playbackId, muxUploadId: `qa-immersive-${playbackId}-${Date.now()}` } });
+        clipIds.push(clip.id);
+      }
+      // Anonymous and unpublished-site reads must not expose even playback
+      // identifiers. The actual video host is never contacted in this test.
+      const endpoint = `/api/media/${warmed.trackHexId}/player-videos`;
+      expect((await request.get(endpoint)).status()).toBe(401);
+      const published = await page.request.get(endpoint);
+      expect(published.status()).toBe(200);
+      expect((await published.json()).videos.map((v: { title: string }) => v.title)).toEqual(['Synthetic public artist video']);
+      await prisma.profile.update({ where: { id: profile.id }, data: { siteConfig: JSON.parse(JSON.stringify({ ...site, published: false })) } });
+      expect((await (await page.request.get(endpoint)).json()).videos).toEqual([]);
+      await prisma.profile.update({ where: { id: profile.id }, data: { siteConfig: JSON.parse(JSON.stringify({ ...site, published: true, sections: { ...site.sections, videos: false } })) } });
+      expect((await (await page.request.get(endpoint)).json()).videos).toEqual([]);
+      await prisma.profile.update({ where: { id: profile.id }, data: { verificationStatus: 'PENDING', siteConfig: JSON.parse(JSON.stringify({ ...site, published: true, sections: { ...site.sections, videos: true } })) } });
+      expect((await (await page.request.get(endpoint)).json()).videos).toEqual([]);
+      await prisma.profile.update({ where: { id: profile.id }, data: { verificationStatus: 'VERIFIED' } });
+
+      const frameSources = (policy: string | undefined) => policy?.split(';').find(d => d.trim().startsWith('frame-src')) ?? '';
+      // The same approved Mux origin remains available on published sites;
+      // public/root documents remain strict, shell gets no external embeds.
+      const publicSite = await request.get(`/site/${warmed.artistSlug}`);
+      expect(frameSources(publicSite.headers()['content-security-policy'])).toContain('https://player.mux.com');
+      const publicHome = await request.get('/');
+      expect(frameSources(publicHome.headers()['content-security-policy'])).not.toContain('https://player.mux.com');
+
+      await page.route('https://player.mux.com/**', async route => {
+        videoRequests.push(route.request().url());
+        await route.fulfill({ status: 200, contentType: 'text/html', body: '<html><body>QA fixture only</body></html>' });
+      });
+      await context.addInitScript(() => {
+        try {
+          localStorage.setItem('ihype_cookie_consent', 'accepted');
+          localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+        } catch { /* storage unavailable */ }
+      });
+      await page.setViewportSize({ width: 393, height: 852 });
+      const shellDocument = await page.goto(`/app/playlists/${warmed.playlistId}`);
+      const policy = shellDocument?.headers()['content-security-policy'];
+      expect(frameSources(policy)).toContain('https://player.mux.com');
+      expect(frameSources(policy)).not.toContain('youtube');
+      expect(frameSources(policy)).not.toContain('vimeo');
+      expect(policy?.split(';').find(d => d.trim().startsWith('connect-src'))).not.toContain('mux.com');
+
+      await expect(page.locator('.mmm-mini')).toHaveCount(0);
+      await page.getByRole('button', { name: `Play ${warmed.title}`, exact: true }).click();
+      const pill = page.locator('.mmm-mini:visible');
+      await expect(pill).toHaveCount(1);
+      const audio = page.locator('audio').first();
+      await expect.poll(() => audio.evaluate(element => !(element as HTMLAudioElement).paused)).toBe(true);
+      await audio.evaluate(element => { (element as HTMLAudioElement).dataset.immersiveProbe = 'same-audio'; });
+      await pill.locator('.mmm-mini-open').click();
+      const full = page.getByRole('dialog', { name: 'Now playing' });
+      await expect(full).toBeVisible();
+      await expect(full.locator('.mmm-full-art img')).toBeVisible();
+      await expect(full.getByRole('tab', { name: 'Cover' })).toHaveAttribute('aria-selected', 'true');
+      await expect(full.getByRole('tab', { name: 'Artist videos' })).toBeVisible();
+      expect(videoRequests).toEqual([]);
+      await expect(full.locator('iframe')).toHaveCount(0);
+
+      for (const viewport of [{ width: 320, height: 600 }, { width: 393, height: 600 }, { width: 393, height: 852 }]) {
+        await page.setViewportSize(viewport);
+        const geometry = await full.evaluate(el => {
+          const rect = el.getBoundingClientRect();
+          return { width: rect.width, height: rect.height, scroll: el.scrollWidth - el.clientWidth };
+        });
+        expect(Math.abs(geometry.width - viewport.width)).toBeLessThanOrEqual(2);
+        expect(Math.abs(geometry.height - viewport.height)).toBeLessThanOrEqual(2);
+        expect(geometry.scroll).toBeLessThanOrEqual(1);
+        expect((await full.getByRole('button', { name: 'Shrink back to the mini player' }).boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      }
+      await page.setViewportSize({ width: 320, height: 600 });
+      await page.evaluate(() => { document.documentElement.style.fontSize = '150%'; });
+      await expect.poll(async () => full.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      const cover = full.getByRole('tab', { name: 'Cover' });
+      await cover.focus();
+      await page.keyboard.press('ArrowRight');
+      await expect(full.getByRole('tab', { name: 'Lyrics', exact: true })).toBeFocused();
+      await expect(full.getByRole('tab', { name: 'Lyrics', exact: true })).toHaveAttribute('aria-selected', 'true');
+      await expect(full.getByText('First verse', { exact: false })).toBeVisible();
+      await expect(full.getByText('Second verse', { exact: false })).toBeVisible();
+      await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+      await page.setViewportSize({ width: 393, height: 852 });
+
+      await full.getByRole('tab', { name: 'Artist videos' }).click();
+      await expect(full.getByRole('button', { name: 'Synthetic public artist video' })).toBeVisible();
+      await expect(full.getByText('Synthetic hidden video')).toHaveCount(0);
+      expect(videoRequests).toEqual([]);
+      await full.getByRole('button', { name: 'Synthetic public artist video' }).click();
+      const frame = full.locator('iframe');
+      await expect(frame).toHaveAttribute('src', /qa-player-hosted-video[?]autoplay=false$/);
+      await expect.poll(() => videoRequests.length).toBeGreaterThan(0);
+      await expect.poll(() => audio.evaluate(element => (element as HTMLAudioElement).paused)).toBe(true);
+      await full.getByRole('tab', { name: /Up next/ }).click();
+      await expect(frame).toHaveCount(0);
+      await expect(full.getByRole('region', { name: 'Up next' }).getByText(warmed.neighbourTitle)).toBeVisible();
+      await expect(audio).toHaveAttribute('data-immersive-probe', 'same-audio');
+      await expect.poll(() => audio.evaluate(element => (element as HTMLAudioElement).paused)).toBe(true);
+      // Playback resumes only when the member chooses Play.
+      await full.getByRole('button', { name: 'Play', exact: true }).click();
+      await expect.poll(() => audio.evaluate(element => !(element as HTMLAudioElement).paused)).toBe(true);
+      await page.keyboard.press('Escape');
+      await expect(full).toHaveCount(0);
+      await expect(pill.locator('.mmm-mini-open')).toBeFocused();
+      await expect(audio).toHaveAttribute('data-immersive-probe', 'same-audio');
+    } finally {
+      await prisma.profileVideo.deleteMany({ where: { id: { in: clipIds } } });
+      await prisma.profile.update({ where: { id: profile.id }, data: { verificationStatus: profile.verificationStatus, siteConfig: profile.siteConfig === null ? Prisma.DbNull : JSON.parse(JSON.stringify(profile.siteConfig)), discoverable: profile.discoverable } });
+      await prisma.artistMediaAsset.update({ where: { id: track.id }, data: { lyrics: track.lyrics } });
+      await prisma.fanPlaylistItem.update({ where: { id: playlist.id }, data: { artworkUrl: playlist.artworkUrl } });
+      await prisma.$disconnect();
+    }
   });
 
   test('document navigation rescue restores the same seek position paused, never autoplaying', async ({ page, context }) => {
