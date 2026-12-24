@@ -20,9 +20,11 @@ export async function POST(
   // Verify profile ownership
   const profile = await db.profile.findUnique({
     where: { id: slug, ownerId: session.user.id },
-    select: { id: true, name: true, fanMailLastSentAt: true },
+    select: { id: true, name: true, type: true, fanMailLastSentAt: true, owner: { select: { email: true, emailVerified: true } } },
   });
-  if (!profile) return NextResponse.json({ error: 'Profile not found or not yours.' }, { status: 403 });
+  if (!profile || !['ARTIST', 'VENUE'].includes(profile.type)) return NextResponse.json({ error: 'Profile not found or not yours.' }, { status: 403 });
+  const replyTo = profile.owner.emailVerified ? profile.owner.email : null;
+  if (!replyTo) return NextResponse.json({ error: 'Verify your account email before sending a message to followers.' }, { status: 400 });
 
   // Rate limit: 1 per 7 days
   if (profile.fanMailLastSentAt) {
@@ -90,6 +92,8 @@ export async function POST(
     byAddress.set(key, { email: subscriber.email, because: 'newsletter', unsubscribeUrl: newsletterUnsubscribeUrl(subscriber.id) });
   }
 
+  if (byAddress.size === 0) return NextResponse.json({ ok: true, sent: 0, recipients: 0 });
+
   /* THE WEEK IS CLAIMED BEFORE THE FIRST SEND, AS ONE CONDITIONAL WRITE
      (2026-09-24, DESIGN_SYNC row 513). The cap was checked at the top and
      recorded after the loop — one sequential provider call per fan — so a
@@ -115,9 +119,10 @@ export async function POST(
     try {
       await sendGenericEmail({
         to: recipient.email,
+        replyTo,
         subject: `${profile.name}: ${subject}`,
-        text: `${content}\n\n—\n${recipient.because === 'follow' ? `You follow ${profile.name} on iHYPE.` : `You confirmed email updates from ${profile.name}.`}\nUnsubscribe: ${recipient.unsubscribeUrl}`,
-        html: `<p style="white-space:pre-wrap">${content.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p><hr><p><small>${because} <a href="${recipient.unsubscribeUrl}">Unsubscribe</a></small></p>`,
+        text: `A message from ${profile.name} via iHYPE. Replies go directly to ${replyTo}.\n\n${content}\n\n—\n${recipient.because === 'follow' ? `You follow ${profile.name} on iHYPE.` : `You confirmed email updates from ${profile.name}.`}\nUnsubscribe: ${recipient.unsubscribeUrl}`,
+        html: `<p>A message from ${escapeHtml(profile.name)} via iHYPE. Replies go directly to ${escapeHtml(replyTo)}.</p><p style="white-space:pre-wrap">${content.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p><hr><p><small>${because} <a href="${recipient.unsubscribeUrl}">Unsubscribe</a></small></p>`,
         /* Every recipient can now leave from inside the message, which is
            what the header promises mail clients — and for a newsletter
            subscriber it is the ONLY control that exists. */

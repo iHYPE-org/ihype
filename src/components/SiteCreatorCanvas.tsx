@@ -37,6 +37,7 @@ function TrackCard({ track, artwork = true }: { track: PreviewTrack; artwork?: b
 export function SiteCreatorCanvas({ profile, site, content, videos, disabled, onReorder, onVisibility, featureSettings, onFeaturedShow, onFeaturedRelease, onModuleLayout, onModuleBackground, onFrame, uploadingBackground, onUploadBackground, onRemoveBackground, onContactChange, onLinksChange }: {
   profile: {
     id: string; name: string; type: string; heroImage: string | null; headline: string | null;
+    capacity: number | null; roomType: string | null; addressLine1: string | null; city: string | null; stateRegion: string | null; country: string | null; postalCode: string | null; hoursText: string | null;
     bio: string | null; aboutContent: string | null;
     merchUrl: string | null; merchContent: string | null;
   };
@@ -249,6 +250,15 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
       </>
     ),
     request: <p className="ih-site-copy">{t('siteBuilder.recommendModulePreview', 'A recommendation adds to artist and venue stats and sends a notification. Only the listener’s general area may be shared.')}</p>,
+    venueSpecs: <div className="ih-site-copy">
+      <p>{t('siteBuilder.venueDetailsPreview', 'Shows the venue details below on your public site when this section is enabled and published.')}</p>
+      {profile.capacity != null && <p>{t('siteBuilder.venueCapacity', 'Capacity')}: {profile.capacity}</p>}
+      {profile.roomType && <p>{t('siteBuilder.venueRoom', 'Room')}: {profile.roomType}</p>}
+      {profile.hoursText && <p>{t('siteBuilder.venueHours', 'Hours')}: {profile.hoursText}</p>}
+      {profile.addressLine1 && <p>{t('siteBuilder.venueAddress', 'Address')}: {[profile.addressLine1, profile.city, profile.stateRegion, profile.postalCode, profile.country].filter(Boolean).join(', ')}</p>}
+      <Link href={editProfile}>{t('siteBuilder.editVenueDetails', 'Edit venue details in your profile')}</Link>
+    </div>,
+    pitch: <p className="ih-site-copy">{t('siteBuilder.pitchModulePreview', 'Artists and other signed-in visitors can send a show proposal to your booking inbox.')}</p>,
     hype: <p className="ih-site-copy">{t('siteBuilder.hypeModulePreview', 'Visitors can Hype this profile and see its live count.')}</p>,
     links: (
       <div className="ih-builder-links">
@@ -370,3 +380,4 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
     </section>
   );
 }
+

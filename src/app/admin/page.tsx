@@ -33,7 +33,6 @@ import {
   isTicketingEnabledRuntime,
   isRadioEnabledRuntime,
   areMapsEnabledRuntime,
-  isInviteCodeRequiredRuntime,
   isInviteCodeSharingEnabledRuntime,
   isOutboundEmailEnabledRuntime,
 } from '@/lib/runtime-flags';
@@ -419,7 +418,6 @@ export default async function AdminPage({ searchParams }: { searchParams?: Promi
   ]);
 
   const [
-    inviteOnlySignupEnabled,
     inviteCodeSharingEnabled,
     databaseMediaFallbackEnabled,
     registrationsEnabled,
@@ -440,8 +438,6 @@ export default async function AdminPage({ searchParams }: { searchParams?: Promi
      and every flag after it would report its neighbour's state on four of
      the five tabs. There is no count to keep in step this way. */
   ] = await Promise.all([
-    /* inviteOnlySignupEnabled */
-    needs('system') ? isInviteCodeRequiredRuntime() : Promise.resolve(false),
     /* inviteCodeSharingEnabled */
     needs('system') ? isInviteCodeSharingEnabledRuntime() : Promise.resolve(false),
     /* Read through the SAME helper the upload route enforces with. The board
@@ -470,7 +466,6 @@ export default async function AdminPage({ searchParams }: { searchParams?: Promi
     needs('system') ? areMapsEnabledRuntime() : Promise.resolve(false),
   ]);
   const featureFlags = [
-    { key: 'invite_only_signup', label: 'Invite-only signup', enabled: inviteOnlySignupEnabled },
     { key: 'invite_code_sharing', label: 'Invite code sharing (shared beta codes + member HYPE links)', enabled: inviteCodeSharingEnabled },
     { key: 'blob_media_storage', label: 'Database media fallback (store uploads in Postgres when R2 is unavailable)', enabled: databaseMediaFallbackEnabled },
     { key: 'registrations_enabled', label: 'New registrations', enabled: registrationsEnabled },

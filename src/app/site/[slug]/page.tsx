@@ -11,6 +11,8 @@ import { SiteBackgroundArt } from '@/components/SiteBackgroundArt';
 import { canManageOwnedResource } from '@/lib/permissions';
 import { SiteRecommend } from '@/components/SiteRecommend';
 import { HypeButton } from '@/components/HypeButton';
+import { SitePitchForm } from '@/components/SitePitchForm';
+import { SiteQuickDock } from '@/components/SiteQuickDock';
 import { getLocale } from '@/lib/i18n/server';
 import { formatCalendarDay, formatDate, formatDoorTime, formatNumber } from '@/lib/format-locale';
 import { notFound } from 'next/navigation';
@@ -30,6 +32,7 @@ const getSiteProfile = cache(async (slug: string) => {
       id: true, slug: true, name: true, type: true, headline: true, bio: true,
       aboutContent: true, city: true, stateRegion: true, heroImage: true,
       hypeCount: true, merchUrl: true, merchContent: true,
+      capacity: true, roomType: true, addressLine1: true, postalCode: true, country: true, hoursText: true,
       ownerId: true, siteConfig: true, verificationStatus: true, discoverable: true,
       owner: { select: { email: true, username: true } },
     },
@@ -96,7 +99,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
   const [locale, { events, tracks, videos, release, featuredShowId }, session] = await Promise.all([
     getLocale(),
     readProfileSiteContent(profile, site.sections, features),
-    !preview && (site.sections.hype || site.sections.request) ? auth() : Promise.resolve(null),
+    !preview && (site.sections.hype || site.sections.request || site.sections.pitch) ? auth() : Promise.resolve(null),
   ]);
 
   const viewerId = session?.user?.id;
@@ -116,6 +119,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
   const about = site.sections.about ? site.bio || profile.aboutContent || profile.bio : null;
   const tagline = site.tagline || profile.headline;
   const location = [profile.city, profile.stateRegion].filter(Boolean).join(', ');
+  const venueAddress = profile.addressLine1 ? [profile.addressLine1, profile.city, profile.stateRegion, profile.postalCode, profile.country].filter(Boolean).join(', ') : '';
   const merchUrl = isSafeSiteUrl(profile.merchUrl) ? profile.merchUrl : null;
 
   const visible: Record<SiteSectionId, boolean> = {
@@ -130,6 +134,8 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
     release: Boolean(release),
     request: site.sections.request,
     hype: site.sections.hype,
+    pitch: profile.type === 'VENUE' && site.sections.pitch,
+    venueSpecs: profile.type === 'VENUE' && site.sections.venueSpecs && Boolean(profile.capacity != null || profile.roomType || profile.hoursText || venueAddress),
   };
   const order = orderedSiteSections(site.sectionOrder, profile.type).filter((id) => visible[id]);
 
@@ -310,6 +316,28 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
                   )}
                 </details>
               )}
+              {id === 'venueSpecs' && (
+                <>
+                  <h2>{siteSectionLabels.venueSpecs}</h2>
+                  <dl className="ih-site-venue-details">
+                    {profile.capacity != null && <div><dt>Capacity</dt><dd>{formatNumber(locale, profile.capacity)}</dd></div>}
+                    {profile.roomType && <div><dt>Room</dt><dd>{profile.roomType}</dd></div>}
+                    {profile.hoursText && <div><dt>Hours</dt><dd>{profile.hoursText}</dd></div>}
+                    {venueAddress && <div><dt>Address</dt><dd>{venueAddress}</dd></div>}
+                  </dl>
+                  {venueAddress && <a className="ih-site-button" href={`https://www.openstreetmap.org/search?query=${encodeURIComponent(venueAddress)}`} target="_blank" rel="noopener noreferrer">Find on map ↗</a>}
+                </>
+              )}
+              {id === 'pitch' && (
+                <>
+                  <h2>{siteSectionLabels.pitch}</h2>
+                  <p className="ih-site-copy">Tell the venue about your show, including the date, expected draw, and links. Your request goes to their booking inbox.</p>
+                  {preview ? <button className="ih-site-button" type="button" disabled>Pitch a show</button>
+                    : viewerId && viewerId !== profile.ownerId ? <SitePitchForm profileId={profile.id} />
+                    : !viewerId ? <Link className="ih-site-button" href={`/login?callbackUrl=${encodeURIComponent(`/site/${profile.slug}#pitch`)}`}>Sign in to pitch a show</Link>
+                    : <p className="ih-site-copy">This is your venue.</p>}
+                </>
+              )}
               {id === 'hype' && (
                 <>
                   <h2>{siteSectionLabels.hype}</h2>
@@ -354,10 +382,15 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
           <Link prefetch={false} href="/">Discover iHYPE</Link>
         </footer>
       </div>
-      {audio && <div className="ih-site-bottom-player">
-        <strong>{audio.title}</strong>
-        <audio controls preload="none" src={`/api/public-media/${audio.hexId}`} aria-label={`Play ${audio.title}`} />
+      {(audio || visible.hype || visible.shows || visible.contact) && <div className="ih-site-bottom-controls">
+        {audio && <div className="ih-site-bottom-player">
+          <strong>{audio.title}</strong>
+          <audio controls preload="none" src={`/api/public-media/${audio.hexId}`} aria-label={`Play ${audio.title}`} />
+        </div>}
+        <SiteQuickDock hype={visible.hype} shows={visible.shows} tickets={events.some(event => event.kind === 'show' && event.isTicketed)} contact={visible.contact} />
       </div>}
     </main>
   );
 }
+
+
