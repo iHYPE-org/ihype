@@ -12,6 +12,14 @@ import { useI18n } from '@/components/I18nProvider';
 import { MMM_NAV, moduleForPath } from '@/lib/mmm-nav';
 import { translateTabLabel } from '@/lib/mmm-shell-labels';
 import { defaultExperience, type ExperiencePreferences } from '@/lib/member-experience';
+import './signed-in-header.css';
+
+const NAV_GLYPHS: Record<string, string> = {
+  music: 'M9 18V5l12-2v13M9 18a3 3 0 1 1-3-3c1.7 0 3 1.3 3 3ZM21 16a3 3 0 1 1-3-3c1.7 0 3 1.3 3 3Z',
+  map: 'M12 21s7-6 7-12A7 7 0 1 0 5 9c0 6 7 12 7 12ZM12 6a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
+  tickets: 'M3 5h18v4a3 3 0 0 0 0 6v4H3v-4a3 3 0 0 0 0-6V5ZM14 5v3m0 3v2m0 3v3',
+  me: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21v-2a8 8 0 0 1 16 0v2',
+};
 
 /**
  * THE ONE HEADER, and since 2026-09-22 the whole of the signed-in navigation.
@@ -76,6 +84,57 @@ export function AdaptiveSiteHeader({
      above the panes. */
   const inShell = pathname === '/app' || pathname.startsWith('/app/');
   const activeModule = moduleForPath(pathname);
+  // Only ordinary scrolling content may fold the header. The map, ticket
+  // wallet/door, checkout and other workflows keep their navigation visible.
+  const canFold = signedIn && (/^\/app\/music(?:\/|$)/.test(pathname) || /^\/app\/me(?:$|\/profiles$|\/info\/)/.test(pathname));
+  const [folded, setFolded] = useState(false);
+  const header = useRef<HTMLElement>(null);
+  const pinned = useRef(false);
+  const collapsed = canFold && folded;
+  useEffect(() => {
+    setFolded(false);
+    pinned.current = false;
+    if (!canFold) return;
+    const narrow = window.matchMedia('(max-width: 768px)');
+    let pane: HTMLElement | null = null;
+    let previous = 0;
+    let travelled = 0;
+    const onPaneScroll = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement) || !target.classList.contains('mmm-pane') || !narrow.matches) return;
+      if (pane !== target) { pane = target; previous = 0; travelled = 0; }
+      const top = target.scrollTop;
+      const delta = top - previous;
+      previous = top;
+      const focus = document.activeElement;
+      if (pinned.current || header.current?.contains(focus) || focus?.matches('input, textarea, select, [contenteditable="true"]')) {
+        travelled = 0;
+        setFolded(false);
+        return;
+      }
+      if (top < 24) { travelled = 0; setFolded(false); return; }
+      // Require a deliberate directional gesture, not a one-pixel bounce.
+      travelled = Math.sign(travelled) === Math.sign(delta) ? travelled + delta : delta;
+      if (travelled >= 48 && top > 96) { travelled = 0; setFolded(true); }
+      else if (travelled <= -24) { travelled = 0; setFolded(false); }
+    };
+    const onResize = () => { if (!narrow.matches) setFolded(false); };
+    document.addEventListener('scroll', onPaneScroll, { capture: true, passive: true });
+    narrow.addEventListener('change', onResize);
+    return () => {
+      document.removeEventListener('scroll', onPaneScroll, true);
+      narrow.removeEventListener('change', onResize);
+    };
+  }, [canFold, pathname]);
+
+  const revealNavigation = () => {
+    // A manual reveal holds the navigation open for the current page.
+    pinned.current = true;
+    setFolded(false);
+    requestAnimationFrame(() => {
+      header.current?.querySelector<HTMLElement>('.site-nav-link[aria-current="page"]')?.focus();
+    });
+  };
   useEffect(() => {
     if (sessionStatus !== 'authenticated') return;
     let active = true;
@@ -128,8 +187,13 @@ export function AdaptiveSiteHeader({
   if (inShell) classes.push('is-app');
 
   return (
-    <header aria-label={label} className={classes.join(' ')}>
-      <div className="adaptive-site-header-inner">
+    <header ref={header} aria-label={label} className={classes.join(' ')} data-nav-collapsed={collapsed ? 'true' : undefined}>
+      {collapsed && (
+        <button type="button" className="member-nav-reveal" aria-label={t('mmmNav.main', 'Main')} aria-expanded={false} onClick={revealNavigation}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M5 7h14M5 12h14M5 17h14" /></svg>
+        </button>
+      )}
+      <div className="adaptive-site-header-inner" hidden={collapsed}>
         {signedIn ? (
           <>
             <div className="app-menu-trigger-wrap">
@@ -158,7 +222,8 @@ export function AdaptiveSiteHeader({
                     key={module.id}
                     onClick={(event) => armCommitGuard(event, module.href)}
                   >
-                    {translateTabLabel(t, module.id, module.tabLabel)}
+                    {inShell && <svg className="member-nav-icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={NAV_GLYPHS[module.id]} /></svg>}
+                    <span className={inShell ? 'member-nav-label' : undefined}>{translateTabLabel(t, module.id, module.tabLabel)}</span>
                   </Link>
                 );
               })}
