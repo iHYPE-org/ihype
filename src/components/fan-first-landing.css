@@ -102,6 +102,7 @@
   display: grid;
   grid-template-columns: minmax(44px, 1fr) minmax(44px, max-content) minmax(44px, 1fr);
   align-items: stretch;
+  overflow: hidden;
   touch-action: pan-y;
   user-select: none;
   max-width: 536px;
@@ -114,7 +115,10 @@
   background: var(--bg-2);
   list-style: none;
 }
-.fan-entry .fan-entry-subnav li { min-width: 0; }
+.fan-entry .fan-entry-subnav li {
+  min-width: 0;
+  transform: translate3d(var(--carousel-drag, 0px), 0, 0);
+}
 .fan-entry .fan-entry-subnav li[data-carousel-position="center"] {
   max-width: max(44px, calc(100vw - 132px));
 }

@@ -254,6 +254,86 @@ test.describe('Public application smoke', () => {
     await expect(center).toHaveText('Transparency');
   });
 
+  test('public carousel follows horizontal input and settles both wrap directions smoothly', async ({ page }) => {
+    // Observe the actual native animations, without replacing timing or
+    // overriding the application's navigation. This is more reliable than
+    // sleeping a fixed number of milliseconds between browser frames.
+    type MotionLog = { href: string; from: number; to: number; settled: boolean };
+    await page.addInitScript(() => {
+      const state = window as Window & { carouselMotion?: MotionLog[] };
+      state.carouselMotion = [];
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (keyframes, options) {
+        const animation = animate.call(this, keyframes, options);
+        if (this instanceof HTMLAnchorElement && this.closest('.fan-entry-subnav')) {
+          const frames = (animation.effect as KeyframeEffect).getKeyframes();
+          const entry = {
+            href: this.getAttribute('href') ?? '',
+            from: new DOMMatrix(String(frames[0].transform)).m41,
+            to: new DOMMatrix(String(frames[frames.length - 1].transform)).m41,
+            settled: false,
+          };
+          state.carouselMotion!.push(entry);
+          void animation.finished.then(() => { entry.settled = true; }, () => {});
+        }
+        return animation;
+      };
+    });
+
+    for (const width of [320, 393]) {
+      await page.setViewportSize({ width, height: 852 });
+      await page.goto('/');
+      const nav = page.getByRole('navigation', { name: 'Explore iHYPE' });
+      const center = nav.locator('[data-carousel-position="center"] a');
+      await expect(center).toHaveText('Mission');
+      for (const [dx, target, text] of [[60, '/advertise', 'Advertise'], [-60, '/mission', 'Mission']] as const) {
+        const initial = await center.boundingBox();
+        expect(initial).not.toBeNull();
+        const x = initial!.x + initial!.width / 2;
+        const y = initial!.y + initial!.height / 2;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + dx, y, { steps: 6 });
+        // The labels actually move while the pointer is still down, not
+        // only after releasing it and receiving a server-rendered page.
+        const dragged = await center.boundingBox();
+        expect(dragged).not.toBeNull();
+        expect(Math.sign(dx) * (dragged!.x - initial!.x)).toBeGreaterThan(20);
+        await page.mouse.up();
+        await expect(page).toHaveURL(new URL(target, page.url()).href);
+        await expect(center).toHaveText(text);
+        await expect.poll(async () => page.evaluate(({ target, dx }) => {
+          const motions = (window as Window & { carouselMotion?: MotionLog[] }).carouselMotion ?? [];
+          return motions.some((motion) => motion.href === target &&
+            Math.sign(dx) * motion.from < -1 && Math.abs(motion.to) < 1 && motion.settled);
+        }, { target, dx })).toBe(true);
+        const final = await center.boundingBox();
+        expect(final).not.toBeNull();
+        expect(Math.abs(final!.x + final!.width / 2 - width / 2)).toBeLessThanOrEqual(1);
+        await expect(nav.getByRole('link')).toHaveCount(3);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      }
+    }
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/');
+    const nav = page.getByRole('navigation', { name: 'Explore iHYPE' });
+    const center = nav.locator('[data-carousel-position="center"] a');
+    const initial = await center.boundingBox();
+    expect(initial).not.toBeNull();
+    const x = initial!.x + initial!.width / 2;
+    const y = initial!.y + initial!.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 60, y, { steps: 6 });
+    const still = await center.boundingBox();
+    expect(Math.abs(still!.x - initial!.x)).toBeLessThanOrEqual(1);
+    await page.mouse.up();
+    await expect(page).toHaveURL(/\/advertise$/);
+    await expect(center).toHaveText('Advertise');
+    expect(await page.evaluate(() => (window as Window & { carouselMotion?: MotionLog[] }).carouselMotion)).toEqual([]);
+  });
+
   test('public Transparency starts content immediately after compact navigation, including large text', async ({ page }) => {
     // Set the saved preference before the application bootstrap or hydration
     // runs, so a previous provider cannot overwrite the requested setting.
