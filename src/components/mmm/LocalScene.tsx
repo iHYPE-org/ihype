@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useI18n } from '@/components/I18nProvider';
+import { formatDoorTime } from '@/lib/format-locale';
 import { HypeButton } from '@/components/HypeButton';
 import type { SceneFeed } from '@/lib/local-scene-feed';
 import './local-scene.css';
@@ -33,7 +34,7 @@ export function LocalScene({ feed }: { feed: SceneFeed | null }) {
                   {card.image ? <img src={card.image} alt="" loading="lazy" /> : <span aria-hidden="true" className="local-scene-initial">{card.title.charAt(0).toUpperCase()}</span>}
                   <strong>{card.title}</strong>
                   <span>{card.detail}</span>
-                  {card.startsAt && <time dateTime={card.startsAt}>{new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(card.startsAt))} UTC</time>}
+                  {card.startsAt && <time dateTime={card.startsAt}>{formatDoorTime(locale, card.startsAt, card.timeZone)}</time>}
                 </Link>
                 <HypeButton targetType={card.targetType} targetId={card.targetId} entityLabel={key === 'releases' ? card.detail : card.title} initialCount={card.hypeCount} />
               </article>

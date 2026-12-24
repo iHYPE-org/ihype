@@ -4,7 +4,8 @@ import { db } from '@/lib/db';
 import { log } from '@/lib/logger';
 import { findStation, stationTitle, stationWhere, type StationContext } from '@/lib/stations';
 import { isRadioEnabledRuntime } from '@/lib/runtime-flags';
-import { resolveLocalSceneArea, sceneProfileWhere, localSceneSubtitle } from '@/lib/local-scene';
+import { getServerT } from '@/lib/i18n/server';
+import { resolveLocalSceneArea, sceneProfileWhere, localSceneSubtitle, localSceneTitle, type SceneT } from '@/lib/local-scene';
 import { loadRequestSignals } from '@/lib/request-signals';
 import { resolveWeightedAdBreakClips } from '@/lib/ad-clip-selection';
 import { interleaveStationAds, type StationItemLike } from '@/lib/station-breaks';
@@ -69,6 +70,7 @@ function reasonFor(
   city: string | null,
   station: { kind: string; genre: string | null },
   context: StationContext,
+  t: SceneT,
 ): string {
   if (context.followedProfileIds.includes(profileId)) return 'From an artist you follow';
   if (context.hypedProfileIds.includes(profileId)) return 'From an artist you hyped';
@@ -76,7 +78,7 @@ function reasonFor(
   const wanted = context.wantedAtVenue.find((entry) => entry.profileId === profileId);
   if (wanted) return wanted.venueName ? `Fans want them at ${wanted.venueName}` : 'Fans want them at a venue you follow';
   switch (station.kind) {
-    case 'local': return city ? `Artist based in ${city}` : 'In this local station';
+    case 'local': return city ? t('localScene.artistBased', 'Artist based in {city}').replace('{city}', city) : t('localScene.inStation', 'In this local station');
     case 'new': return 'Uploaded this week';
     case 'genre': return station.genre ? `${station.genre} station` : 'Genre station';
     case 'for_you': return 'Matches what you replay';
@@ -172,10 +174,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
 
     const session = await auth().catch(() => null);
     const userId = session?.user?.id ?? null;
-    const [hypes, follows, area] = await Promise.all([
+    const [hypes, follows, area, t] = await Promise.all([
       userId ? db.profileHypeEvent.findMany({ where: { userId }, select: { profileId: true }, take: 200 }) : Promise.resolve([]),
       userId ? db.follow.findMany({ where: { followerId: userId }, select: { followeeProfileId: true }, take: 200 }) : Promise.resolve([]),
       resolveLocalSceneArea(station.kind === 'local' ? userId : null),
+      station.kind === 'local' ? getServerT() : Promise.resolve((_key: string, fallback: string) => fallback),
     ]);
 
     const followedProfileIds = follows.map((follow) => follow.followeeProfileId);
@@ -226,7 +229,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
       loudnessLufs: row.loudnessLufs,
       truePeakDbtp: row.truePeakDbtp,
       durationSecs: row.durationSecs,
-      reason: reasonFor(row.profileId, row.profile.city, station, context),
+      reason: reasonFor(row.profileId, row.profile.city, station, context, t),
     }));
 
     /* The cursor is the last MUSIC row, resolved before any ad is mixed in:
@@ -237,7 +240,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
 
     return NextResponse.json(
       {
-        station: { slug: station.slug, kind: station.kind, title: stationTitle(station, area.label), subtitle: station.kind === 'local' ? localSceneSubtitle(area) : station.subtitle },
+        station: { slug: station.slug, kind: station.kind, title: station.kind === 'local' ? localSceneTitle(area, t) : stationTitle(station, area.label), subtitle: station.kind === 'local' ? localSceneSubtitle(area, t) : station.subtitle },
         tracks,
         nextCursor,
       },

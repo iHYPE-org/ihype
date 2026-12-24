@@ -5,7 +5,7 @@ import { releasedMediaWhere } from '@/lib/media-release';
 import { resolveLocalSceneArea, sceneProfileWhere } from '@/lib/local-scene';
 import { log } from '@/lib/logger';
 
-export type SceneCard = { id: string; title: string; detail: string; href: string; image: string | null; targetType: 'show' | 'profile'; targetId: string; hypeCount: number; startsAt?: string };
+export type SceneCard = { id: string; title: string; detail: string; href: string; image: string | null; targetType: 'show' | 'profile'; targetId: string; hypeCount: number; startsAt?: string; timeZone?: string | null };
 export type SceneFeed = { label: string | null; radius: boolean; groups: { shows: SceneCard[]; releases: SceneCard[]; artists: SceneCard[]; venues: SceneCard[] } };
 export async function readLocalScene(): Promise<SceneFeed | null> {
   try {
@@ -19,7 +19,7 @@ export async function readLocalScene(): Promise<SceneFeed | null> {
     const now = new Date();
     const [showRows, releases, artistRows, venueRows] = await Promise.all([
       db.show.findMany({ where: { status: 'SCHEDULED', moderationStatus: 'APPROVED', startsAt: { gte: now }, venueProfile: { is: venues }, ...getDemoCreatorExclusion() }, orderBy: [{ startsAt: 'asc' }, { id: 'asc' }], take: 3,
-        select: { id: true, title: true, slug: true, posterImage: true, startsAt: true, hypeCount: true, venueProfile: { select: { name: true, city: true } } } }),
+        select: { id: true, title: true, slug: true, posterImage: true, startsAt: true, timeZone: true, hypeCount: true, venueProfile: { select: { name: true, city: true } } } }),
       db.artistMediaAsset.findMany({ where: { ...releasedMediaWhere(now), storageUrl: { not: null }, profile: artists,
         createdAt: { gte: new Date(now.getTime() - 7 * 86400000) } }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: 3,
         select: { id: true, hexId: true, title: true, artworkUrl: true, album: { select: { artworkUrl: true } }, profile: { select: profileSelect } } }),
@@ -32,7 +32,7 @@ export async function readLocalScene(): Promise<SceneFeed | null> {
     }));
     return { label: area.label, radius: area.radius, groups: {
       shows: showRows.map(show => ({ id: show.id, title: show.title, detail: [show.venueProfile?.name, show.venueProfile?.city].filter(Boolean).join(' · '),
-        href: `/app/shows/${show.slug}`, image: show.posterImage, targetType: 'show', targetId: show.id, hypeCount: show.hypeCount, startsAt: show.startsAt.toISOString() })),
+        href: `/app/shows/${show.slug}`, image: show.posterImage, targetType: 'show', targetId: show.id, hypeCount: show.hypeCount, startsAt: show.startsAt.toISOString(), timeZone: show.timeZone })),
       releases: releases.map(track => ({ id: track.id, title: track.title, detail: track.profile.name, href: `/app/tracks/${track.hexId}`, image: track.artworkUrl ?? track.album?.artworkUrl ?? track.profile.avatarImage,
         targetType: 'profile', targetId: track.profile.id, hypeCount: track.profile.hypeCount })),
       artists: cards(artistRows, 'artists'), venues: cards(venueRows, 'venues'),

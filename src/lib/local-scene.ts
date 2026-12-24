@@ -43,7 +43,12 @@ export function sceneProfileWhere(area: Area, type: 'ARTIST' | 'VENUE'): Prisma.
     ? [{ id: { in: area.venueIds } }]
     : area.cityClauses.length ? area.cityClauses : [{ id: { in: [] } }] };
 }
-export function localSceneSubtitle(area: Area): string {
-  if (!area.label) return 'Local area unavailable';
-  return area.radius ? 'Your city and towns with public venues within about 40 miles' : 'Artists in your available city';
+export type SceneT = (key: string, fallback: string) => string;
+export function localSceneSubtitle(area: Area, t: SceneT): string {
+  if (!area.label) return t('localScene.stationUnavailable', 'Local area unavailable');
+  return area.radius ? t('localScene.stationRadius', 'Your city and towns with public venues within about 40 miles') : t('localScene.stationCity', 'Artists in your available city');
+}
+export function localSceneTitle(area: Area, t: SceneT): string {
+  const local = t('localScene.stationLocal', 'Local');
+  return area.label ? `${local} · ${area.label}` : local;
 }

@@ -4,7 +4,8 @@ import { db } from '@/lib/db';
 import { log } from '@/lib/logger';
 import { STATIONS, stationTitle, stationWhere, type StationContext } from '@/lib/stations';
 import { isRadioEnabledRuntime } from '@/lib/runtime-flags';
-import { resolveLocalSceneArea, sceneProfileWhere, localSceneSubtitle } from '@/lib/local-scene';
+import { getServerT } from '@/lib/i18n/server';
+import { resolveLocalSceneArea, sceneProfileWhere, localSceneSubtitle, localSceneTitle } from '@/lib/local-scene';
 import { loadRequestSignals } from '@/lib/request-signals';
 
 export const dynamic = 'force-dynamic';
@@ -41,7 +42,7 @@ export async function GET() {
     const session = await auth().catch(() => null);
     const userId = session?.user?.id ?? null;
 
-    const [hypes, follows, area] = await Promise.all([
+    const [hypes, follows, area, t] = await Promise.all([
       userId
         ? db.profileHypeEvent.findMany({ where: { userId }, select: { profileId: true }, take: 200 }).catch(() => [])
         : Promise.resolve([]),
@@ -49,6 +50,7 @@ export async function GET() {
         ? db.follow.findMany({ where: { followerId: userId }, select: { followeeProfileId: true }, take: 200 }).catch(() => [])
         : Promise.resolve([]),
       resolveLocalSceneArea(userId),
+      getServerT(),
     ]);
 
     const followedProfileIds = follows.map((follow) => follow.followeeProfileId);
@@ -71,8 +73,8 @@ export async function GET() {
     const stations: StationSummary[] = await Promise.all(STATIONS.map(async (station) => ({
       slug: station.slug,
       kind: station.kind,
-      title: stationTitle(station, context.viewerCity),
-      subtitle: station.kind === 'local' ? localSceneSubtitle(area) : station.subtitle,
+      title: station.kind === 'local' ? localSceneTitle(area, t) : stationTitle(station, context.viewerCity),
+      subtitle: station.kind === 'local' ? localSceneSubtitle(area, t) : station.subtitle,
       genre: station.genre,
       trackCount: await db.artistMediaAsset
         .count({ where: stationWhere(station, context) })
