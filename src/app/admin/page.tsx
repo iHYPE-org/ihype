@@ -11,6 +11,7 @@ import { BulkActions } from '@/components/admin/BulkActions';
 import { SocialPostCopy } from '@/components/admin/SocialPostCopy';
 import { AdminWorkbench } from '@/components/admin/AdminWorkbench';
 import { AdminFeatureBoard } from '@/components/admin/AdminFeatureBoard';
+import { AdminOversight } from '@/components/admin/AdminOversight';
 import { AdminPulse } from '@/components/admin/AdminPulse';
 import { AdminDevices } from '@/components/admin/AdminDevices';
 import { AdminReviewLink } from '@/components/admin/AdminReviewLink';
@@ -569,6 +570,7 @@ export default async function AdminPage({ searchParams }: { searchParams?: Promi
             feature is switched off looks exactly like a queue that is empty
             because the work is done. */}
         <AdminFeatureBoard />
+        <AdminOversight health={health} />
 
         {/* The consolidated console index (owner, 2026-08-24: "consolidated
             menu buttons so I don't have to scroll down so far"): every
