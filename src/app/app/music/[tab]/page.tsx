@@ -47,7 +47,9 @@ export default async function MmmMusicPage({
      bare `fetch()` sends same-origin credentials and so does an anonymous
      same-origin preload. */
   const firstReads = musicTabFirstReads(tab as MusicTabId, { genre, city });
-  const [initialPayloads, scene] = await Promise.all([bootstrapMusicPayloads(firstReads), tab === 'discover' && !genre && !city && !q ? readLocalScene() : Promise.resolve(null)]);
+  const sceneRead = tab === 'discover' && !genre && !city && !q ? readLocalScene() : Promise.resolve(null);
+  const initialPayloads = await bootstrapMusicPayloads(firstReads);
+  const scene = await sceneRead;
   for (const url of firstReads) {
     if (!(url in initialPayloads.payloads)) preload(url, { as: 'fetch', crossOrigin: 'anonymous' });
   }
