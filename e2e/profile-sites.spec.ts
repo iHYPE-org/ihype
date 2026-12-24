@@ -238,7 +238,12 @@ test.describe('One-page site navigation and privacy', () => {
         await expect(guest.locator('#housePlaylist')).toHaveCount(0);
         await prisma.fanPlaylist.update({ where: { id: playlist.id }, data: { isPublic: true } });
         await guest.reload();
-        await expect(guest.locator('#housePlaylist').getByRole('link', { name: /Open playlist/ })).toHaveAttribute('href', `/app/playlists/${playlist.id}`);
+        await expect(guest.locator('#housePlaylist').getByRole('link', { name: /Open playlist \(iHYPE account required\)/ })).toHaveAttribute('href', `/app/playlists/${playlist.id}`);
+        // The public microsite must not promise anonymous playback inside the
+        // protected MMM shell. Follow the destination without signing up.
+        await guest.goto(`/app/playlists/${playlist.id}`);
+        await expect(guest).toHaveURL(/\/login(?:\?|$)/);
+        await guest.goto(`/site/${venue.slug}`);
         await prisma.fanPlaylist.update({ where: { id: playlist.id }, data: { isPublic: false } });
         await guest.reload();
         await expect(guest.locator('#housePlaylist')).toHaveCount(0);

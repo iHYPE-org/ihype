@@ -255,7 +255,7 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
       {t('siteBuilder.housePlaylistAddress', 'Playlist address')}
       <input type="text" inputMode="url" maxLength={2048} value={site.housePlaylistUrl} disabled={disabled}
         onChange={event => onHousePlaylistChange(event.target.value)} />
-      <small>{t('siteBuilder.housePlaylistHint', 'Paste a Spotify playlist URL or your public iHYPE playlist link. Private or unavailable iHYPE playlists are hidden from visitors.')}</small>
+      <small>{t('siteBuilder.housePlaylistHint', 'Paste a Spotify playlist URL or your public iHYPE playlist link. Visitors need a free iHYPE account to open iHYPE playlists. Private or unavailable playlists are hidden from visitors.')}</small>
     </label>,
     venueSpecs: <div className="ih-site-copy">
       <p>{t('siteBuilder.venueDetailsPreview', 'Shows the venue details below on your public site when this section is enabled and published.')}</p>

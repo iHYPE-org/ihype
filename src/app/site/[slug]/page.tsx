@@ -327,7 +327,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
                 <>
                   <h2>{siteSectionLabels.housePlaylist}</h2>
                   <p className="ih-site-copy">Hear the music this venue wants to share.</p>
-                  <a className="ih-site-button" href={housePlaylistHref} target="_blank" rel="noopener noreferrer">Open playlist ↗</a>
+                  <a className="ih-site-button" href={housePlaylistHref} target="_blank" rel="noopener noreferrer">{playlist?.kind === 'ihype' ? 'Open playlist (iHYPE account required) ↗' : 'Open playlist ↗'}</a>
                 </>
               )}
               {id === 'venueSpecs' && (
