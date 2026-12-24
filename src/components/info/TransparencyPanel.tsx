@@ -74,7 +74,7 @@ export async function TransparencyPanel() {
             carries the styling, so the element swap changes nothing visually. */}
         <h2 className="lp-hero-h">{t('transparencyPage.heroTitle', 'Transparency report')}</h2>
         <p className="lp-hero-sub">
-          {t('transparencyPage.heroSub', "Recorded ticket activity and platform numbers. iHYPE takes no platform fee.")}
+          {t('transparencyPage.heroSub', "Recorded ticket activity and platform numbers. The iHYPE platform fee is $0.")}
         </p>
       </section>
 
