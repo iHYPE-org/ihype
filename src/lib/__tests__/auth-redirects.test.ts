@@ -190,6 +190,7 @@ describe('isProtectedPath', () => {
   // A member's own data is not the front door, even where the front door is.
   it('gates the private surface behind a public sibling', () => {
     expect(isProtectedPath('/advertise')).toBe(false);
+    expect(isProtectedPath('/mission')).toBe(false);
     expect(isProtectedPath('/advertise/dashboard')).toBe(true);
     expect(isProtectedPath('/support')).toBe(false);
     expect(isProtectedPath('/support/tickets')).toBe(true);

@@ -129,7 +129,7 @@ const PUBLIC_EXACT: readonly string[] = [
   '/for-artists', '/for-venues', '/for-fans', '/for-djs',
   // Advertiser front door and signup. The advertiser's own dashboard is not
   // here on purpose — it shows their campaigns and spend.
-  '/advertise', '/advertise/register',
+  '/advertise', '/advertise/register', '/mission',
   // The public support form. `/support/tickets` is a member's own queue.
   '/support',
   '/status', '/offline',

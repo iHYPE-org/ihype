@@ -7,7 +7,7 @@ import { formatNumber } from '@/lib/format-locale';
 import '@/app/marketing.css';
 import Link from 'next/link';
 import { db } from '@/lib/db';
-import { getServerT } from '@/lib/i18n/server';
+import { log } from '@/lib/logger';
 import { trustCategoryLabel } from '@/lib/i18n-enum-labels';
 
 import { getServerI18n } from '@/lib/i18n/server';
@@ -27,21 +27,8 @@ const CATEGORY_LABELS: Record<string, string> = {
   'ad-audio': 'Ad audio spots',
 };
 
-export async function TrustSafetyPanel() {
-  const { locale, t } = await getServerI18n();
-  const [
-    reportsTotal,
-    reportsOpen,
-    reportsActioned,
-    reportsDismissed,
-    reportsByCategory,
-    verifiedCount,
-    verificationReviewed,
-    adTotal,
-    adApproved,
-    adRejected,
-    adManualReview,
-  ] = await Promise.all([
+async function readLiveCounts() {
+  return Promise.all([
     db.contentReport.count(),
     db.contentReport.count({ where: { status: 'OPEN' } }),
     db.contentReport.count({ where: { status: 'ACTIONED' } }),
@@ -54,6 +41,39 @@ export async function TrustSafetyPanel() {
     db.ad.count({ where: { status: 'REJECTED' } }),
     db.ad.count({ where: { status: 'PENDING' } }),
   ]);
+}
+
+export async function TrustSafetyPanel() {
+  const { locale, t } = await getServerI18n();
+  // A report outage must not take down the legal documents or navigation.
+  // Keep failures observable and never substitute fabricated zero counts.
+  const counts = await readLiveCounts().catch((error: unknown) => {
+    log.error('[info/trust]', { errorName: error instanceof Error ? error.name : 'UnknownError' }, 'Live report unavailable');
+    return null;
+  });
+  if (!counts) {
+    return (
+      <div className="lp-wrap">
+        <section className="lp-hero">
+          <h2 className="lp-hero-h">{t('auditPage.heroTitle', 'Trust & safety report')}</h2>
+          <p className="lp-hero-sub" role="status">{t('infoPage.liveStatsUnavailable', 'Live statistics are temporarily unavailable. Please try again later.')}</p>
+        </section>
+      </div>
+    );
+  }
+  const [
+    reportsTotal,
+    reportsOpen,
+    reportsActioned,
+    reportsDismissed,
+    reportsByCategory,
+    verifiedCount,
+    verificationReviewed,
+    adTotal,
+    adApproved,
+    adRejected,
+    adManualReview,
+  ] = counts;
 
   const categoryLabel = (key: string) => trustCategoryLabel(t, CATEGORY_LABELS[key] ?? key);
 
@@ -135,7 +155,7 @@ export async function TrustSafetyPanel() {
       )}
 
       <section className="lp-hype-explainer">
-        <p className="lp-hype-eyebrow" style={{ color: 'var(--accent-2)' }}>{t('auditPage.eyebrowRadioAds', 'RADIO ADS')}</p>
+        <p className="lp-hype-eyebrow" style={{ color: 'var(--accent-text)' }}>{t('auditPage.eyebrowRadioAds', 'RADIO ADS')}</p>
         <h2 className="lp-section-head">{t('auditPage.adVettingTitle', 'Ad vetting')}</h2>
         <p className="lp-hero-sub" style={{ margin: '8px 0 20px' }}>
           {t('auditPage.adVettingBody', 'iHYPE only ever runs radio-style audio ad spots — no banners, no visual placements. Every campaign is screened by AI before it can run.')}
