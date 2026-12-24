@@ -206,7 +206,11 @@ test('profile quick actions reveal actual shows and real released media', async 
   expect((await play.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   await play.click();
   await expect(page.locator('.mmm-mini:visible')).toHaveCount(1);
+  // Follow's authenticated read is sent only after client hydration. Wait for
+  // it before assessing the new client-routed show link.
+  const hydrated = page.waitForResponse(response => response.url().includes('/api/follow?profileId=') && response.request().method() === 'GET');
   await page.goto(`/app/venues/${show.venueSlug}?tab=info`);
+  expect((await hydrated).ok()).toBe(true);
   await expect(quick.getByRole('button', { name: /^Play/ })).toHaveCount(0);
   await expect(summary).toBeVisible();
   await summary.click();
@@ -214,6 +218,22 @@ test('profile quick actions reveal actual shows and real released media', async 
   await expect(showLink).toBeVisible();
   await expect(showLink).toHaveAttribute('href', `/app/shows/${show.slug}`);
   expect((await summary.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await showLink.evaluate(link => {
+    const click = (event: Event) => {
+      const target = event.target instanceof Element ? event.target.closest('a') : null;
+      if (target !== link) return;
+      queueMicrotask(() => console.info('profile-quick-link activation', JSON.stringify({
+        href: (link as HTMLAnchorElement).getAttribute('href'),
+        focused: document.activeElement === link,
+        prevented: event.defaultPrevented,
+        path: location.pathname,
+      })));
+    };
+    window.addEventListener('click', click, { capture: true, once: true });
+  });
+  page.on('console', event => {
+    if (event.text().startsWith('profile-quick-link activation')) console.info(event.text());
+  });
   await showLink.click();
   await expect(page).toHaveURL(new RegExp(`/app/shows/${show.slug}$`));
   await expect(page.locator('.mmm-show-title:visible')).toContainText(show.title);
