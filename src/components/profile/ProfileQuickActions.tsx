@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import type { ReactNode } from 'react';
 import './profile-quick-actions.css';
 
@@ -23,15 +22,15 @@ export function ProfileQuickActions({ shows, showsLabel, emptyLabel, unavailable
           {shows === null ? <p role="status">{unavailableLabel}</p> : shows.length === 0 ? <p>{emptyLabel}</p> : (
             <ul>
               {shows.map(show => <li key={show.id}>
-                <Link href={show.href}><span>{show.title}</span><time dateTime={show.dateTime}>{show.date}</time></Link>
+                <a href={show.href}><span>{show.title}</span><time dateTime={show.dateTime}>{show.date}</time></a>
               </li>)}
             </ul>
           )}
         </details>
       </div>
       {ownerActions && <div className="profile-quick-owner">
-        <Link href={ownerActions.editHref}>{ownerActions.editLabel}</Link>
-        <Link href={ownerActions.analyticsHref}>{ownerActions.analyticsLabel}</Link>
+        <a href={ownerActions.editHref}>{ownerActions.editLabel}</a>
+        <a href={ownerActions.analyticsHref}>{ownerActions.analyticsLabel}</a>
       </div>}
     </div>
   );
