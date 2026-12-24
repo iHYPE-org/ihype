@@ -345,10 +345,18 @@ export function MmmFullPlayer({
     return () => window.removeEventListener('keydown', onKey);
   }, [collapse, open]);
 
-  // Focus lands on the way out, so a keyboard or switch user is never dropped
-  // into a full-screen dialog with no announced exit.
+  // This is the primary modal surface. Keep background navigation and the
+  // mini player out of the tab order and accessibility tree while expanded.
+  // Preserve a pre-existing inert state and never affect the audio provider.
   useEffect(() => {
-    if (open) closeRef.current?.focus();
+    if (!open || !dialogRef.current) return;
+    const background = Array.from(document.body.children)
+      .filter((el): el is HTMLElement => el instanceof HTMLElement && el !== dialogRef.current && !['SCRIPT', 'STYLE', 'LINK'].includes(el.tagName));
+    const previouslyInert = background.map(el => ({ el, inert: el.inert }));
+    background.forEach(el => { el.inert = true; });
+    // Keyboard/switch users land on the way out immediately.
+    closeRef.current?.focus();
+    return () => { previouslyInert.forEach(({ el, inert }) => { el.inert = inert; }); };
   }, [open]);
 
   const pick = useCallback(

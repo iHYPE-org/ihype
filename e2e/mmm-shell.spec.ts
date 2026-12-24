@@ -674,6 +674,16 @@ test.describe('Music · Map · Me shell', () => {
       await pill.locator('.mmm-mini-open').click();
       const full = page.getByRole('dialog', { name: 'Now playing' });
       await expect(full).toBeVisible();
+      const collapseButton = full.getByRole('button', { name: 'Shrink back to the mini player' });
+      await expect(collapseButton).toBeFocused();
+      await expect.poll(() => pill.locator('.mmm-mini-open').evaluate(el => Boolean(el.closest('[inert]')))).toBe(true);
+      await pill.locator('.mmm-mini-open').evaluate(el => (el as HTMLElement).focus());
+      await expect(collapseButton).toBeFocused();
+      await page.keyboard.press('Shift+Tab');
+      await expect.poll(() => full.evaluate(el => el.contains(document.activeElement))).toBe(true);
+      await expect(collapseButton).not.toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(collapseButton).toBeFocused();
       await expect(full.locator('.mmm-full-art img')).toBeVisible();
       await expect(full.getByRole('tab', { name: 'Cover' })).toHaveAttribute('aria-selected', 'true');
       await expect(full.getByRole('tab', { name: 'Artist videos' })).toBeVisible();
@@ -696,6 +706,15 @@ test.describe('Music · Map · Me shell', () => {
         expect((await full.getByRole('button', { name: 'Shrink back to the mini player' }).boundingBox())?.height).toBeGreaterThanOrEqual(44);
       }
       await page.setViewportSize({ width: 320, height: 600 });
+      const backgroundPane = page.locator('.mmm-pane');
+      const previousBackgroundScroll = await backgroundPane.evaluate(el => el.scrollTop);
+      const scrollingBody = full.locator('.mmm-full-scroll');
+      await scrollingBody.evaluate(el => { el.scrollTop = 0; });
+      await scrollingBody.hover();
+      await page.mouse.wheel(0, 250);
+      await expect.poll(() => scrollingBody.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+      expect(await backgroundPane.evaluate(el => el.scrollTop)).toBe(previousBackgroundScroll);
+      await scrollingBody.evaluate(el => { el.scrollTop = 0; });
       await full.evaluate(el => {
         (el as HTMLElement).style.setProperty('--mmm-safe-top', '36px');
         (el as HTMLElement).style.setProperty('--mmm-safe-bottom', '28px');
@@ -749,6 +768,7 @@ test.describe('Music · Map · Me shell', () => {
       await page.keyboard.press('Escape');
       await expect(full).toHaveCount(0);
       await expect(pill.locator('.mmm-mini-open')).toBeFocused();
+      expect(await pill.locator('.mmm-mini-open').evaluate(el => Boolean(el.closest('[inert]')))).toBe(false);
       await expect(audio).toHaveAttribute('data-immersive-probe', 'same-audio');
     } finally {
       await prisma.profileVideo.deleteMany({ where: { id: { in: clipIds } } });
