@@ -233,10 +233,16 @@ export function MmmSectionStrip({
   return (
     <div className="music-section-disclosure" data-open={open}
       onKeyDown={(event) => {
-        if (event.key === 'Escape' && open && window.matchMedia('(max-width: 768px)').matches) {
+        if (!window.matchMedia('(max-width: 768px)').matches) return;
+        if (event.key === 'Escape' && open) {
           event.stopPropagation();
           closeMusic();
+          return;
         }
+        // Global media shortcuts must not steal native Space activation or
+        // move the playing track while focus is in this navigation control.
+        // Do not preventDefault: the button's own keyboard click still fires.
+        if (['Space', 'ArrowLeft', 'ArrowRight', 'KeyN', 'KeyP', 'KeyM'].includes(event.code)) event.stopPropagation();
       }}
     >
       <button ref={disclosureRef} type="button" className="music-section-trigger" aria-label={`${label}: ${activeText}`} aria-expanded={open} aria-controls={stripId} onClick={() => setOpenPath(value => value === pathname ? null : pathname)}>
