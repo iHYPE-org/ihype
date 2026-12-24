@@ -1566,23 +1566,9 @@ model FeatureVote {
   @@index([featureRequestId, createdAt])
 }
 
-/// An alpha/beta access request from the landing page's request form.
-///
-/// This exists because a request used to be an `AuditLog` row and nothing
-/// else. An audit row is append-only by design and carries no state, so there
-/// was no way to approve one, no way to clear one, and the admin queue could
-/// only ever point at a raw audit dump. For a closed alpha whose front page
-/// makes request-access the only way in, that put the whole inbound funnel
-/// somewhere nobody could work it.
-///
-/// The audit row is still written and is still the historical record of the
-/// ask. This table is the WORK ITEM: it can be decided, and deleting it does
-/// not erase the fact that somebody asked.
-///
-/// `email` is unique and stored lower-cased, so a second ask updates the same
-/// row rather than creating a queue entry per attempt — one person waiting is
-/// one row, and `createdAt` stays the moment they FIRST asked, which is what
-/// the workbench orders its queues by.
+/// Historical record from the retired admission request flow.
+/// Public registration no longer creates or approves requests. Preserve the
+/// existing admin history and erasure path until a reviewed retention migration.
 model AccessRequest {
   id         String              @id @default(cuid())
   email      String              @unique
@@ -1606,6 +1592,7 @@ enum AccessRequestStatus {
   DECLINED
 }
 
+/// Historical admission code; no new codes are minted or claimed.
 model InviteCode {
   id           String    @id @default(cuid())
   code         String    @unique

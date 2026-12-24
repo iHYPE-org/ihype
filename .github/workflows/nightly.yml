@@ -66,7 +66,7 @@ concurrency:
 
 jobs:
   nightly:
-    name: Audit, browser QA and alpha acceptance walk
+    name: Audit, browser QA and public acceptance walk
     # Fresh hosted VM: never reuse the former public-PR runner for secrets.
     runs-on: ubuntu-latest
     services:
@@ -91,7 +91,6 @@ jobs:
       NEXT_PUBLIC_BASE_URL: http://localhost:3000
       NEXT_PUBLIC_APP_URL: http://localhost:3000
       NEXT_PUBLIC_TURNSTILE_SITE_KEY: "1x00000000000000000000AA"
-      FEATURE_REQUIRE_INVITE_CODE: 'false'
       # TRUE, matching production (wrangler.toml has carried "true" since
       # 2026-08-31). This read 'false' from the day it was written, which was
       # honest while no Stripe key existed: the walk's money items reported
@@ -325,7 +324,7 @@ jobs:
           NEXT_PUBLIC_BASE_URL: http://localhost:8787
           NEXT_PUBLIC_APP_URL: http://localhost:8787
 
-      - name: Alpha acceptance walk
+      - name: Public acceptance walk
         # Every member journey against the real Workers build: signup, uploads
         # with real media, the discover deck, playlists, the HYPE economy and
         # its ledger, community votes, the ticket path through sale, scan,
@@ -341,7 +340,7 @@ jobs:
             curl -sf http://localhost:8787/api/health >/dev/null 2>&1 && break
             sleep 2
           done
-          npm run alpha:walk -- --report=nightly-walk-report.json 2>&1 | tee nightly-walk.log
+          npm run launch:walk -- --report=nightly-walk-report.json 2>&1 | tee nightly-walk.log
           STATUS=${PIPESTATUS[0]}
           kill "$SERVER_PID" 2>/dev/null || true
 
@@ -353,7 +352,7 @@ jobs:
             npm run --silent feature:health -- nightly-walk-report.json --markdown >> "$GITHUB_STEP_SUMMARY" || true
           fi
           {
-            echo '## Alpha acceptance walk'
+            echo '## Public acceptance walk'
             echo '```'
             tail -40 nightly-walk.log
             echo '```'

@@ -61,10 +61,8 @@ import { defaultExperience, type ExperiencePreferences } from '@/lib/member-expe
  * untouched.
  */
 export function AdaptiveSiteHeader({
-  inviteOnly,
   label,
 }: {
-  inviteOnly: boolean;
   label: string;
 }) {
   const { t } = useI18n();
@@ -174,7 +172,7 @@ export function AdaptiveSiteHeader({
               </Link>
             )}
             <div className="adaptive-site-header-auth">
-              <HeaderAuthLinks inviteOnly={inviteOnly} />
+              <HeaderAuthLinks />
             </div>
           </>
         ) : (
@@ -182,7 +180,7 @@ export function AdaptiveSiteHeader({
             <HeaderLogo />
             <div className="adaptive-site-header-spacer" />
             <div className="adaptive-site-header-auth">
-              <HeaderAuthLinks inviteOnly={inviteOnly} />
+              <HeaderAuthLinks />
             </div>
           </>
         )}

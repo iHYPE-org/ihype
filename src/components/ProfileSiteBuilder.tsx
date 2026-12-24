@@ -258,7 +258,7 @@ export function ProfileSiteBuilder({ profileId, profiles, fanMail }: { profileId
 
   async function uploadVideo() {
     if (!selectedFile || !profile || !enabled || !rightsConfirmed || editingLocked) return;
-    if (selectedFile.size > 2 * 1024 * 1024 * 1024) { setError('Maximum video size is 2 GiB during beta.'); return; }
+    if (selectedFile.size > 2 * 1024 * 1024 * 1024) { setError('Maximum video size is 2 GiB.'); return; }
     if (!selectedFile.type.startsWith('video/')) { setError('Choose a video file.'); return; }
     setError(''); setMessage('Preparing secure direct upload…'); setProgress(0);
     cancelledRef.current = false;
@@ -761,10 +761,10 @@ export function ProfileSiteBuilder({ profileId, profiles, fanMail }: { profileId
           <p className="ih-builder-note" role="status">{t("siteBuilder.videoUploadsWillBeAvailable", "Video uploads will be available once iHYPE configures its Mux API token, webhook and spending caps. Your website builder is available now.")}</p>
         ) : (
           <div className="ih-builder-upload-form">
-            <label className="ih-builder-field" htmlFor="ih-video-file">{t("siteBuilder.videoFileMaximum2GiB", "Video file (max 2 GiB / 15 minutes during beta)")}</label>
+            <label className="ih-builder-field" htmlFor="ih-video-file">{t("siteBuilder.videoFileMaximum2GiB", "Video file (max 2 GiB / 15 minutes)")}</label>
             <input id="ih-video-file" type="file" accept="video/*" ref={fileRef} disabled={uploading}
               onChange={e => setSelectedFile(e.target.files?.[0] || null)} />
-            <small>{t('siteBuilder.betaDurationLimit', 'Pilot videos are limited to 15 minutes. Longer clips are rejected by Mux processing rules.')}</small>
+            <small>{t('siteBuilder.betaDurationLimit', 'Videos are limited to 15 minutes. Longer clips are rejected by Mux processing rules.')}</small>
             <label className="ih-builder-field" htmlFor="ih-video-quality">{t("siteBuilder.maximumPlaybackQuality", "Maximum playback quality")}</label>
             <select id="ih-video-quality" value={quality} disabled={uploading}
               onChange={e => setQuality(e.target.value as '1080p' | '2160p')}>

@@ -19,6 +19,21 @@ test.describe('Public application smoke', () => {
     expect(hydrationErrors, 'public auth surfaces should hydrate without React mismatches').toEqual([]);
   });
 
+  test('public registration and old signup links have no invitation gate', async ({ page, request }) => {
+    await page.goto('/beta');
+    await expect(page).toHaveURL(/\/register(?:\?|$)/);
+    await expect(page.getByRole('tablist', { name: 'Signup method' })).toBeVisible();
+    await expect(page.getByText(/private alpha|request alpha access|HYPE referral code/i)).toHaveCount(0);
+    const headers = { Origin: new URL(page.url()).origin };
+    const retired = await request.post('/api/beta-access-request', { data: {}, headers });
+    expect(retired.status()).toBe(410);
+    expect(await retired.json()).toMatchObject({ registrationPath: '/register' });
+    // Older clients may still preflight a code; it cannot decide admission.
+    const legacy = await request.post('/api/referral/validate', { data: { code: 'retired-launch-probe' }, headers });
+    expect(legacy.status()).toBe(200);
+    expect(await legacy.json()).toMatchObject({ valid: true });
+  });
+
   test('registration consent has usable tap targets on narrow screens', async ({ page }) => {
     for (const width of [320, 393]) {
       await page.setViewportSize({ width, height: 852 });

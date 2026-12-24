@@ -151,6 +151,13 @@ test.describe('admin console', () => {
     const ranks = states.map((state) => rank.indexOf(state));
     expect(ranks, 'the board is not ordered worst-first').toEqual([...ranks].sort((a, b) => a - b));
 
+    // Even a verified admin with a registered device cannot mint old admission codes.
+    const oldAdmission = await context.request.post('/api/admin/invite-codes', {
+      headers: { Origin: new URL(page.url()).origin },
+      data: {},
+    });
+    expect(oldAdmission.status()).toBe(410);
+
     expect(failures, 'the console threw in the browser').toEqual([]);
     await context.close();
   });

@@ -32,6 +32,9 @@ const WRITTEN_OUTSIDE_SRC = new Map<string, string>([
   ['Account', 'every column is written by PrismaAdapter (src/lib/auth.ts) from inside @auth/prisma-adapter'],
 ]);
 
+/** Exact fields from retired admission records retained without a schema/data drop. */
+const RETIRED_HISTORY_COLUMNS = new Set(['AccessRequest.decidedBy', 'InviteCode.usedByUserId']);
+
 /** Files whose naming of a column is bookkeeping about it, not use of it. */
 const BOOKKEEPING = [/\/privacy-actions\.ts$/, /\/api\/privacy\/export\/route\.ts$/, /__tests__/];
 
@@ -85,7 +88,12 @@ describe('every column is read or written by something other than erasure and ex
     const sources = [...walk('src'), ...walk('workers')].map((path) => ({ path, text: readFileSync(path, 'utf8') }));
     const candidates = candidateColumns(schema);
     expect(candidates.length, 'the schema parse collected almost no columns — refusing an empty scan').toBeGreaterThan(200);
-    const dead = columnsReadByNothing(schema, sources).filter(({ model }) => !WRITTEN_OUTSIDE_SRC.has(model));
+    for (const name of RETIRED_HISTORY_COLUMNS) {
+      expect(candidates.map(({ model, field }) => `${model}.${field}`)).toContain(name);
+    }
+    const dead = columnsReadByNothing(schema, sources).filter(
+      ({ model, field }) => !WRITTEN_OUTSIDE_SRC.has(model) && !RETIRED_HISTORY_COLUMNS.has(`${model}.${field}`),
+    );
     expect(
       dead.map(({ model, field }) => `${model}.${field}`),
       'each of these is named by nothing but erasure, export or a test: drop the column (park the migration with its count) or record who writes it in WRITTEN_OUTSIDE_SRC',
