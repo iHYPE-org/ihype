@@ -35,7 +35,7 @@ export function PublicAccountControl({ label, signIn, signUp, tooltip }: Props) 
       <button
         ref={trigger}
         type="button"
-        className="nav-a11y-button nav-a11y-button-compact fan-entry-account-button"
+        className="nav-a11y-button nav-a11y-button-compact"
         aria-label={label}
         title={tooltip}
         aria-expanded={open}
