@@ -486,6 +486,13 @@ test.describe('One-page site navigation and privacy', () => {
           await expect(site.locator('#music')).toHaveCount(0);
         }
 
+        // Follow the real public show link with the cookie-free visitor, not
+        // merely its href; title and route must resolve without signing in.
+        await site.locator('#shows').getByRole('link', { name: new RegExp(showTitle) }).click();
+        await expect(visitor).toHaveURL(new RegExp(`/shows/${showSlug}$`));
+        await expect(visitor.getByRole('heading', { level: 1, name: showTitle })).toBeVisible();
+        await visitor.goto(`/site/${profile.slug}`);
+
         await unpublishWebsite(ownerPage);
         await visitor.reload();
         await expect(visitor.locator('.ih-site:visible')).toHaveCount(0);

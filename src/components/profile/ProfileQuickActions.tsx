@@ -15,7 +15,7 @@ export function ProfileQuickActions({ showsHref, showsLabel, children, ownerActi
     <div className="profile-quick-actions">
       <div className="profile-quick-visitor">
         {children}
-        <Link className="profile-quick-show" href={showsHref}>{showsLabel} <span aria-hidden="true">→</span></Link>
+        <Link href={showsHref}>{showsLabel} <span aria-hidden="true">→</span></Link>
       </div>
       {ownerActions && <div className="profile-quick-owner">
         <Link href={ownerActions.editHref}>{ownerActions.editLabel}</Link>
