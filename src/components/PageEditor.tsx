@@ -19,6 +19,7 @@ import { MUSIC_GENRES } from '@/lib/genres';
 import { useI18n } from '@/components/I18nProvider';
 import { LoudnessMeasureButton } from '@/components/LoudnessMeasureButton';
 import { TrackUploadPanel } from '@/components/TrackUploadPanel';
+import './profile-editor-canvas.css';
 import { editorSectionLabel, statBoardHint, statBoardLabel, statOptionLabel } from '@/lib/i18n-enum-labels';
 
 type AvailabilityEntry = { id: string; date: string; note: string | null; kind?: 'TOUR' | 'AVAILABLE' };
@@ -267,6 +268,8 @@ export function PageEditor({ profileId, initialSection, onDirtyChange }: { profi
     ? initialSection as SectionId
     : 'about';
   const [section, setSection] = useState<SectionId>(resolvedInitialSection);
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const editVersion = useRef(0);
   const genreVersion = useRef(0);
@@ -280,7 +283,11 @@ export function PageEditor({ profileId, initialSection, onDirtyChange }: { profi
     return () => { mounted.current = false; };
   }, []);
   function reportDirty() {
-    if (mounted.current) onDirtyChange?.(dirtyMain.current || dirtyGenres.current);
+    if (mounted.current) {
+      const changed = dirtyMain.current || dirtyGenres.current;
+      setDirty(changed);
+      onDirtyChange?.(changed);
+    }
   }
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -652,73 +659,58 @@ export function PageEditor({ profileId, initialSection, onDirtyChange }: { profi
   const preset = getProfileDesignPreset(data.themePreset);
   const accentTone = getProfileAccentTone(data.themeAccentTone);
   const backdropTone = getProfileBackdropTone(data.themeBackdropTone);
+  const openPanel = (id: SectionId) => {
+    const panel = canvasRef.current?.querySelector<HTMLDetailsElement>(`[data-editor-panel=\"${id}\"]`);
+    if (!panel) return;
+    panel.open = true;
+    panel.querySelector('summary')?.focus({ preventScroll: true });
+    panel.scrollIntoView({ block: 'start', behavior: 'auto' });
+  };
 
   return (
-    <div>
-      {/* The inline style is the whole strip; the `page-editor-tabstrip` hook
-          it carried was answered by no stylesheet. */}
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 22 }}>
-        {visibleSections.map((s) => (
-          <button
-            key={s.id}
-            className={section === s.id ? 'sub-tab active' : 'sub-tab'}
-            onClick={() => setSection(s.id)}
-            type="button"
-          >
-            {editorSectionLabel(t, s.label)}
-          </button>
-        ))}
+    <div className="profile-editor-canvas" ref={canvasRef}>
+      <div className="profile-editor-savebar">
+        <div role="status" aria-live="polite">
+          {error || genresError ? <span className="profile-editor-error">{error || genresError}</span> : dirty
+            ? t('pageEditor.unsavedChanges', 'Unsaved changes')
+            : savedAt ? t('pageEditor.saved', 'Saved') : t('pagesHome.editingLabel', 'EDITING')}
+        </div>
+        <button className="settings-btn settings-btn-accent" disabled={saving || genresSaving} onClick={() => { void save(); if (dirtyGenres.current && !genresSaving) void saveGenres(); }} type="button">
+          {saving || genresSaving ? t('pageEditor.saving', 'Saving…') : t('pageEditor.saveChanges', 'Save changes')}
+        </button>
       </div>
-
-      {activeSection === 'appearance' && !isFan && (
-        <div className="sub-panel">
-          <h2>{t('pageStudio.title', 'Page Studio')}</h2>
-          <p>{t('pageStudio.intro', 'Customize your public creator page without changing its navigation or accessibility. Preview the design below, then use Save changes.')}</p>
-          <Field label={t('pageStudio.theme', 'Choose a professionally designed theme')}>
-            <select style={inputStyle} value={data.themePreset ?? 'midnight-neon'} onChange={(e) => set('themePreset', e.target.value)}>
-              {profileDesignPresets.map((item) => <option key={item.id} value={item.id}>{item.label} — {item.description}</option>)}
-            </select>
-          </Field>
-          <Field label={t('pageStudio.accent', 'Accent color')}>
-            <select style={inputStyle} value={data.themeAccentTone ?? 'preset'} onChange={(e) => set('themeAccentTone', e.target.value)}>
-              {profileAccentTones.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-            </select>
-          </Field>
-          <Field label={t('pageStudio.background', 'Background style')}>
-            <select style={inputStyle} value={data.themeBackdropTone ?? 'preset'} onChange={(e) => set('themeBackdropTone', e.target.value)}>
-              {profileBackdropTones.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-            </select>
-          </Field>
-          <Field label={t('pageStudio.typography', 'Typography')}>
-            <select style={inputStyle} value={data.themeFontPreset ?? 'night-broadcast'} onChange={(e) => set('themeFontPreset', e.target.value)}>
-              {profileFontPresets.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-            </select>
-          </Field>
-          <div aria-label={t('pageStudio.previewLabel', 'Live theme preview')} style={{ background: preset.surface, color: preset.text, border: `1px solid ${preset.border}`, borderRadius: 20, padding: 24, marginBottom: 24 }}>
-            <p style={{ color: accentTone.accent ?? preset.accent, fontWeight: 700 }}>{t('pageStudio.previewTitle', 'iHYPE · Creator page preview')}</p>
-            <h3 style={{ margin: '8px 0' }}>{data.name}</h3>
-            <p style={{ color: preset.muted }}>{data.headline || t('pageStudio.previewHeadline', 'Your music. Your identity.')}</p>
-            <div style={{ background: backdropTone.hero ?? preset.hero, padding: 16, borderRadius: 12 }}>{t('pageStudio.previewTabs', 'Music · Events · About')}</div>
-            <p style={{ fontSize: '0.9375rem' }}>{t('pageStudio.previewNote', 'This is a theme preview, not a full mobile/desktop page simulation.')}</p>
+      {!isFan && (
+        <div className="profile-editor-sheet" aria-label={t('pageEditor.draftCanvas', 'Draft page preview')} style={{ background: backdropTone.surface ?? preset.surface, color: preset.text, borderColor: preset.border }}>
+          <button className="profile-editor-artwork" type="button"
+            aria-label={t('pageStudio.hero', 'Hero banner (3:1 recommended)')}
+            onClick={() => openPanel('appearance')}
+            style={{ background: data.heroImage ? `url(${JSON.stringify(data.heroImage)}) center/cover` : backdropTone.hero ?? preset.hero }}>
+            <span>{t('pageEditor.editArtwork', 'Edit artwork')}</span>
+          </button>
+          <div className="profile-editor-identity">
+            <button type="button" className="profile-editor-avatar" aria-label={t('pageStudio.avatar', 'Square avatar (1:1 recommended)')} onClick={() => openPanel('appearance')} style={{ background: data.avatarImage ? `url(${JSON.stringify(data.avatarImage)}) center/cover` : preset.panel }}>
+              {!data.avatarImage && data.name.slice(0, 1)}
+            </button>
+            <button type="button" className="profile-editor-identity-copy" onClick={() => openPanel('about')}>
+              <strong style={{ color: accentTone.accent ?? preset.accent }}>{data.name}</strong>
+              {data.headline && <span>{data.headline}</span>}
+              {data.bio && <span>{data.bio}</span>}
+              <span className="profile-editor-edit-label">{t('pageEditor.editIdentity', 'Edit name, bio and links')}</span>
+            </button>
           </div>
-          <h3>{t('pageStudio.uploadTitle', 'Upload your own artwork')}</h3>
-          <p>{t('pageStudio.uploadGuide', 'Use original artwork you own or have permission to publish. Recommended: wide hero banner 1920 × 640 px (3:1), square avatar/logo 1000 × 1000 px, and room/gallery image 1600 × 900 px. Keep text and faces away from the edges because mobile screens crop images.')}</p>
-          <p>{t('pageStudio.uploadFormats', 'Accepted formats: JPEG, PNG, GIF or WebP. Use sRGB and compress files for fast loading. The upload service validates file size and type; artwork may be cropped to fit the selected layout.')}</p>
-          <ImageField label={t('pageStudio.hero', 'Hero banner (3:1 recommended)')} value={data.heroImage} uploading={uploadingField === 'heroImage'} onUpload={(file) => uploadImage('heroImage', file)} onRemove={() => set('heroImage', null)} />
-          <ImageField label={t('pageStudio.avatar', 'Square avatar (1:1 recommended)')} value={data.avatarImage} uploading={uploadingField === 'avatarImage'} onUpload={(file) => uploadImage('avatarImage', file)} onRemove={() => set('avatarImage', null)} />
-          <ImageField label={t('pageStudio.logo', 'Logo (transparent PNG or WebP recommended)')} value={data.logoImage} uploading={uploadingField === 'logoImage'} onUpload={(file) => uploadImage('logoImage', file)} onRemove={() => set('logoImage', null)} />
-          <h3>{t('pageStudio.aiTitle', 'Ask AI to design your artwork')}</h3>
-          <p>{t('pageStudio.aiGuide', 'Copy this ready-made prompt into your preferred image generator. Upload the resulting image above after checking it meets the specifications.')}</p>
-          <textarea readOnly aria-label={t('pageStudio.aiPrompt', 'Suggested AI artwork prompt')} rows={5} style={inputStyle} value={`Create an original 1920x640 pixel hero banner for an iHYPE creator page named "${data.name}". Style: ${preset.label}. Mood: ${data.headline || 'expressive, contemporary music'}. Make a cinematic composition with a clear center safe area for overlaid interface text. Do not include words, logos, celebrity likenesses or copyrighted characters. Use high contrast and accessible colors. Export as optimized sRGB WebP or PNG.`} />
-          <button className="settings-btn settings-btn-ghost" type="button" onClick={() => {
-            const prompt = `Create original 1920x640 hero artwork for ${data.name}. Style: ${preset.label}. Mood: ${data.headline || 'contemporary music'}. Keep center clear for readable overlay text; no words, logos, celebrities or copyrighted characters. Export optimized sRGB WebP or PNG.`;
-            void navigator.clipboard.writeText(prompt).catch(() => setError('Clipboard unavailable. Select and copy the prompt above.'));
-          }}>{t('pageStudio.copyPrompt', 'Copy AI prompt')}</button>
+          <div className="profile-editor-jump">
+            {visibleSections.filter(item => item.id !== 'about' && item.id !== 'appearance').map(item => (
+              <button key={item.id} type="button" onClick={() => openPanel(item.id)}>{editorSectionLabel(t, item.label)}</button>
+            ))}
+          </div>
+          <p className="profile-editor-preview-note">{t('pageEditor.draftPreviewNote', 'Draft preview of your artwork and identity. Save changes, then View to see the complete published page.')}</p>
         </div>
       )}
 
-      {activeSection === 'about' && (
-        <div className="sub-panel">
+      {visibleSections.some(item => item.id === 'about') && (
+        <details className="profile-editor-panel" data-editor-panel="about" open={activeSection === 'about'}>
+          <summary>{editorSectionLabel(t, 'About')}</summary>
+          <div className="sub-panel">
           <Field label={t('pageEditor.nameLabel', 'Name')}><TextField maxLength={120} onChange={(v) => set('name', v)} value={data.name} /></Field>
           <Field hint={t('pageEditor.headlineHint', 'A short one-liner shown near your name')} label={t('pageEditor.headlineLabel', 'Headline')}>
             <TextField maxLength={180} onChange={(v) => set('headline', v ?? '')} placeholder={t('pageEditor.headlinePlaceholder', 'e.g. Indie rock from Portland')} value={data.headline ?? ''} />
@@ -926,11 +918,56 @@ export function PageEditor({ profileId, initialSection, onDirtyChange }: { profi
               <Field label={t('pageEditor.nowPlayingLabel', 'Now playing / current mood')}><TextField maxLength={240} onChange={(v) => set('nowPlaying', v)} value={data.nowPlaying ?? ''} /></Field>
             </>
           )}
-        </div>
+          </div>
+        </details>
       )}
 
-      {activeSection === 'media' && isArtistOrDj && (
-        <div className="sub-panel">
+      {visibleSections.some(item => item.id === 'appearance') && (
+        <details className="profile-editor-panel" data-editor-panel="appearance" open={activeSection === 'appearance'}>
+          <summary>{editorSectionLabel(t, 'Appearance')}</summary>
+          <div className="sub-panel">
+          <h2>{t('pageStudio.title', 'Page Studio')}</h2>
+          <Field label={t('pageStudio.theme', 'Choose a professionally designed theme')}>
+            <select style={inputStyle} value={data.themePreset ?? 'midnight-neon'} onChange={(e) => set('themePreset', e.target.value)}>
+              {profileDesignPresets.map((item) => <option key={item.id} value={item.id}>{item.label} — {item.description}</option>)}
+            </select>
+          </Field>
+          <Field label={t('pageStudio.accent', 'Accent color')}>
+            <select style={inputStyle} value={data.themeAccentTone ?? 'preset'} onChange={(e) => set('themeAccentTone', e.target.value)}>
+              {profileAccentTones.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+            </select>
+          </Field>
+          <Field label={t('pageStudio.background', 'Background style')}>
+            <select style={inputStyle} value={data.themeBackdropTone ?? 'preset'} onChange={(e) => set('themeBackdropTone', e.target.value)}>
+              {profileBackdropTones.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+            </select>
+          </Field>
+          <Field label={t('pageStudio.typography', 'Typography')}>
+            <select style={inputStyle} value={data.themeFontPreset ?? 'night-broadcast'} onChange={(e) => set('themeFontPreset', e.target.value)}>
+              {profileFontPresets.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+            </select>
+          </Field>
+          <h3>{t('pageStudio.uploadTitle', 'Upload your own artwork')}</h3>
+          <p>{t('pageStudio.uploadGuide', 'Use original artwork you own or have permission to publish. Recommended: wide hero banner 1920 × 640 px (3:1), square avatar/logo 1000 × 1000 px, and room/gallery image 1600 × 900 px. Keep text and faces away from the edges because mobile screens crop images.')}</p>
+          <p>{t('pageStudio.uploadFormats', 'Accepted formats: JPEG, PNG, GIF or WebP. Use sRGB and compress files for fast loading. The upload service validates file size and type; artwork may be cropped to fit the selected layout.')}</p>
+          <ImageField label={t('pageStudio.hero', 'Hero banner (3:1 recommended)')} value={data.heroImage} uploading={uploadingField === 'heroImage'} onUpload={(file) => uploadImage('heroImage', file)} onRemove={() => set('heroImage', null)} />
+          <ImageField label={t('pageStudio.avatar', 'Square avatar (1:1 recommended)')} value={data.avatarImage} uploading={uploadingField === 'avatarImage'} onUpload={(file) => uploadImage('avatarImage', file)} onRemove={() => set('avatarImage', null)} />
+          <ImageField label={t('pageStudio.logo', 'Logo (transparent PNG or WebP recommended)')} value={data.logoImage} uploading={uploadingField === 'logoImage'} onUpload={(file) => uploadImage('logoImage', file)} onRemove={() => set('logoImage', null)} />
+          <h3>{t('pageStudio.aiTitle', 'Ask AI to design your artwork')}</h3>
+          <p>{t('pageStudio.aiGuide', 'Copy this ready-made prompt into your preferred image generator. Upload the resulting image above after checking it meets the specifications.')}</p>
+          <textarea readOnly aria-label={t('pageStudio.aiPrompt', 'Suggested AI artwork prompt')} rows={5} style={inputStyle} value={`Create an original 1920x640 pixel hero banner for an iHYPE creator page named "${data.name}". Style: ${preset.label}. Mood: ${data.headline || 'expressive, contemporary music'}. Make a cinematic composition with a clear center safe area for overlaid interface text. Do not include words, logos, celebrity likenesses or copyrighted characters. Use high contrast and accessible colors. Export as optimized sRGB WebP or PNG.`} />
+          <button className="settings-btn settings-btn-ghost" type="button" onClick={() => {
+            const prompt = `Create original 1920x640 hero artwork for ${data.name}. Style: ${preset.label}. Mood: ${data.headline || 'contemporary music'}. Keep center clear for readable overlay text; no words, logos, celebrities or copyrighted characters. Export optimized sRGB WebP or PNG.`;
+            void navigator.clipboard.writeText(prompt).catch(() => setError('Clipboard unavailable. Select and copy the prompt above.'));
+          }}>{t('pageStudio.copyPrompt', 'Copy AI prompt')}</button>
+          </div>
+        </details>
+      )}
+
+      {visibleSections.some(item => item.id === 'media') && (
+        <details className="profile-editor-panel" data-editor-panel="media" open={activeSection === 'media'}>
+          <summary>{editorSectionLabel(t, 'Media')}</summary>
+          <div className="sub-panel">
           {/* Songs upload lived on the PUBLIC artist page's Tracks tab and
               nowhere in the editor, so the one section named Media held four
               image slots and no music. TrackUploadPanel is the same component,
@@ -1247,11 +1284,14 @@ export function PageEditor({ profileId, initialSection, onDirtyChange }: { profi
             <ImageField label={t('pageEditor.heroBannerLabel', 'Hero banner')} onRemove={() => set('heroImage', null)} onUpload={(f) => uploadImage('heroImage', f)} uploading={uploadingField === 'heroImage'} value={data.heroImage} />
             <ImageField label={t('pageEditor.galleryCoverLabel', 'Gallery cover')} onRemove={() => set('galleryImage', null)} onUpload={(f) => uploadImage('galleryImage', f)} uploading={uploadingField === 'galleryImage'} value={data.galleryImage} />
           </div>
-        </div>
+          </div>
+        </details>
       )}
 
-      {activeSection === 'eventinfo' && isVenue && (
-        <div className="sub-panel">
+      {visibleSections.some(item => item.id === 'eventinfo') && (
+        <details className="profile-editor-panel" data-editor-panel="eventinfo" open={activeSection === 'eventinfo'}>
+          <summary>{editorSectionLabel(t, 'Event Info')}</summary>
+          <div className="sub-panel">
           <Field label={t('pageEditor.addressLabel', 'Address')}><TextField maxLength={240} onChange={(v) => set('addressLine1', v)} value={data.addressLine1 ?? ''} /></Field>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <Field label={t('pageEditor.cityLabel', 'City')}><TextField maxLength={120} onChange={(v) => set('city', v)} value={data.city ?? ''} /></Field>
@@ -1281,22 +1321,28 @@ export function PageEditor({ profileId, initialSection, onDirtyChange }: { profi
           <Field label={t('pageEditor.hoursLabel', 'Hours')}><TextAreaField maxLength={500} onChange={(v) => set('hoursText', v)} rows={3} value={data.hoursText ?? ''} /></Field>
           <Field label={t('pageEditor.parkingDetailsLabel', 'Parking details')}><TextAreaField maxLength={1000} onChange={(v) => set('parkingDetails', v)} rows={3} value={data.parkingDetails ?? ''} /></Field>
           <Field label={t('pageEditor.stayRecommendationsLabel', 'Stay recommendations')}><TextAreaField maxLength={1000} onChange={(v) => set('stayRecommendations', v)} rows={3} value={data.stayRecommendations ?? ''} /></Field>
-        </div>
+          </div>
+        </details>
       )}
 
-      {activeSection === 'contact' && isVenue && (
-        <div className="sub-panel">
+      {visibleSections.some(item => item.id === 'contact') && (
+        <details className="profile-editor-panel" data-editor-panel="contact" open={activeSection === 'contact'}>
+          <summary>{editorSectionLabel(t, 'Contact')}</summary>
+          <div className="sub-panel">
           <Field
             hint={t('pageEditor.contactInfoHint', 'How artists and bookers reach you — email, phone, or whoever handles booking')}
             label={t('pageEditor.contactInfoLabel', 'Booking contact')}
           >
             <TextAreaField maxLength={1000} onChange={(v) => set('contactInfo', v)} placeholder={t('pageEditor.contactInfoPlaceholder', 'booking@yourvenue.com')} rows={4} value={data.contactInfo ?? ''} />
           </Field>
-        </div>
+          </div>
+        </details>
       )}
 
-      {activeSection === 'presskit' && isArtistOrDj && (
-        <div className="sub-panel">
+      {visibleSections.some(item => item.id === 'presskit') && (
+        <details className="profile-editor-panel" data-editor-panel="presskit" open={activeSection === 'presskit'}>
+          <summary>{editorSectionLabel(t, 'Press kit')}</summary>
+          <div className="sub-panel">
           <p className="mmm-editor-lede">
             {t('pageEditor.pressKitIntro', 'Your press kit is a shareable one-pager for bookers, venues, and press — it pulls your name, bio, photos, and upcoming shows automatically, plus everything you add here.')}
           </p>
@@ -1324,11 +1370,14 @@ export function PageEditor({ profileId, initialSection, onDirtyChange }: { profi
           <p className="mmm-editor-note">
             {t('pageEditor.pressKitSaveNote', 'Save your changes first — the press kit page prints cleanly to PDF for sharing.')}
           </p>
-        </div>
+          </div>
+        </details>
       )}
 
-      {activeSection === 'stats' && (
-        <div className="sub-panel">
+      {visibleSections.some(item => item.id === 'stats') && (
+        <details className="profile-editor-panel" data-editor-panel="stats" open={activeSection === 'stats'}>
+          <summary>{editorSectionLabel(t, 'Stats')}</summary>
+          <div className="sub-panel">
           {/* Two Stats sections in one slot. A FAN keeps the "pin up to 4"
               picker, because /app/fans/[slug] renders the pinned tiles and
               that is where the choice shows. An ARTIST or VENUE gets the fixed
@@ -1445,21 +1494,10 @@ export function PageEditor({ profileId, initialSection, onDirtyChange }: { profi
               </div>
             )}
           </div>
-        </div>
+          </div>
+        </details>
       )}
 
-      {error && <p style={{ color: 'var(--accent-text)', fontSize: '0.9375rem', marginTop: 16 }}>{error}</p>}
-      {savedAt && !error && <p style={{ color: 'var(--role-venue)', fontSize: '0.9375rem', fontFamily: 'var(--font-mono)', marginTop: 16 }}>✓ {t('pageEditor.saved', 'Saved')}</p>}
-
-      <button
-        className="settings-btn settings-btn-accent"
-        disabled={saving}
-        onClick={save}
-        style={{ width: '100%', marginTop: 8, padding: '14px', fontSize: '0.9375rem' }}
-        type="button"
-      >
-        {saving ? t('pageEditor.saving', 'Saving…') : t('pageEditor.saveChanges', 'Save changes')}
-      </button>
     </div>
   );
 }

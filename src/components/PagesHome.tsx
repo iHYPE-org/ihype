@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { FollowButton } from '@/components/FollowButton';
+import './profile-editor-canvas.css';
 import { PageEditor } from '@/components/PageEditor';
 import { PageRoleModules } from '@/components/PageRoleModules';
 import { PullToRefresh } from '@/components/PullToRefresh';
@@ -99,7 +100,7 @@ function hexA(hex: string, a: number) {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 }
 
-type Profile = { id: string; slug: string; name: string; type: string; hexId: string; onboardedAt?: string | null; owner?: { username: string | null } };
+type Profile = { id: string; slug: string; name: string; type: string; hexId: string; onboardedAt?: string | null; verified?: boolean; owner?: { username: string | null } };
 type NetProfile = { id: string; slug: string; name: string; type: string; city: string | null; genres: string[] };
 
 type PagesData = {
@@ -464,7 +465,7 @@ export function PagesHome({
             </div>
           ) : (
             <>
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 18 }}>
+              <div className="profile-editor-switcher">
                 {myProfiles.map((p) => {
                   const color = TYPE_COLOR[p.type] ?? 'var(--accent)';
                   const selected = selectedProfile?.id === p.id;
@@ -515,40 +516,21 @@ export function PagesHome({
               </div>
 
               {selectedProfile && (
-                <div style={{
-                  borderRadius: 18, padding: 24, marginBottom: 36,
-                  display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap',
-                  border: `1px solid ${hexA(TYPE_COLOR[selectedProfile.type] ?? 'var(--accent)', 0.3)}`,
-                  background: hexA(TYPE_COLOR[selectedProfile.type] ?? 'var(--accent)', 0.07),
-                }}>
-                  <div style={{
-                    width: 72, height: 72, borderRadius: 9999, flexShrink: 0,
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: '1.75rem', color: 'var(--ink-on-accent)',
-                    background: TYPE_COLOR[selectedProfile.type] ?? 'var(--accent)',
-                  }}>
-                    {selectedProfile.name.charAt(0).toUpperCase()}
-                  </div>
+                <div className="profile-editor-profilebar">
                   <div className="mmm-profiles-card-body">
-                    <div style={{
-                      fontFamily: 'var(--font-mono)', fontSize: '0.6875rem', letterSpacing: '.14em', textTransform: 'uppercase',
-                      marginBottom: 5, color: TYPE_COLOR[selectedProfile.type] ?? 'var(--accent-text)',
-                    }}>
-                      {typeLabel(selectedProfile.type).toUpperCase()} {t('pagesHome.pageSuffix', 'PAGE')}
-                    </div>
-                    <div className="mmm-profiles-card-name">
-                      {selectedProfile.name}
-                    </div>
+                    <div className="mmm-profiles-card-name">{selectedProfile.name}</div>
                     <div className="mmm-profiles-card-handle">
-                      @{selectedProfile.owner?.username ?? selectedProfile.hexId} · iHYPE
+                      {typeLabel(selectedProfile.type)} · {selectedProfile.verified
+                        ? t('payoutSettingsPanel.verified', 'Verified')
+                        : t('pagesHome.notVerified', 'Not verified')}
                     </div>
                   </div>
                   <div style={{
                     display: 'flex', gap: 8, flexWrap: 'wrap',
                     flexShrink: 1, minWidth: 0, maxWidth: '100%',
                   }}>
-                    <Link href={profileRoute(selectedProfile.type, selectedProfile.slug)} style={bGhost} onClick={event => { if (editorDirty && !window.confirm(t('pagesHome.discardEdits', 'You have unsaved changes. Switch pages and discard them?'))) event.preventDefault(); }}>
-                      {t('pagesHome.view', 'View')}
+                    <Link href={profileRoute(selectedProfile.type, selectedProfile.slug)} title={t('pagesHome.view', 'View')} style={bGhost} onClick={event => { if (editorDirty && !window.confirm(t('pagesHome.discardEdits', 'You have unsaved changes. Switch pages and discard them?'))) event.preventDefault(); }}>
+                      {t('pagesHome.viewAsVisitor', 'View as visitor')}
                     </Link>
                     {(selectedProfile.type === 'ARTIST' || selectedProfile.type === 'VENUE') && (
                       <Link href={`/app/me/sites/${selectedProfile.id}`} style={bGhost} onClick={event => { if (editorDirty && !window.confirm(t('pagesHome.discardEdits', 'You have unsaved changes. Switch pages and discard them?'))) event.preventDefault(); }}>
