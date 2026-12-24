@@ -10,7 +10,6 @@ import {
   isTicketingEnabledRuntime,
   isRadioEnabledRuntime,
   areMapsEnabledRuntime,
-  isInviteCodeRequiredRuntime,
   isOutboundEmailEnabledRuntime,
   shouldHideDemoContent,
 } from '@/lib/runtime-flags';
@@ -18,7 +17,7 @@ import { readRuntimeEnv } from '@/lib/runtime-env';
 import { readSigningSecrets } from '@/lib/signing-secrets';
 import { orderSigningSecrets } from '@/lib/signing-secret-order';
 import { isNativePushConfigured } from '@/lib/native-push';
-import { buildAlphaBlockers, evaluateRestoreDrill, parseAutomatedDrillAt } from '@/lib/alpha-readiness';
+import { buildOperationalBlockers, evaluateRestoreDrill, parseAutomatedDrillAt } from '@/lib/alpha-readiness';
 import { getUnpayableBalance } from '@/lib/unpayable-balance';
 import { SHOW_PAYOUTS_LAST_KEY } from '@/lib/show-payouts';
 import { kvGet } from '@/lib/kv';
@@ -76,7 +75,6 @@ export async function getHealthSnapshot() {
       ]);
 
     const [
-      inviteOnlySignup,
       registrationsEnabled,
       uploadsEnabled,
       outboundEmailEnabled,
@@ -86,7 +84,6 @@ export async function getHealthSnapshot() {
       radioEnabled,
       mapsEnabled,
     ] = await Promise.all([
-      isInviteCodeRequiredRuntime(),
       areRegistrationsEnabledRuntime(),
       areUploadsEnabledRuntime(),
       isOutboundEmailEnabledRuntime(),
@@ -110,7 +107,6 @@ export async function getHealthSnapshot() {
       !readRuntimeEnv('ADMIN_DEVICE_SECRET') && 'Set ADMIN_DEVICE_SECRET for protected admin-device registration.',
     ].filter(Boolean) as string[];
     const launchBlockers = [
-      ...(userCount === 0 ? ['Seed launch content so public discovery is not empty.'] : []),
       ...emailReadiness.blockers,
       ...paymentReadiness.blockers,
       ...runtimeBlockers,
@@ -143,12 +139,12 @@ export async function getHealthSnapshot() {
       })
       .catch(() => null);
     /* WHETHER ANYONE CAN BE PAID, beside the figures for whether there is
-       anything to listen to. `buildAlphaBlockers` had no payout condition at
+       anything to listen to. `buildOperationalBlockers` had no payout condition at
        all — not blocking, not reported — on a product whose charter promise is
        that the artist's share of a ticket reaches the act, so the readiness payload could
        read fully ready with every payee unreachable.
 
-       REPORTED, NOT A BLOCKER, and `alphaReadiness.content` is the precedent
+       REPORTED, NOT A BLOCKER, and `operationalReadiness.content` is the precedent
        rather than an analogy: the playable-track count sits there for exactly
        this reason after the owner ruled the doors do not wait for uploads. A
        blocking condition here would be red from the first day at an
@@ -156,7 +152,7 @@ export async function getHealthSnapshot() {
        nobody can clear today — and this repository has twice recorded what a
        permanently-red check does to the instruments behind it.
 
-       So `buildAlphaBlockers` is deliberately NOT given this input. */
+       So `buildOperationalBlockers` is deliberately NOT given this input. */
     const payouts = await getUnpayableBalance().catch(() => ({
       unpayableCents: null,
       unpayablePayees: null,
@@ -182,14 +178,10 @@ export async function getHealthSnapshot() {
       })
       .catch(() => null);
     const restoreDrill = evaluateRestoreDrill(readRuntimeEnv('RESTORE_DRILL_VERIFIED_AT'), Date.now(), automatedDrillAt);
-    const alphaBlockers = buildAlphaBlockers({
+    const operationalBlockers = buildOperationalBlockers({
       administrators: administratorCount,
-      discoverableArtists: discoverableArtistCount,
-      discoverableVenues: discoverableVenueCount,
-      upcomingEvents: upcomingEventCount,
-      inviteOnlySignup,
       restoreDrillReady: restoreDrill.ready,
-      launchBlockers,
+      launchBlockers: [...launchBlockers, ...(!advertisingEnabled ? ['Advertising is paused by the runtime safety switch.'] : [])],
     });
 
     return {
@@ -239,7 +231,7 @@ export async function getHealthSnapshot() {
         nativePush: isNativePushConfigured(),
       },
       safety: {
-        inviteOnlySignup,
+        inviteOnlySignup: false, // Compatibility: public registration is not invitation-gated.
         // The one demo switch: NODE_ENV plus FEATURE_ENABLE_DEMO_LOGINS, read
         // synchronously by every gate. The KV toggles that used to sit beside
         // it here were read by nothing that enforced them (2026-09-06 audit).
@@ -268,9 +260,9 @@ export async function getHealthSnapshot() {
            treating the two as one thing. */
         paymentsDisabledByFlag: paymentReadiness.paymentsDisabledByFlag
       },
-      alphaReadiness: {
-        ready: alphaBlockers.length === 0,
-        blockers: alphaBlockers,
+      operationalReadiness: {
+        ready: operationalBlockers.length === 0,
+        blockers: operationalBlockers,
         administrators: administratorCount,
         restoreDrill,
         content: {

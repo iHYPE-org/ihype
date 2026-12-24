@@ -1,7 +1,6 @@
-# Alpha launch runbook
+# Public launch and continuous development runbook
 
-This is the minimum evidence required before admitting the first external alpha
-cohort. Record the date, operator, environment, and result for every rehearsal.
+This is the operational evidence required for protected public releases. Record the date, operator, environment, and result for every rehearsal.
 Do not put credentials, customer data, or full webhook payloads in this file.
 
 ## Automated gates
@@ -9,14 +8,13 @@ Do not put credentials, customer data, or full webhook payloads in this file.
 1. Run `npm run check`.
 2. Run `npm run build`.
 3. Load production configuration securely and run
-   `npm run check:alpha`. This requires two operational-alert recipients and a
+   `npm run check:launch`. Verify the established alert channel and a
    successful restore-drill timestamp no more than 35 days old.
 4. Run `npm run smoke:production` with the monitoring bearer configured.
 5. Confirm the authorized health response reports:
    - database `ok`;
    - no launch blockers;
-   - `alphaReadiness.ready: true` (two administrators, fresh restore evidence,
-     invite-only registration, and the minimum real-content cohort);
+   - `operationalReadiness.ready: true` (two administrators and fresh restore evidence; content counts are reporting only);
    - no terminally failed notification jobs;
    - no pending notification job older than 30 minutes.
 6. Run `npm run test:e2e:responsive`. It checks every module at 320, 375,
@@ -28,7 +26,7 @@ Do not put credentials, customer data, or full webhook payloads in this file.
 ## Payment and ticket rehearsal
 
 > **The app's money path HAS now executed against test-mode Stripe (2026-09-03),
-> and this warning used to say it never had.** `npm run alpha:walk` against the
+> and this warning used to say it never had.** `npm run launch:walk` against the
 > real Workers build and a scratch PG17 database passed **43 of 44** items with
 > zero failures (41 of 42 on the first run; two items were added the same day —
 > a closed sale being refused rather than charged, and a paid ad spot actually
@@ -112,9 +110,9 @@ effect without a Worker deploy. Environment values are fallbacks only:
 `FEATURE_ENABLE_RADIO`, and `FEATURE_ENABLE_MAPS`. Do not disable webhook or
 refund handling during an incident; those are recovery paths, not new risk.
 
-## Privacy and alpha feedback rehearsal
+## Privacy and feedback rehearsal
 
-- Confirm one-tap alpha feedback includes only module, coarse viewport class,
+- Confirm one-tap feedback includes only module, coarse viewport class,
   coarse platform, app version, and an error reference.
 - Confirm analytics ingest drops query text, paths, content IDs, listening
   history, free-form errors, and coordinates.
@@ -123,16 +121,12 @@ refund handling during an incident; those are recovery paths, not new risk.
 - Confirm the player restores its local queue and position after reload and
   resumes cleanly after a controlled offline/online transition.
 
-## Alpha containment
+## Public launch operations
 
-- Keep invite-only registration enabled.
-- Set initial cohort and daily transaction-value caps.
-- Assign the support and incident contacts for the launch window.
-- Review errors, failed email, abandoned orders, open reports, and queue backlog
-  daily throughout alpha.
-- Before inviting testers, publish at least 5 discoverable artists, 2
-  discoverable venues and 2 upcoming events. (There is no minimum number of
-  tracks — owner, 2026-09-02 — and no DJ-authored show to schedule.)
+- Confirm signup succeeds without an admission code and emergency safety switches still work.
+- Keep existing content, upload, privacy, authorization, and payment safeguards.
+- Track aggregate signups, active members, profiles, content and advertiser campaigns. Review capacity forecasts and actual vendor charges nightly; do not change plans without approval.
+- Report approaching limits and scale/funding lead time to the operators. Content counts are informational, never admission requirements.
 
 ## Native release rehearsal
 

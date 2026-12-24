@@ -15,7 +15,6 @@ import {
 } from '@/components/AuthShared';
 import type { AuthMethod, RegisterStep, RoleOption, SignupVariant } from '@/components/AuthShared';
 import { TurnstileWidget, type TurnstileWidgetHandle } from '@/components/TurnstileWidget';
-import { RequestBetaAccessForm } from '@/components/RequestBetaAccessForm';
 import { useI18n } from '@/components/I18nProvider';
 
 type PasskeyRegistrationOptions = Parameters<typeof startRegistration>[0]['optionsJSON'];
@@ -31,29 +30,24 @@ type PasskeyRegistrationOptions = Parameters<typeof startRegistration>[0]['optio
  * so those callers keep type-checking rather than being silently rewritten.
  */
 export function RegisterScreen({
-  initialRef,
-  inviteOnly = false
+  initialRef
 }: {
   /** The inviting member's HYPE code from `?ref=`, sent with the signup so
    *  the referral is credited (row 513). */
   initialRef?: string;
   initialRole?: RoleOption;
-  inviteOnly?: boolean;
 }) {
   const { t } = useI18n();
   const [authMethod, setAuthMethod] = useState<AuthMethod>('email');
   const [signupVariant, setSignupVariant] = useState<SignupVariant>('email_first');
   const [email, setEmail] = useState('');
   const [acceptedAge, setAcceptedAge] = useState(false);
-  const [inviteCode, setInviteCode] = useState('');
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [company, setCompany] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
-  const [step, setStep] = useState<RegisterStep>(inviteOnly ? 'gate' : 'form');
-  const [gateChecking, setGateChecking] = useState(false);
-  const [gateError, setGateError] = useState('');
+  const [step, setStep] = useState<RegisterStep>('form');
   const [createdAccountId, setCreatedAccountId] = useState('');
   const turnstileRef = useRef<TurnstileWidgetHandle>(null);
   // Holds a pre-fetched WebAuthn challenge so the "Try passkey again" tap can
@@ -114,7 +108,6 @@ export function RegisterScreen({
       email: email.trim() || undefined,
       role,
       isThirteenOrOlder: acceptedAge,
-      inviteCode: inviteOnly ? inviteCode : undefined,
       ref: initialRef || undefined,
       company,
       passkeyFlow: method === 'passkey',
@@ -171,30 +164,6 @@ export function RegisterScreen({
     // explicitly because `resolvePostAuthRedirect` now defaults to the map:
     // that default serves signing IN, and cannot tell the two apart on its own.
     window.location.href = resolvePostAuthRedirect(verifyRes.redirect ?? WELCOME_PATH);
-  }
-
-  async function submitGate(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setGateError('');
-    const code = inviteCode.trim();
-    if (!code) {
-      setGateError(t('authRegister.gateCodeRequired', 'Enter a HYPE referral code to continue.'));
-      return;
-    }
-    setGateChecking(true);
-    try {
-      const result = await postJson<{ valid: boolean; error?: string }>('/api/referral/validate', { code });
-      if (result.valid) {
-        trackSignupFunnel('invite_gate_passed', { role, method: authMethod, step: 'gate', variant: signupVariant });
-        setStep('form');
-      } else {
-        setGateError(result.error ?? t('authRegister.gateCodeNotRecognized', 'That code isn’t recognized. Ask an existing member for their HYPE code.'));
-      }
-    } catch (err) {
-      setGateError(getErrorMessage(err, t('authRegister.gateCodeCheckError', 'Could not check that code. Please try again.')));
-    } finally {
-      setGateChecking(false);
-    }
   }
 
   async function createAccount(event: FormEvent<HTMLFormElement>) {
@@ -317,9 +286,7 @@ export function RegisterScreen({
       eyebrow={t('authRegister.eyebrow', 'JOIN THE SCENE')}
       mode="signup"
       subtitle={
-        step === 'gate'
-          ? t('authRegister.subtitleGate', 'iHYPE is in private alpha. Enter a HYPE referral code from an existing member to continue.')
-          : step === 'passkey'
+        step === 'passkey'
           ? t('authRegister.subtitlePasskey', 'Retry the device prompt or finish with a magic link. Your account is not stranded.')
           : step === 'magic-link-sent'
           ? t('authRegister.subtitleMagicLinkSent', 'Check your inbox for a one-tap link to finish signing in. You can add a passkey later from Settings.')
@@ -327,39 +294,7 @@ export function RegisterScreen({
       }
       title={t('authRegister.title', 'Join your local scene.')}
     >
-      {step === 'gate' ? (
-        <div className="authcard-gate">
-          <div className="authcard-alpha-banner">
-            <strong>{t('authRegister.alphaBannerStrong', 'iHYPE is currently in private alpha.')}</strong> {t('authRegister.alphaBannerBody', 'To keep the alpha small and well-tested, new accounts need a HYPE code from an existing member. Enter one below to continue, or request access and we’ll reach out for the official launch.')}
-          </div>
-          <form onSubmit={submitGate}>
-            <div className="authcard-field">
-              <label htmlFor="authcard-gate-code">{t('authRegister.gateCodeLabel', 'HYPE referral code')}</label>
-              <input
-                id="authcard-gate-code"
-                autoComplete="off"
-                autoFocus
-                onChange={(event) => {
-                  setInviteCode(event.target.value);
-                  if (gateError) setGateError('');
-                }}
-                placeholder={t('authRegister.gateCodePlaceholder', "A member's code or @username")}
-                required
-                type="text"
-                value={inviteCode}
-              />
-            </div>
-            <button className="authcard-btn-primary" disabled={gateChecking} type="submit">
-              {gateChecking ? t('authRegister.checking', 'Checking…') : t('authRegister.continueBtn', 'Continue')}
-            </button>
-          </form>
-          <p className="authcard-privacy-promise">
-            <span aria-hidden="true">◇</span> {t('authRegister.privacyPromise', 'Free forever. We never sell your data.')}
-          </p>
-          {gateError ? <p className="authcard-status authcard-status-error">{gateError}</p> : null}
-          <RequestBetaAccessForm role={role} />
-        </div>
-      ) : step === 'passkey' ? (
+      {step === 'passkey' ? (
         <div className="authcard-passkey-pending">
           <p>{t('authRegister.waitingForPrompt', 'Waiting for your device passkey prompt.')}</p>
           <p className="meta">{t('authRegister.passkeyPromptHint', 'Use Face ID, Touch ID, or your device PIN when prompted.')}</p>
@@ -417,11 +352,6 @@ export function RegisterScreen({
         </div>
       ) : (
         <form onSubmit={createAccount}>
-          {inviteOnly ? (
-            <div className="authcard-gate-confirmed">
-              <span aria-hidden="true">✓</span> {t('authRegister.gateAccepted', 'HYPE code accepted — finish creating your account below.')}
-            </div>
-          ) : null}
           {/* No role picker. Every account starts as a fan; an artist or
               venue page is ADDED afterwards from /pages, which is a real
               working path (POST /api/profiles). Asking at signup made people

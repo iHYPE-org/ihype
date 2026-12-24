@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { buildAlphaBlockers, evaluateRestoreDrill, parseAutomatedDrillAt } from '../alpha-readiness';
+import { buildOperationalBlockers, evaluateRestoreDrill, parseAutomatedDrillAt } from '../alpha-readiness';
 
-describe('alpha readiness', () => {
+describe('operational readiness', () => {
   it('requires recent restore evidence', () => {
     const now = Date.parse('2026-08-01T12:00:00Z');
     expect(evaluateRestoreDrill(undefined, now).ready).toBe(false);
@@ -30,13 +30,9 @@ describe('alpha readiness', () => {
     expect(parseAutomatedDrillAt(0)).toBeNull();
   });
 
-  it('reports human resilience and real-content gaps separately from deployment health', () => {
-    const blockers = buildAlphaBlockers({
+  it('reports human resilience separately from deployment health', () => {
+    const blockers = buildOperationalBlockers({
       administrators: 1,
-      discoverableArtists: 2,
-      discoverableVenues: 1,
-      upcomingEvents: 0,
-      inviteOnlySignup: true,
       restoreDrillReady: false,
     });
 
@@ -49,13 +45,9 @@ describe('alpha readiness', () => {
     expect(blockers.some((b) => /playable/.test(b))).toBe(false);
   });
 
-  it('passes when the alpha cohort and operational evidence are ready', () => {
-    expect(buildAlphaBlockers({
+  it('passes when operational evidence is ready', () => {
+    expect(buildOperationalBlockers({
       administrators: 2,
-      discoverableArtists: 5,
-      discoverableVenues: 2,
-      upcomingEvents: 2,
-      inviteOnlySignup: true,
       restoreDrillReady: true,
     })).toEqual([]);
   });

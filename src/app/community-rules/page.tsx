@@ -14,7 +14,7 @@ export default async function CommunityRulesPage() {
         { title: t('communityRulesPage.respectPeopleTitle', 'Respect people'), body: t('communityRulesPage.respectPeopleBody', 'No harassment, threats, hate, doxxing, impersonation, or targeted abuse of fans, artists, venues, promoters, staff, or volunteers.') },
         { title: t('communityRulesPage.respectSignalTitle', 'Respect the signal'), body: t('communityRulesPage.respectSignalBody', 'Do not use bots, fake accounts, paid manipulation, or hidden incentives to distort hype, rankings, playlists, or recommendations.') },
         { title: t('communityRulesPage.respectVenuesFansTitle', 'Respect venues and fans'), body: t('communityRulesPage.respectVenuesFansBody', 'Event, ticket, safety, accessibility, and venue information should be accurate and corrected quickly when it changes.') },
-        { title: t('communityRulesPage.reportProblemsTitle', 'Report problems'), body: t('communityRulesPage.reportProblemsBody', 'Users should report unsafe content, rights concerns, fraud, impersonation, or ticket issues so admins can review them in the beta console.') }
+        { title: t('communityRulesPage.reportProblemsTitle', 'Report problems'), body: t('communityRulesPage.reportProblemsBody', 'Users should report unsafe content, rights concerns, fraud, impersonation, or ticket issues so admins can review them in the admin console.') }
       ]}
     />
   );

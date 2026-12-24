@@ -335,7 +335,7 @@ async function main() {
   const graphic = readFileSync(GRAPHIC_PATH);
   const adSpot = AD_AUDIO_PATH ? readFileSync(AD_AUDIO_PATH) : null;
 
-  console.log(`\niHYPE alpha acceptance walk`);
+  console.log(`\niHYPE public acceptance walk`);
   console.log(`  target   ${BASE}`);
   console.log(`  song     ${SONG_PATH} (${(song.length / 1024 / 1024).toFixed(2)} MB)`);
   console.log(`  graphic  ${GRAPHIC_PATH} (${(graphic.length / 1024).toFixed(0)} KB)`);
@@ -491,26 +491,10 @@ async function main() {
 
     blockIfSignupThrottled(gated);
 
-    /* Invite-only is the live posture, so the refusal is the correct first
-       answer. Minting a code and retrying is the operator's real path. */
-    if (gated.status === 403 || /invite/i.test(gated.body?.error ?? '')) {
-      const code = `ALPHA-${run.toUpperCase()}`;
-      await prisma.inviteCode.create({ data: { code } });
-      const accepted = await api('/api/register', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ...payload, inviteCode: code }),
-      });
-      ok(accepted, [200, 201]);
-      const created = await prisma.user.findUnique({ where: { email } });
-      assert(created, 'register answered ok but no User row exists');
-      return `invite gate refused an un-coded signup, then a minted code created ${email}`;
-    }
-
     ok(gated, [200, 201]);
     const created = await prisma.user.findUnique({ where: { email } });
     assert(created, 'register answered ok but no User row exists');
-    return `open signup created ${email} (invite gate is OFF on this server)`;
+    return `public signup created ${email} without an admission code`;
   });
 
   // ── 1b. Two members who share a display name ─────────────────────────────
@@ -521,15 +505,13 @@ async function main() {
        never asked for and cannot see. Common names are common. */
     const shared = `Dup Name ${run}`;
     const register = async (email: string) => {
-      const code = `DUP-${randomUUID().slice(0, 8).toUpperCase()}`;
-      await prisma.inviteCode.create({ data: { code } });
       return api('/api/register', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           email, name: shared, role: 'FAN',
           isThirteenOrOlder: true,
-          turnstileToken: 'alpha-walk-token', inviteCode: code,
+          turnstileToken: 'alpha-walk-token',
         }),
       });
     };
@@ -560,8 +542,6 @@ async function main() {
     const names = ["Sarah O'Brien", '李明'];
     const outcomes: string[] = [];
     for (const [index, name] of names.entries()) {
-      const code = `NAME-${randomUUID().slice(0, 8).toUpperCase()}`;
-      await prisma.inviteCode.create({ data: { code } });
       const email = `alpha-name-${index}-${run}@example.com`;
       const result = await api('/api/register', {
         method: 'POST',
@@ -569,7 +549,7 @@ async function main() {
         body: JSON.stringify({
           email, name, role: 'FAN',
           isThirteenOrOlder: true,
-          turnstileToken: 'alpha-walk-token', inviteCode: code,
+          turnstileToken: 'alpha-walk-token',
         }),
       });
       blockIfSignupThrottled(result);
@@ -1928,15 +1908,13 @@ async function main() {
     });
 
     const email = `alpha-referred-${run}@example.com`;
-    const code = `REF-${randomUUID().slice(0, 8).toUpperCase()}`;
-    await prisma.inviteCode.create({ data: { code } });
     const signup = await api('/api/register', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         email, name: `Referred ${run}`, role: 'FAN',
         isThirteenOrOlder: true,
-        turnstileToken: 'alpha-walk-token', inviteCode: code,
+        turnstileToken: 'alpha-walk-token',
         ref: referrerProfile.hexId,
       }),
     });

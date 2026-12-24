@@ -40,8 +40,8 @@ async function checkRegistrationSpam({
 
 /**
  * Resolves a `ref` value (a username, or a Profile.hexId from a personal
- * /invite/[code] link) to the real user behind it. Shared by the referral
- * crediting below and by /api/register's invite-only-signup gate — a
+ * /invite/[code] link) to the real user behind it. Used for referral
+ * crediting below — a
  * personal invite link only ever identifies a real existing account, so
  * unlike an admin-minted InviteCode it's inherently reusable and never
  * "claimed"/consumed.

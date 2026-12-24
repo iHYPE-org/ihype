@@ -521,7 +521,7 @@ export function MmmSettings() {
           )}
           {/* The HYPE link, first (owner, 2026-08-24: "put HYPE link at top —
               it does a lot"). One link, four jobs: shares liked playlists,
-              shares events, invites new members past the alpha gate, and records
+              shares events, helps new members join iHYPE, and records
               the tickets it helps sell (a referral, not a share, since
               2026-09-25). The scoreboard below is
               /api/me/hype-link-stats — every figure a real table, an em dash
@@ -566,7 +566,7 @@ export function MmmSettings() {
                   </a>
                 </div>
                 <p className="settings-invite-note">
-                  {t('settingsPage.hypeLinkNoteTracks', 'Your HYPE link shares liked playlists and events, invites new members past the alpha gate, and records every ticket it helps sell as your referral.')}
+                  {t('settingsPage.hypeLinkNoteTracks', 'Your HYPE link shares liked playlists and events, helps new members join iHYPE, and records every ticket it helps sell as your referral.')}
                 </p>
                 <div className="settings-hype-stats">
                   {([
