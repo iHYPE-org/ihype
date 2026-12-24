@@ -205,6 +205,7 @@ export default async function MmmVenuePage({
 
           <ProfileQuickActions
             showsHref={`/app/venues/${profile.slug}?tab=calendar`}
+            showTab="calendar"
             showsLabel={t('venuesSlugCalendarPage.upcomingShowsHeading', 'Upcoming shows')}
             ownerActions={isOwner ? { editHref: `/app/me/profiles?profile=${profile.id}`, editLabel: t('pagesHome.editPage', 'Edit page'), analyticsHref: `/app/me/venues/${profile.slug}/analytics`, analyticsLabel: t('pageRoleModules.analyticsTitle', 'Analytics') } : undefined}
           ></ProfileQuickActions>
