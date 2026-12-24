@@ -1,8 +1,5 @@
-// Moved verbatim from its former standalone route when Trust & Safety,
-// Transparency, Privacy and Legal were merged into /info. Every Prisma
-// query, the k-anonymity floor and the copy are unchanged — only the
-// route wrapper and page metadata were stripped so this can render as
-// a panel. The old route is now a redirect.
+// Public and signed-in transparency reports share this data-driven panel.
+// The public /info shell provides the compact layout; counts remain aggregate.
 import { formatNumber, formatUsd } from '@/lib/format-locale';
 import '@/app/marketing.css';
 import Link from 'next/link';
@@ -16,10 +13,7 @@ async function readLiveCounts() {
     db.profile.count({ where: { type: 'ARTIST' } }),
     db.show.count({ where: { status: { not: 'CANCELED' } } }),
     db.artistMediaAsset.count(),
-    db.ticketOrder.count({ where: { status: { not: 'VOID' } } }),
-    db.ticketOrder
-      .aggregate({ _sum: { subtotalCents: true }, where: { status: { not: 'VOID' } } })
-      .then((r) => r._sum.subtotalCents ?? 0),
+    db.ticketOrder.aggregate({ _sum: { quantity: true, subtotalCents: true }, where: { status: 'CAPTURED' } }),
   ]);
 }
 
@@ -33,7 +27,7 @@ export async function TransparencyPanel() {
   });
   if (!counts) {
     return (
-      <div className="lp-wrap">
+      <div className="lp-wrap transparency-report">
         <section className="lp-hero">
           <h2 className="lp-hero-h">{t('transparencyPage.heroTitle', 'Transparency report')}</h2>
           <p className="lp-hero-sub" role="status">{t('infoPage.liveStatsUnavailable', 'Live statistics are temporarily unavailable. Please try again later.')}</p>
@@ -42,22 +36,24 @@ export async function TransparencyPanel() {
       </div>
     );
   }
-  const [artistCount, showCount, mediaCount, ticketCount, totalTicketCents] = counts;
-
-  const totalPaidOut = totalTicketCents; // 0% fee means 100% goes to artists
+  const [artistCount, showCount, mediaCount, capturedTickets] = counts;
+  // Count actual captured ticket quantities. Ticket subtotal is not evidence
+  // that an independent venue has disbursed every artist's share.
+  const ticketCount = capturedTickets._sum.quantity ?? 0;
+  const totalTicketCents = capturedTickets._sum.subtotalCents ?? 0;
 
   const STATS = [
-    { label: t('transparencyPage.statArtistsOnPlatform', 'Artists on platform'), val: formatNumber(locale, artistCount), c: 'var(--accent)' },
-    { label: t('transparencyPage.statShowsListed', 'Shows listed'), val: formatNumber(locale, showCount), c: 'var(--role-venue)' },
-    { label: t('transparencyPage.statTracksUploaded', 'Tracks uploaded'), val: formatNumber(locale, mediaCount), c: 'var(--role-fan)' },
-    { label: t('transparencyPage.statTicketsSold', 'Tickets sold'), val: formatNumber(locale, ticketCount), c: 'var(--accent-2)' },
-    { label: t('transparencyPage.statPaidOut', 'Paid out to artists/venues'), val: formatUsd(locale, totalPaidOut, 'auto'), c: 'var(--role-venue)' },
-    { label: t('transparencyPage.statPlatformFee', 'Platform fee taken'), val: '$0', c: 'var(--accent)' },
+    { label: t('transparencyPage.statArtistsOnPlatform', 'Artists on platform'), val: formatNumber(locale, artistCount) },
+    { label: t('transparencyPage.statShowsListed', 'Shows listed'), val: formatNumber(locale, showCount) },
+    { label: t('transparencyPage.statTracksUploaded', 'Tracks uploaded'), val: formatNumber(locale, mediaCount) },
+    { label: t('transparencyPage.statTicketsSold', 'Tickets sold'), val: formatNumber(locale, ticketCount) },
+    { label: t('transparencyPage.statTicketSubtotal', 'Captured ticket subtotal'), val: formatUsd(locale, totalTicketCents, 'auto') },
+    { label: t('transparencyPage.statPlatformFee', 'Platform fee taken'), val: '$0' },
   ];
 
   return (
-    <div className="lp-wrap">
-      <section className="lp-hero" style={{ paddingBottom: '20px' }}>
+    <div className="lp-wrap transparency-report">
+      <section className="lp-hero">
         <p className="lp-hype-eyebrow" style={{ color: 'var(--warning-text)' }}>
           <span
             style={{
@@ -69,33 +65,31 @@ export async function TransparencyPanel() {
               marginRight: 8,
             }}
           />
-          {t('transparencyPage.liveStatsEyebrow', 'LIVE STATS · UPDATED IN REAL TIME')}
+          {t('transparencyPage.liveStatsEyebrow', 'LIVE STATS · CURRENT SNAPSHOT')}
         </p>
         {/* h2, not h1: this panel only ever renders inside a tab of /info,
             whose masthead already carries the page's one h1 and now names the
             document. Two h1s on one page was a defect before that change and
             would be a near-duplicate of the tab title after it. `.lp-hero-h`
             carries the styling, so the element swap changes nothing visually. */}
-        <h2 className="lp-hero-h" style={{ fontSize: 'clamp(2rem, 5vw, 3.5rem)' }}>{t('transparencyPage.heroTitle', 'Transparency report')}</h2>
+        <h2 className="lp-hero-h">{t('transparencyPage.heroTitle', 'Transparency report')}</h2>
         <p className="lp-hero-sub">
-          {t('transparencyPage.heroSub', "Every dollar of ticket revenue goes directly to artists and venues. Here's the proof.")}
+          {t('transparencyPage.heroSub', "Recorded ticket activity and platform numbers. iHYPE takes no platform fee.")}
         </p>
       </section>
-
-      {/* WHO RUNS THIS, before any number. A transparency report that opens on
-          figures answers "how much" and never "who", and "who" is the question
-          a funder, a regulator and Google for Nonprofits all ask first. */}
-      <OrganizationFacts />
 
       {/* Stats grid */}
       <section className="lp-stats" style={{ '--report-columns': 3 } as React.CSSProperties}>
         {STATS.map((s) => (
           <div key={s.label} className="lp-stat">
-            <span className="lp-stat-val" style={{ color: s.c }}>{s.val}</span>
+            <span className="lp-stat-val">{s.val}</span>
             <span className="lp-stat-label">{s.label}</span>
           </div>
         ))}
       </section>
+
+      {/* Keep the nonprofit identity directly after the opening figures. */}
+      <OrganizationFacts />
 
       {/* How this works */}
       <section className="lp-hype-explainer">
