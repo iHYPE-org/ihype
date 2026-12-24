@@ -107,7 +107,7 @@ test.describe('Public application smoke', () => {
       await expect(wrap.getByRole('heading', { level: 1, name: label })).toHaveCount(1);
       await expect(wrap.getByRole('tab', { name: label, exact: true })).toHaveAttribute('aria-selected', 'true');
       await expect(wrap.getByRole('tabpanel', { name: label, exact: true })).toBeVisible();
-      if (tab === 'terms' || tab === 'privacy') await expect(wrap.locator('.legal-updated')).toBeVisible();
+      if (tab === 'terms' || tab === 'privacy') await expect(wrap.getByRole('tabpanel', { name: label, exact: true }).locator('.legal-updated:visible')).toHaveCount(1);
     }
   });
 

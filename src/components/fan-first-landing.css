@@ -51,7 +51,9 @@
 .fan-entry .fan-entry-nav a {
   text-transform: none;
   white-space: normal;
-  min-width: 44px;
+  /* Leave a cushion above the 44px floor for fractional layout. */
+  min-width: 48px;
+  min-height: 48px;
   max-width: 100%;
   overflow-wrap: anywhere;
   text-align: center;
