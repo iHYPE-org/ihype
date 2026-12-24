@@ -685,8 +685,10 @@ test.describe('Music · Map · Me shell', () => {
         const geometry = await full.evaluate(el => {
           const rect = el.getBoundingClientRect();
           const body = el.querySelector('.mmm-full-scroll')!;
-          return { width: rect.width, height: rect.height, scroll: el.scrollWidth - el.clientWidth, bodyScroll: body.scrollWidth - body.clientWidth };
+          return { top: rect.top, left: rect.left, width: rect.width, height: rect.height, scroll: el.scrollWidth - el.clientWidth, bodyScroll: body.scrollWidth - body.clientWidth };
         });
+        expect(Math.abs(geometry.top)).toBeLessThanOrEqual(2);
+        expect(Math.abs(geometry.left)).toBeLessThanOrEqual(2);
         expect(Math.abs(geometry.width - viewport.width)).toBeLessThanOrEqual(2);
         expect(Math.abs(geometry.height - viewport.height)).toBeLessThanOrEqual(2);
         expect(geometry.scroll).toBeLessThanOrEqual(1);
@@ -694,6 +696,20 @@ test.describe('Music · Map · Me shell', () => {
         expect((await full.getByRole('button', { name: 'Shrink back to the mini player' }).boundingBox())?.height).toBeGreaterThanOrEqual(44);
       }
       await page.setViewportSize({ width: 320, height: 600 });
+      await full.evaluate(el => {
+        (el as HTMLElement).style.setProperty('--mmm-safe-top', '36px');
+        (el as HTMLElement).style.setProperty('--mmm-safe-bottom', '28px');
+      });
+      const safeGeometry = await full.evaluate(el => ({
+        closeTop: el.querySelector('.mmm-full-back')!.getBoundingClientRect().top,
+        bodyBottom: el.querySelector('.mmm-full-scroll')!.getBoundingClientRect().bottom,
+      }));
+      expect(safeGeometry.closeTop).toBeGreaterThanOrEqual(36);
+      expect(safeGeometry.bodyBottom).toBeLessThanOrEqual(573);
+      await full.evaluate(el => {
+        (el as HTMLElement).style.removeProperty('--mmm-safe-top');
+        (el as HTMLElement).style.removeProperty('--mmm-safe-bottom');
+      });
       await page.evaluate(() => { document.documentElement.style.fontSize = '150%'; });
       await expect.poll(async () => full.evaluate(el => {
         const body = el.querySelector('.mmm-full-scroll')!;

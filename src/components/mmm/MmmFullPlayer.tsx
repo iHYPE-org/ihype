@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { MmmPlayerTrack } from '@/components/mmm/MmmShell';
 import { TrackLyrics } from '@/components/TrackLyrics';
 import { useI18n } from '@/components/I18nProvider';
@@ -358,9 +359,12 @@ export function MmmFullPlayer({
   );
 
   // Never a placeholder track: with nothing playing there is nothing to expand.
-  if (!open || !track) return null;
+  if (!open || !track || typeof document === 'undefined') return null;
 
-  return (
+  // The shell frame is transformed to center the desktop map. Fixed
+  // descendants are therefore clipped to that frame, not the viewport.
+  // Portal the overlay only; React context and shared media stay mounted.
+  return createPortal(
     <div aria-label={t('mmmFullPlayer.nowPlaying', 'Now playing')} aria-modal="true" className="mmm-full mmm-immersive" role="dialog" ref={dialogRef} data-mode={mode}>
       <header className="mmm-immersive-header">
         <button aria-label={t('mmmFullPlayer.shrink', 'Shrink back to the mini player')} title={t('mmmFullPlayer.close', 'Close')} className="mmm-full-back" onClick={collapse} ref={closeRef} type="button">
@@ -617,6 +621,6 @@ export function MmmFullPlayer({
 
         </section>
       </div>
-    </div>
+    </div>, document.body
   );
 }

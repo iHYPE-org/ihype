@@ -3,6 +3,11 @@
  * audio element stays mounted in the provider. No browser fullscreen API
  * is needed: fixed positioning fills only the currently available viewport. */
 .mmm-full.mmm-immersive {
+  --mmm-safe-top: var(--safe-top, env(safe-area-inset-top, 0px));
+  --mmm-safe-bottom: env(safe-area-inset-bottom, 0px);
+  box-sizing: border-box;
+  height: 100vh;
+  height: 100dvh;
   min-width: 0;
   background: radial-gradient(ellipse at 50% 25%, rgba(var(--accent-rgb), .10), transparent 65%), var(--walnut-2);
 }
