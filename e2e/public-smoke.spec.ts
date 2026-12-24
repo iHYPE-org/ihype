@@ -75,9 +75,9 @@ test.describe('Public application smoke', () => {
     ]);
     const sectionNav = landing.getByRole('navigation', { name: 'Explore iHYPE' });
     const links = sectionNav.getByRole('link');
-    await expect(links).toHaveText(['Transparency', 'Mission', 'Advertise', 'Trust & Safety', 'Terms and privacy', 'The Charter', 'DMCA']);
+    await expect(links).toHaveText(['Advertise', 'Mission', 'Transparency']);
     expect(await links.evaluateAll((elements) => elements.map((link) => link.getAttribute('href')))).toEqual([
-      '/info?tab=transparency', '/mission', '/advertise', '/info?tab=trust', '/info?tab=terms', '/info?tab=charter', '/info?tab=dmca',
+      '/advertise', '/mission', '/info?tab=transparency',
     ]);
     await expect(landing.locator('.fan-entry-legal')).toHaveText('© 2026 iHYPE');
     await expect(landing.locator('.fan-entry-legal a')).toHaveCount(0);
@@ -93,7 +93,10 @@ test.describe('Public application smoke', () => {
       const response = await page.goto(path);
       expect(response?.status(), path).toBeLessThan(400);
       const shell = page.locator('.fan-entry');
-      await expect(shell.getByRole('navigation', { name: 'Explore iHYPE' }).getByRole('link')).toHaveText(['Transparency', 'Mission', 'Advertise', 'Trust & Safety', 'Terms and privacy', 'The Charter', 'DMCA']);
+      const nav = shell.getByRole('navigation', { name: 'Explore iHYPE' });
+      await expect(nav.getByRole('link')).toHaveCount(3);
+      const centered = nav.locator('[data-carousel-position="center"] a');
+      await expect(centered).toHaveText(path === '/info?tab=transparency' ? 'Transparency' : path === '/advertise' ? 'Advertise' : 'Mission');
       const trigger = shell.getByRole('button', { name: 'Account', exact: true });
       await expect(trigger).toHaveAttribute('aria-expanded', 'false');
       await trigger.click();
@@ -205,6 +208,52 @@ test.describe('Public application smoke', () => {
     await expect(page).toHaveURL(/\/register(?:\?|$)/);
   });
 
+  test('the three-choice carousel loops in both directions and supports swipes', async ({ page }) => {
+    test.setTimeout(90_000);
+    const paths = ['/mission', '/info?tab=transparency', '/info?tab=trust', '/info?tab=terms', '/info?tab=charter', '/info?tab=dmca', '/advertise'];
+    await page.setViewportSize({ width: 393, height: 852 });
+    await page.goto('/');
+    const rail = page.getByRole('navigation', { name: 'Explore iHYPE' });
+    const center = rail.locator('[data-carousel-position="center"] a');
+    const next = rail.locator('[data-carousel-position="next"] a');
+    const previous = rail.locator('[data-carousel-position="previous"] a');
+    await expect(center).toHaveText('Mission');
+    for (const path of [...paths.slice(1), paths[0]]) {
+      await expect(next).toHaveAttribute('href', path);
+      await next.click();
+      await expect(page).toHaveURL(new URL(path, page.url()).href);
+      await expect(center).toHaveAttribute('href', path);
+      await expect(center).toHaveAttribute('aria-current', 'page');
+    }
+    for (const path of [...paths.slice(1).reverse(), paths[0]]) {
+      await expect(previous).toHaveAttribute('href', path);
+      await previous.click();
+      await expect(page).toHaveURL(new URL(path, page.url()).href);
+      await expect(center).toHaveAttribute('href', path);
+    }
+    // A real pointer swipe must cross the cycle boundary without activating
+    // the link the pointer happens to land on.
+    const box = await rail.locator('ul').boundingBox();
+    expect(box).not.toBeNull();
+    const y = box!.y + box!.height / 2;
+    await page.mouse.move(box!.x + 70, y);
+    await page.mouse.down();
+    await page.mouse.move(box!.x + box!.width - 70, y, { steps: 8 });
+    await page.mouse.up();
+    await expect(page).toHaveURL(/\/advertise$/);
+    await expect(center).toHaveText('Advertise');
+    await page.mouse.move(box!.x + box!.width - 70, y);
+    await page.mouse.down();
+    await page.mouse.move(box!.x + 70, y, { steps: 8 });
+    await page.mouse.up();
+    await expect(page).toHaveURL(/\/mission$/);
+    await expect(center).toHaveText('Mission');
+    await center.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page).toHaveURL(/\/info\?tab=transparency$/);
+    await expect(center).toHaveText('Transparency');
+  });
+
   test('public Transparency starts content immediately after compact navigation, including large text', async ({ page }) => {
     // Set the saved preference before the application bootstrap or hydration
     // runs, so a previous provider cannot overwrite the requested setting.
@@ -230,12 +279,18 @@ test.describe('Public application smoke', () => {
         expect(headingBox!.y - tabsBox!.y - tabsBox!.height, `report heading gap at ${width}px / ${textScale}× text`).toBeLessThan(88);
         expect(headingBox!.y).toBeLessThan(540);
         const account = page.getByRole('button', { name: 'Account', exact: true });
-        // The one gray strip must scroll internally, not break long labels
-        // into pieces. Verify the whole text occupies one line at both scales.
+        // The active choice remains exactly centered, with the adjacent
+        // choices on either side. Labels never split mid-word; side labels
+        // can ellipsize at extreme sizes and remain full accessible names.
         const rail = tabs.locator('ul');
-        expect(await rail.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
+        const center = rail.locator('[data-carousel-position="center"] a');
+        const centerBox = await center.boundingBox();
+        expect(centerBox).not.toBeNull();
+        expect(Math.abs(centerBox!.x + centerBox!.width / 2 - width / 2)).toBeLessThanOrEqual(1);
+        await expect(center).toHaveText('Transparency');
+        await expect(tabs.getByRole('link')).toHaveCount(3);
         for (const link of await tabs.getByRole('link').all()) {
-          expect(await link.evaluate((node) => {
+          expect(await link.locator('span').evaluate((node) => {
             const range = new Range();
             range.selectNodeContents(node);
             return range.getClientRects().length;
