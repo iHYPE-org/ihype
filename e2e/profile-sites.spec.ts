@@ -14,7 +14,7 @@ test.skip(!canSeedSession(), 'Site builder requires scratch Postgres and workerd
 
 async function setProfileFields(
   profileId: string,
-  fields: { contactInfo?: string; discoverable?: boolean },
+  fields: { contactInfo?: string; discoverable?: boolean; capacity?: number; roomType?: string; addressLine1?: string; hoursText?: string },
 ) {
   const prisma = new PrismaClient({
     adapter: new PrismaPg({ connectionString: databaseUrl() }),
@@ -234,6 +234,32 @@ test.describe('One-page site navigation and privacy', () => {
     } finally {
       await venueContext.close();
       await visitorContext.close();
+    }
+  });
+
+  test('venue details remain hidden until the owner enables and publishes them', async ({ browser }) => {
+    const ownerContext = await browser.newContext();
+    const guestContext = await browser.newContext();
+    try {
+      const venue = await signedIn(ownerContext, 'details-venue', 'VENUE', true);
+      await setProfileFields(venue.id, { capacity: 250, roomType: 'Listening room', addressLine1: '10 Music Street', hoursText: 'Doors at 7' });
+      const owner = await ownerContext.newPage();
+      await owner.goto(`/app/me/sites/${venue.id}`);
+      await publishWebsite(owner);
+      const guest = await guestContext.newPage();
+      await guest.goto(`/site/${venue.slug}`);
+      await expect(guest.locator('#venueSpecs')).toHaveCount(0);
+      await owner.getByRole('checkbox', { name: 'Show section: Venue details' }).check();
+      await publishWebsite(owner);
+      await guest.reload();
+      const details = guest.locator('#venueSpecs');
+      await expect(details).toContainText('250');
+      await expect(details).toContainText('Listening room');
+      await expect(details).toContainText('10 Music Street');
+      await expect(details.getByRole('link', { name: /Find on map/ })).toHaveAttribute('href', /openstreetmap\.org/);
+    } finally {
+      await ownerContext.close();
+      await guestContext.close();
     }
   });
 
