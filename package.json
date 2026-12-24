@@ -116,8 +116,8 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@capacitor/cli": "8.7.1",
-    "@next/bundle-analyzer": "^16.5.2",
-    "@playwright/test": "^1.66.0",
+    "@next/bundle-analyzer": "^16.5.3",
+    "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.4",
@@ -126,14 +126,14 @@
     "chrome-launcher": "^1.2.3",
     "dotenv": "^18.0.10",
     "glob": "^15.0.9",
-    "lighthouse": "^13.9.0",
+    "lighthouse": "^13.9.1",
     "prisma": "7.10.1",
     "puppeteer-core": "26.3.0",
     "tsx": "^4.23.16",
     "typescript": "^6.0.3",
-    "vite": "^8.4.4",
+    "vite": "^8.4.5",
     "vitest": "^5.1.2",
-    "wrangler": "^4.175.0"
+    "wrangler": "^4.176.1"
   },
   "overrides": {
     "undici": "^7.30.1",
