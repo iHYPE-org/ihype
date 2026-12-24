@@ -215,33 +215,43 @@ function InfoTabs({ trustPanel, transparencyPanel }: InfoTabsProps) {
       </div>
 
       <style>{`
-        .legal-wrap { max-width: 760px; margin: 0 auto; padding: 1.5rem 2rem 6rem; }
+        .legal-wrap { max-width: 820px; margin: 0 auto; padding: 16px 24px 4rem; }
         @media (max-width: 480px) {
-          .legal-wrap { padding: 1rem 1.1rem 4rem; }
+          .legal-wrap { padding: 12px 12px 4rem; }
         }
         .legal-updated { font-size: 0.9375rem; color: var(--ink-2); line-height: 1.75; margin-bottom: 0; }
         /* Reads before any policy text, so it is not inside the reading
            measure below — a caveat about the whole page, not a section of one. */
         .legal-trans-notice { border: 1px solid var(--line); border-radius: var(--radius-card, 18px); background: rgba(var(--surface-tint-rgb),.04); padding: 14px 16px; margin-bottom: 2rem; }
         .legal-trans-notice p { font-size: 0.9375rem; color: var(--ink-2); line-height: 1.6; margin: 0; }
-        /* Wraps rather than scrolls. This was overflow-x:auto with
-           width:fit-content, written when there were four tabs; at six it
-           overflows inside the shell's content column and the browser draws a
-           native horizontal scrollbar — unthemed, and the only one on the
-           page. The mobile block below already hid that bar, so the defect
-           only ever showed at desktop widths. Wrapping means the strip cannot
-           scroll at any width, so there is nothing to hide. */
-        .legal-seg { display: flex; flex-wrap: wrap; gap: 4px; border-radius: 12px; border: 1px solid var(--line); max-width: 100%; width: 100%; padding: 4px; margin-bottom: 2.5rem; box-sizing: border-box; }
-        .legal-seg-btn { flex: 1 1 auto; padding: 9px 20px; border: none; border-radius: 9px; background: transparent; color: var(--ink-2); font-family: var(--f-d, 'Bricolage Grotesque', sans-serif); font-weight: 800; font-size: 0.9375rem; cursor: pointer; transition: all .15s; white-space: nowrap; }
-        @media (max-width: 480px) {
-          .legal-seg { width: 100%; border-radius: 10px; }
-          /* Six tabs at phone width wrap onto two or three rows rather than
-             being squeezed into six ~60px columns, which overlapped the
-             labels into an unreadable smear. The scrollbar-hiding rules that
-             used to live here are gone with the scrolling. */
-          .legal-seg-btn { flex: 1 1 auto; padding: 10px 12px; font-size: 0.9375rem; line-height: 1.25; text-align: center; white-space: nowrap; min-height: 44px; display: flex; align-items: center; justify-content: center; }
+        /* A deliberate grid, not a large padded card. Terms spans the two
+           mobile columns; all five targets stay readable and keyboard-operable. */
+        .legal-seg { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; width: 100%; padding: 0; margin: 0 0 16px; box-sizing: border-box; }
+        .legal-seg-btn { min-width: 0; min-height: 48px; padding: 6px 8px; border: 1px solid var(--hair-100); border-radius: var(--radius-card, 18px); background: var(--bg); color: var(--ink-2); font-family: var(--f-d); font-weight: 650; font-size: 0.9375rem; cursor: pointer; transition: color .15s, background .15s, border-color .15s; white-space: normal; overflow-wrap: anywhere; line-height: 1.25; display: flex; align-items: center; justify-content: center; text-align: center; }
+        @media (max-width: 640px) {
+          .legal-seg { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+          #legal-tab-terms { grid-column: 1 / -1; }
         }
-        .legal-seg-btn.active { background: rgba(var(--accent-rgb),.1); color: var(--accent-text); }
+        .legal-seg-btn.active { background: rgba(var(--accent-rgb),.08); border-color: var(--accent-text); color: var(--accent-text); font-weight: 750; }
+        @media (prefers-reduced-motion: reduce) { .legal-seg-btn { transition: none; } }
+        html.a11y-reduce-motion .legal-seg-btn { transition: none; }
+        /* /info nests the shared marketing panels. Remove the double hero
+           padding/gap here only, not from the standalone public pages. */
+        .legal-wrap .lp-wrap { padding: 0; gap: 24px; }
+        .legal-wrap .lp-hero { padding: 0; gap: 8px; }
+        .legal-wrap .lp-hero-h { font-size: clamp(1.75rem, 5vw, 2.6rem); margin: 0; line-height: 1.1; }
+        .legal-wrap .lp-hero-sub { margin: 0; }
+        .legal-wrap .lp-hype-eyebrow { margin: 0; }
+        .legal-wrap .org-facts { margin: 0; }
+        .legal-wrap .lp-stats { margin: 0; }
+        .legal-wrap .transparency-report .lp-stats { gap: 8px; }
+        .legal-wrap .transparency-report .lp-stat { padding: 12px; border: 1px solid var(--hair-100); border-radius: var(--radius-card, 18px); background: var(--bg-2); min-width: 0; }
+        .legal-wrap .transparency-report .lp-stat-val { font-size: clamp(1.5rem, 5vw, 2.4rem); font-weight: 800; font-variant-numeric: tabular-nums; color: var(--ink); }
+        .legal-wrap .transparency-report .lp-stat-label { font-size: 0.9375rem; line-height: 1.4; }
+        .legal-wrap .transparency-report .lp-stat:first-child .lp-stat-val,
+        .legal-wrap .transparency-report .lp-stat:last-child .lp-stat-val { color: var(--accent-text); }
+        .legal-wrap .lp-hype-explainer { padding: 16px 0; }
+        .legal-wrap .lp-footer-cta { padding: 16px 0; }
         .legal-doc { display: none; }
         .legal-doc.active { display: block; }
         /* A READING MEASURE, on the four documents that are prose.

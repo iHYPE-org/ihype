@@ -232,7 +232,7 @@ export function useAccessibilitySettings(): AccessibilityContextValue {
   return ctx ?? { settings: defaultSettings, updateSetting: () => {}, resetSettings: () => {} };
 }
 
-export function AccessibilityControls({ inline = false }: { inline?: boolean } = {}) {
+export function AccessibilityControls({ inline = false, compact = false }: { inline?: boolean; compact?: boolean } = {}) {
   const { t } = useI18n();
   const panelId = useId();
   const [isOpen, setIsOpen] = useState(inline);
@@ -374,11 +374,19 @@ export function AccessibilityControls({ inline = false }: { inline?: boolean } =
         aria-label={t('accessibilityControls.openAriaLabel', 'Open accessibility preferences')}
         aria-controls={panelId}
         aria-expanded={isOpen}
-        className="nav-a11y-button"
+        className={`nav-a11y-button${compact ? " nav-a11y-button-compact" : ""}`}
         onClick={() => setIsOpen((current) => !current)}
         type="button"
       >
-        {t('accessibilityControls.menuLabel', 'Accessibility')}{activeCount ? ` (${activeCount})` : ''}
+        {compact ? (
+          <>
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="4" r="2" />
+              <path d="M4 8.5 12 10l8-1.5M12 10v4.5M8 21l4-6.5 4 6.5" />
+            </svg>
+            {activeCount > 0 && <span className="nav-a11y-active-dot" aria-hidden="true" />}
+          </>
+        ) : <>{t('accessibilityControls.menuLabel', 'Accessibility')}{activeCount ? ` (${activeCount})` : ''}</>}
       </button>
 
       {isOpen ? panel : null}
