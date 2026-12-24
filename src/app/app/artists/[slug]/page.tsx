@@ -355,7 +355,7 @@ export default async function MmmArtistPage({
           </div>
 
           <ProfileQuickActions
-            showsHref="?tab=tour#tunerpanel-tour"
+            showsHref={`/app/artists/${profile.slug}?tab=tour`}
             showsLabel={t('venuesSlugCalendarPage.upcomingShowsHeading', 'Upcoming shows')}
             ownerActions={isOwner ? { editHref: `/app/me/profiles?profile=${profile.id}`, editLabel: t('pagesHome.editPage', 'Edit page'), analyticsHref: `/app/me/artists/${profile.slug}/analytics`, analyticsLabel: t('pageRoleModules.analyticsTitle', 'Analytics') } : undefined}
           >

@@ -188,7 +188,7 @@ test('profile quick actions link to the actual role calendar and real released m
   const quick = hero.locator('.profile-quick-actions');
   const play = quick.getByRole('button', { name: /^Play E2E Station Track$/ });
   await expect(play).toBeVisible();
-  await expect(quick.getByRole('link', { name: 'Upcoming shows' })).toHaveAttribute('href', /\?tab=tour#tunerpanel-tour$/);
+  await expect(quick.getByRole('link', { name: 'Upcoming shows' })).toHaveAttribute('href', /\?tab=tour$/);
   await expect(quick.getByRole('link', { name: 'Analytics' })).toHaveCount(0);
   expect((await play.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   await play.click();
@@ -197,6 +197,7 @@ test('profile quick actions link to the actual role calendar and real released m
   await expect(quick.getByRole('button', { name: /^Play/ })).toHaveCount(0);
   await expect(quick.getByRole('link', { name: 'Upcoming shows' })).toBeVisible();
   await quick.getByRole('link', { name: 'Upcoming shows' }).click();
+  await expect(page).toHaveURL(/\?tab=calendar$/);
   await expect(page.locator('#tunerpanel-calendar:visible')).toBeVisible();
   await page.goto(`/app/artists/${show.artistSlug}`);
   await expect(quick.getByRole('button', { name: /^Play/ })).toHaveCount(0);
