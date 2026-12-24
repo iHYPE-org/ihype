@@ -217,3 +217,9 @@
 }
 @media (min-width: 641px) { .ih-site-bottom-player { padding-block-end: calc(12px + env(safe-area-inset-bottom)); } }
 
+
+.ih-site-venue-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 12px; }
+.ih-site-venue-details div { padding: 16px; border-radius: 12px; background: var(--site-card); overflow-wrap: anywhere; }
+.ih-site-venue-details dt { color: var(--site-muted); }
+.ih-site-venue-details dd { margin: 4px 0 0; font-weight: 700; }
+

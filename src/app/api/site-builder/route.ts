@@ -18,7 +18,7 @@ export async function GET(request: Request) {
   if (!profileId) return NextResponse.json({ error: 'Select an artist or venue.' }, { status: 400 });
   const profile = await withDbRetry(() => db.profile.findUnique({
     where: { id: profileId },
-    select: { id: true, ownerId: true, slug: true, name: true, type: true, headline: true, bio: true, aboutContent: true, merchUrl: true, merchContent: true, heroImage: true, verificationStatus: true, discoverable: true, siteConfig: true },
+    select: { id: true, ownerId: true, slug: true, name: true, type: true, headline: true, bio: true, aboutContent: true, merchUrl: true, merchContent: true, heroImage: true, verificationStatus: true, discoverable: true, siteConfig: true, capacity: true, roomType: true, addressLine1: true, city: true, stateRegion: true, country: true, postalCode: true, hoursText: true },
   }));
   if (!profile || !['ARTIST', 'VENUE'].includes(profile.type)) {
     return NextResponse.json({ error: 'Artist or venue not found.' }, { status: 404 });
@@ -158,3 +158,4 @@ export async function PATCH(request: Request) {
     ...(warning ? { warning } : {}),
   }, { headers: { 'Cache-Control': 'private, no-store' } });
 }
+
