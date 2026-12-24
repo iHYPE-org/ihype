@@ -24,9 +24,14 @@ test.describe('Public application smoke', () => {
     await expect(page).toHaveURL(/\/register(?:\?|$)/);
     await expect(page.getByRole('tablist', { name: 'Signup method' })).toBeVisible();
     await expect(page.getByText(/private alpha|request alpha access|HYPE referral code/i)).toHaveCount(0);
-    const retired = await request.post('/api/beta-access-request', { data: {} });
+    const headers = { Origin: new URL(page.url()).origin };
+    const retired = await request.post('/api/beta-access-request', { data: {}, headers });
     expect(retired.status()).toBe(410);
     expect(await retired.json()).toMatchObject({ registrationPath: '/register' });
+    // Older clients may still preflight a code; it cannot decide admission.
+    const legacy = await request.post('/api/referral/validate', { data: { code: 'retired-launch-probe' }, headers });
+    expect(legacy.status()).toBe(200);
+    expect(await legacy.json()).toMatchObject({ valid: true });
   });
 
   test('registration consent has usable tap targets on narrow screens', async ({ page }) => {
