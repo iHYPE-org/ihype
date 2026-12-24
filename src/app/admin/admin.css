@@ -791,3 +791,31 @@
   .ops-main .admin-health-grid,
   .ops-main .admin-metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* The command center must not clip metric labels or put review links in a
+   nested scrolling surface on a narrow phone. Keep the shared admin rows. */
+.admin-oversight .admin-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.admin-oversight .admin-list-row > :is(a, span, strong) {
+  min-width: 0;
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+.admin-oversight .admin-list-row > a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+@media (max-width: 600px) {
+  .ops-main .admin-oversight.admin-console-panel .admin-list {
+    max-height: none;
+    overflow-y: visible;
+  }
+  .admin-oversight .admin-list-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

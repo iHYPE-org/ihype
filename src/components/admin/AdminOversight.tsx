@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { db } from '@/lib/db';
-import { getBetaMetrics } from '@/lib/beta-metrics';
+import { countDistinctActiveUsers } from '@/lib/beta-metrics';
 import { demoUserEmails } from '@/lib/runtime-flags';
 import { readLiveness } from '@/lib/admin-routine-data';
 import { readValue } from '@/lib/read-list';
@@ -20,8 +20,8 @@ function usd(value: number | null) {
 export async function AdminOversight({ health }: { health: Awaited<ReturnType<typeof getHealthSnapshot>> }) {
   const now = new Date();
   const since30 = new Date(now.getTime() - 30 * 86400000);
-  const [growth, demos, nightly, restore, verifications, reports, ads, support, privacy] = await Promise.all([
-    getBetaMetrics().catch(() => null),
+  const since7 = new Date(now.getTime() - 7 * 86400000);
+  const [demos, nightly, restore, verifications, reports, ads, support, privacy] = await Promise.all([
     readValue(db.user.findMany({ where: { email: { in: demoUserEmails } }, select: { id: true } })),
     readLiveness('nightly-walk'),
     readLiveness('restore-drill'),
@@ -43,6 +43,9 @@ export async function AdminOversight({ health }: { health: Awaited<ReturnType<ty
 
   const exclude = demos?.map(demo => demo.id);
   const content = exclude === undefined ? null : await Promise.all([
+    readValue(db.user.count({ where: { id: { notIn: exclude } } })),
+    readValue(db.user.count({ where: { id: { notIn: exclude }, createdAt: { gte: since7 } } })),
+    readValue(countDistinctActiveUsers(since7, exclude)),
     readValue(db.profile.count({ where: { type: 'ARTIST', verificationStatus: 'VERIFIED', ownerId: { notIn: exclude } } })),
     readValue(db.profile.count({ where: { type: 'VENUE', verificationStatus: 'VERIFIED', ownerId: { notIn: exclude } } })),
     readValue(db.advertiserAccount.count({ where: { userId: { notIn: exclude } } })),
@@ -57,23 +60,23 @@ export async function AdminOversight({ health }: { health: Awaited<ReturnType<ty
     readValue(db.ad.count({ where: { advertiserId: { notIn: exclude }, status: 'APPROVED', startsAt: { lte: now }, endsAt: { gt: now } } })),
     readValue(db.ad.count({ where: { advertiserId: { notIn: exclude }, settledAt: { gte: since30 }, settledChargedCents: null } })),
   ]);
-  const [artists, venues, advertisers, tracks, videos, bytes, bytes30, revenue, activeAds, unknownRevenue] = content ?? [null, null, null, null, null, null, null, null, null, null] as const;
+  const [totalUsers, signups7d, weeklyActiveUsers, artists, venues, advertisers, tracks, videos, bytes, bytes30, revenue, activeAds, unknownRevenue] = content ?? [null, null, null, null, null, null, null, null, null, null, null, null, null] as const;
   const payloadBytes = bytes === null ? null : bytes._sum.fileSizeBytes ?? 0;
   const recentBytes = bytes30 === null ? null : bytes30._sum.fileSizeBytes ?? 0;
 
   const queues: ReviewQueue[] = [
-    { label: 'Privacy requests', owner: 'Privacy / support', href: '/admin?tab=support#support-requests', priority: 0, count: privacy?._count._all ?? null, oldest: privacy?._min.createdAt ?? null, targetHours: 168 },
+    { label: 'Privacy requests', owner: 'Privacy / support', href: '/admin/tickets/support?status=OPEN&queue=privacy', priority: 0, count: privacy?._count._all ?? null, oldest: privacy?._min.createdAt ?? null, targetHours: 168 },
     { label: 'Content reports', owner: 'Trust & safety', href: '/admin/moderation', priority: 1, count: reports?._count._all ?? null, oldest: reports?._min.createdAt ?? null, targetHours: 72 },
     { label: 'Identity verifications', owner: 'Creator support', href: '/admin/review?tab=verifications', priority: 2, count: verifications?._count._all ?? null, oldest: verifications?._min.verificationSubmittedAt ?? null, targetHours: 48 },
-    { label: 'Advertising review', owner: 'Advertising', href: '/admin/ads', priority: 3, count: ads?._count._all ?? null, oldest: ads?._min.createdAt ?? null, targetHours: 48 },
-    { label: 'Other support requests', owner: 'Support', href: '/admin?tab=support#support-requests', priority: 4, count: support?._count._all ?? null, oldest: support?._min.createdAt ?? null, targetHours: 168 },
+    { label: 'Advertising review', owner: 'Advertising', href: '/admin/ads?status=PENDING', priority: 3, count: ads?._count._all ?? null, oldest: ads?._min.createdAt ?? null, targetHours: 48 },
+    { label: 'Other support requests', owner: 'Support', href: '/admin/tickets/support?status=OPEN&queue=other', priority: 4, count: support?._count._all ?? null, oldest: support?._min.createdAt ?? null, targetHours: 168 },
   ];
   const liveness = (value: Awaited<ReturnType<typeof readLiveness>>) =>
     value.kind === 'ran' ? new Date(value.at).toISOString() : value.kind === 'stale' ? 'Missing recent evidence' : 'Unverified';
   const ops = health.status === 'ok' ? health.operationalReadiness : null;
 
   return (
-    <section className="panel admin-console-panel" data-testid="admin-oversight" aria-labelledby="ops-heading">
+    <section className="panel admin-console-panel admin-oversight" data-testid="admin-oversight" aria-labelledby="ops-heading">
       <h2 id="ops-heading">Operations command center</h2>
       <p className="meta">Read-only snapshot at <time dateTime={now.toISOString()}>{now.toISOString()}</time>. Owners are responsibility areas, not individual assignments.</p>
       <div className="admin-list">
@@ -100,9 +103,9 @@ export async function AdminOversight({ health }: { health: Awaited<ReturnType<ty
       <h3>Growth and capacity</h3>
       <div className="admin-list">
         {[
-          ['Registered member records', count(growth?.totalUsers ?? null)],
-          ['Signups in 7 days', count(growth?.signups7d ?? null)],
-          ['Members active in 7 days', count(growth?.weeklyActiveUsers ?? null)],
+          ['Registered member records', count(totalUsers)],
+          ['Signups in 7 days', count(signups7d)],
+          ['Members active in 7 days', count(weeklyActiveUsers)],
           ['Verified artist profiles', count(artists)], ['Verified venue profiles', count(venues)],
           ['Advertiser accounts', count(advertisers)], ['Published tracks', count(tracks)],
           ['Published ready videos', count(videos)], ['Recorded active ad terms', count(activeAds)],

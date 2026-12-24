@@ -127,7 +127,7 @@ test.describe('admin console', () => {
     await expect(oversight).toBeVisible();
     await expect(oversight.getByRole('heading', { name: 'Operations command center' })).toBeVisible();
     await expect(oversight.getByRole('list', { name: 'Prioritized review queues' }).getByRole('listitem')).toHaveCount(5);
-    await expect(oversight.getByRole('link', { name: 'Privacy requests' })).toHaveAttribute('href', '/admin?tab=support#support-requests');
+    await expect(oversight.getByRole('link', { name: 'Privacy requests' })).toHaveAttribute('href', '/admin/tickets/support?status=OPEN&queue=privacy');
     await expect(oversight.getByText('Projected additional track payload (60 days)')).toBeVisible();
     await expect(oversight.getByText('Vendor spending, quota headroom and 60-day funding risk: unverified.')).toBeVisible();
 
@@ -165,6 +165,34 @@ test.describe('admin console', () => {
       data: {},
     });
     expect(oldAdmission.status()).toBe(410);
+
+    const desktop = page.viewportSize();
+    await page.setViewportSize({ width: 393, height: 852 });
+    await expect.poll(async () => oversight.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+    expect((await oversight.getByRole('link', { name: 'Privacy requests' }).boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    if (desktop) await page.setViewportSize(desktop);
+
+    // The deep link must reach the full oldest-first queue, not only the six
+    // recent support records on the console. No real action is executed.
+    const privacyFixture = await prisma.supportRequest.create({
+      data: { type: 'PRIVACY_DELETION', subject: 'Synthetic deletion review', details: 'QA fixture only', status: 'OPEN', priority: 'HIGH', createdAt: new Date('2000-01-01T00:00:00Z') },
+    });
+    const supportFixture = await prisma.supportRequest.create({
+      data: { type: 'GENERAL', subject: 'Synthetic general support', details: 'QA fixture only', status: 'OPEN', priority: 'NORMAL', createdAt: new Date('2000-01-01T00:00:00Z') },
+    });
+    try {
+      await page.getByTestId('admin-oversight').getByRole('link', { name: 'Privacy requests' }).click();
+      await expect(page.getByRole('navigation', { name: 'Support queue categories' }).getByRole('link', { name: 'Privacy requests' })).toHaveAttribute('aria-current', 'page');
+      await expect(page.getByText('Synthetic deletion review')).toBeVisible();
+      await expect(page.getByText('Synthetic general support')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Execute erasure' }).first()).toBeVisible();
+      await page.getByRole('navigation', { name: 'Support queue categories' }).getByRole('link', { name: 'Other support' }).click();
+      await expect(page.getByText('Synthetic general support')).toBeVisible();
+      await expect(page.getByText('Synthetic deletion review')).toHaveCount(0);
+    } finally {
+      await prisma.supportRequest.deleteMany({ where: { id: { in: [privacyFixture.id, supportFixture.id] } } });
+      await prisma.$disconnect();
+    }
 
     expect(failures, 'the console threw in the browser').toEqual([]);
     await context.close();
