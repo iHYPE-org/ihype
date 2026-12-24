@@ -100,7 +100,7 @@ function hexA(hex: string, a: number) {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 }
 
-type Profile = { id: string; slug: string; name: string; type: string; hexId: string; onboardedAt?: string | null; verified?: boolean; owner?: { username: string | null } };
+type Profile = { id: string; slug: string; name: string; type: string; hexId: string; onboardedAt?: string | null; verificationStatus?: 'UNVERIFIED' | 'PENDING' | 'VERIFIED' | 'REJECTED'; owner?: { username: string | null } };
 type NetProfile = { id: string; slug: string; name: string; type: string; city: string | null; genres: string[] };
 
 type PagesData = {
@@ -520,7 +520,7 @@ export function PagesHome({
                   <div className="mmm-profiles-card-body">
                     <div className="mmm-profiles-card-name">{selectedProfile.name}</div>
                     <div className="mmm-profiles-card-handle">
-                      {typeLabel(selectedProfile.type).toUpperCase()} {t('pagesHome.pageSuffix', 'PAGE')} · {selectedProfile.verified
+                      {typeLabel(selectedProfile.type).toUpperCase()} {t('pagesHome.pageSuffix', 'PAGE')} · {selectedProfile.verificationStatus === 'VERIFIED'
                         ? t('payoutSettingsPanel.verified', 'Verified')
                         : t('pagesHome.notVerified', 'Not verified')}
                     </div>

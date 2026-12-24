@@ -673,7 +673,7 @@ export function PageEditor({ profileId, initialSection, onDirtyChange }: { profi
         <div role="status" aria-live="polite">
           {error || genresError ? <span className="profile-editor-error">{error || genresError}</span> : dirty
             ? t('pageEditor.unsavedChanges', 'Unsaved changes')
-            : savedAt ? t('pageEditor.saved', 'Saved') : t('pagesHome.editingLabel', 'EDITING')}
+            : (savedAt || genresSavedAt) ? t('pageEditor.saved', 'Saved') : t('pagesHome.editingLabel', 'EDITING')}
         </div>
         <button className="settings-btn settings-btn-accent" disabled={saving || genresSaving} onClick={() => { void save(); if (dirtyGenres.current && !genresSaving) void saveGenres(); }} type="button">
           {saving || genresSaving ? t('pageEditor.saving', 'Saving…') : t('pageEditor.saveChanges', 'Save changes')}
