@@ -35,7 +35,7 @@
 @media (max-width: 768px) {
   .adaptive-site-header.is-app .adaptive-site-header-spacer { display: none; }
   .adaptive-site-header.is-app .site-nav-links { flex: 1 1 auto; }
-  .adaptive-site-header.is-app .site-nav-link { flex: 1 1 0; padding-inline: 4px; }
+  .adaptive-site-header.is-app .site-nav-link { flex: 1 1 auto; padding-inline: 4px; }
   .adaptive-site-header.is-app .app-menu-logo { min-width: 44px; }
 }
 html:has(.adaptive-site-header.is-app[data-nav-collapsed='true']) {
