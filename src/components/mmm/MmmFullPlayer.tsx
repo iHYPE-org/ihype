@@ -363,7 +363,7 @@ export function MmmFullPlayer({
   return (
     <div aria-label={t('mmmFullPlayer.nowPlaying', 'Now playing')} aria-modal="true" className="mmm-full mmm-immersive" role="dialog" ref={dialogRef} data-mode={mode}>
       <header className="mmm-immersive-header">
-        <button aria-label={t('mmmFullPlayer.shrink', 'Shrink back to the mini player')} className="mmm-full-back" onClick={collapse} ref={closeRef} type="button">
+        <button aria-label={t('mmmFullPlayer.close', 'Shrink back to the mini player')} className="mmm-full-back" onClick={collapse} ref={closeRef} type="button">
           <svg aria-hidden="true" fill="none" height="22" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24" width="22">
             <path d="M6 9l6 6 6-6" />
           </svg>
