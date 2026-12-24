@@ -520,7 +520,7 @@ export function PagesHome({
                   <div className="mmm-profiles-card-body">
                     <div className="mmm-profiles-card-name">{selectedProfile.name}</div>
                     <div className="mmm-profiles-card-handle">
-                      {typeLabel(selectedProfile.type)} · {selectedProfile.verified
+                      {typeLabel(selectedProfile.type).toUpperCase()} {t('pagesHome.pageSuffix', 'PAGE')} · {selectedProfile.verified
                         ? t('payoutSettingsPanel.verified', 'Verified')
                         : t('pagesHome.notVerified', 'Not verified')}
                     </div>

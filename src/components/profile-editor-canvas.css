@@ -26,7 +26,7 @@
 .profile-editor-panel .settings-btn { min-height: 44px; white-space: normal; }
 .profile-editor-profilebar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 0; margin-bottom: 12px; border-bottom: 1px solid var(--hair-100); }
 .profile-editor-profilebar .mmm-profiles-card-body { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
-.profile-editor-profilebar a, .profile-editor-profilebar button { white-space: normal !important; }
+.profile-editor-profilebar a, .profile-editor-profilebar button { white-space: normal !important; min-height: 44px; display: inline-flex; align-items: center; }
 .profile-editor-switcher { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 140px),1fr)); gap: 8px; margin-bottom: 12px; }
 .profile-editor-switcher > [role=button] { min-height: 48px; min-width: 0; overflow-wrap: anywhere; }
 .profile-editor-switcher > [role=button] > div { min-width: 0; }

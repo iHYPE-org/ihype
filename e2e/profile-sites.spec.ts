@@ -591,7 +591,7 @@ test('My Pages is a single scrolling visual canvas and preserves the profile dra
   const headline = page.getByPlaceholder('e.g. Indie rock from Portland');
   await headline.fill('Live draft headline');
   await expect(canvas.locator('.profile-editor-sheet')).toContainText('Live draft headline');
-  await expect(canvas.getByRole('status')).toContainText('Unsaved changes');
+  await expect(canvas.locator('.profile-editor-savebar').getByRole('status')).toContainText('Unsaved changes');
   await canvas.getByRole('button', { name: 'Hero banner (3:1 recommended)' }).click();
   await expect(canvas.locator('[data-editor-panel="appearance"]')).toHaveAttribute('open', '');
   await expect(headline).toHaveValue('Live draft headline');

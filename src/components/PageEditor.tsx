@@ -703,7 +703,7 @@ export function PageEditor({ profileId, initialSection, onDirtyChange }: { profi
               <button key={item.id} type="button" onClick={() => openPanel(item.id)}>{editorSectionLabel(t, item.label)}</button>
             ))}
           </div>
-          <p className="profile-editor-preview-note">{t('pageEditor.draftPreviewNote', 'Draft preview of your artwork and identity. Save changes, then View to see the complete published page.')}</p>
+          <p className="profile-editor-preview-note">{t('pageEditor.draftPreviewNote', 'Draft preview of your artwork and identity. Save changes, then View as visitor to see the complete published page.')}</p>
         </div>
       )}
 
@@ -731,7 +731,7 @@ export function PageEditor({ profileId, initialSection, onDirtyChange }: { profi
                   {MUSIC_GENRES.map((g) => <option key={g} value={g} />)}
                 </datalist>
                 {/* Genres save through their own endpoint, so they keep their own
-                    button — "Save changes" at the bottom does not carry them. */}
+                    button for individual saves — the sticky Save action includes dirty genres. */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 8 }}>
                   <button className="settings-btn settings-btn-ghost" disabled={genresSaving} onClick={saveGenres} type="button">
                     {genresSaving ? t('pageEditor.saving', 'Saving…') : t('pageEditor.saveGenres', 'Save genres')}
