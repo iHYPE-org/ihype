@@ -19,6 +19,30 @@ test.describe('Public application smoke', () => {
     expect(hydrationErrors, 'public auth surfaces should hydrate without React mismatches').toEqual([]);
   });
 
+  test('registration consent has usable tap targets on narrow screens', async ({ page }) => {
+    for (const width of [320, 393]) {
+      await page.setViewportSize({ width, height: 852 });
+      await page.goto('/register');
+      const methods = page.getByRole('tablist', { name: 'Signup method' });
+      for (const method of [/Magic link/, /Passkey/]) {
+        await methods.getByRole('tab', { name: method }).click();
+        const checkbox = page.getByRole('checkbox', { name: /I attest that I am 13/ });
+        const consentLinks = page.locator('.authcard-consent a');
+        await expect(checkbox).toBeVisible();
+        await expect(checkbox).not.toBeChecked();
+        await expect(consentLinks).toHaveCount(3);
+        for (const target of [checkbox, ...await consentLinks.all()]) {
+          await expect(target).toBeVisible();
+          const box = await target.boundingBox();
+          expect(box, `tap target at ${width}px`).not.toBeNull();
+          expect(box!.height, `tap target height at ${width}px`).toBeGreaterThanOrEqual(44);
+          expect(box!.width, `tap target width at ${width}px`).toBeGreaterThanOrEqual(44);
+        }
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      }
+    }
+  });
+
   test('the home alias enters canonical MMM and anonymous MMM requires login', async ({ page }) => {
     await page.goto('/home');
     await expect(page).toHaveURL(/\/login(?:\?|$)/, { timeout: 20_000 });
