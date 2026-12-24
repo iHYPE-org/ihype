@@ -17,7 +17,7 @@ import { getLocale } from '@/lib/i18n/server';
 import { formatCalendarDay, formatDate, formatDoorTime, formatNumber } from '@/lib/format-locale';
 import { notFound } from 'next/navigation';
 import { db } from '@/lib/db';
-import { siteHeroImage, siteHeroPosition, siteGraphicKey, siteVideoEmbed, activeSiteFeatures, readProfileSiteConfig, readSiteWorkspace, isSafeSiteContactUrl, isSafeSiteUrl, isPublicSiteEligible, orderedSiteSections, resolveSitePrimaryAction, profileSiteShareCard, siteSectionLabels, type SiteSectionId } from '@/lib/profile-site';
+import { siteHeroImage, siteHeroPosition, siteGraphicKey, siteVideoEmbed, activeSiteFeatures, readProfileSiteConfig, readSiteWorkspace, isSafeSiteContactUrl, isSafeSiteUrl, parseHousePlaylistUrl, isPublicSiteEligible, orderedSiteSections, resolveSitePrimaryAction, profileSiteShareCard, siteSectionLabels, type SiteSectionId } from '@/lib/profile-site';
 import { shouldHideDemoContent, isDemoUser } from '@/lib/runtime-flags';
 import { SiteVideoPlayer } from './SiteVideoPlayer';
 import './site.css';
@@ -122,6 +122,12 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
   const venueAddress = profile.addressLine1 ? [profile.addressLine1, profile.city, profile.stateRegion, profile.postalCode, profile.country].filter(Boolean).join(', ') : '';
   const merchUrl = isSafeSiteUrl(profile.merchUrl) ? profile.merchUrl : null;
 
+  const playlist = profile.type === 'VENUE' && site.sections.housePlaylist ? parseHousePlaylistUrl(site.housePlaylistUrl) : null;
+  const availableHousePlaylist = playlist?.kind === 'ihype'
+    ? await db.fanPlaylist.findFirst({ where: { id: playlist.id, userId: profile.ownerId, isPublic: true }, select: { id: true } })
+    : playlist;
+  const housePlaylistHref = availableHousePlaylist ? playlist?.href : undefined;
+
   const visible: Record<SiteSectionId, boolean> = {
     about: Boolean(about),
     shows: events.length > 0,
@@ -135,6 +141,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
     request: site.sections.request,
     hype: site.sections.hype,
     pitch: profile.type === 'VENUE' && site.sections.pitch,
+    housePlaylist: Boolean(housePlaylistHref),
     venueSpecs: profile.type === 'VENUE' && site.sections.venueSpecs && Boolean(profile.capacity != null || profile.roomType || profile.hoursText || venueAddress),
   };
   const order = orderedSiteSections(site.sectionOrder, profile.type).filter((id) => visible[id]);
@@ -315,6 +322,13 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
                     </Link>
                   )}
                 </details>
+              )}
+              {id === 'housePlaylist' && housePlaylistHref && (
+                <>
+                  <h2>{siteSectionLabels.housePlaylist}</h2>
+                  <p className="ih-site-copy">Hear the music this venue wants to share.</p>
+                  <a className="ih-site-button" href={housePlaylistHref} target="_blank" rel="noopener noreferrer">{playlist?.kind === 'ihype' ? 'Open playlist (iHYPE account required) ↗' : 'Open playlist ↗'}</a>
+                </>
               )}
               {id === 'venueSpecs' && (
                 <>

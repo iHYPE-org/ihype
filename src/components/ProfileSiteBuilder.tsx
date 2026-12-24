@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useI18n } from '@/components/I18nProvider';
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
-import { DEFAULT_SITE_CONFIG, DEFAULT_SITE_FRAME, SITE_GRAPHIC_FIELD, isSafeSiteContactUrl, isSafeSiteUrl, orderedSiteSections, moveSiteSection, siteBackgroundImage, siteVideoEmbed, siteHasChanges, profileSiteShareCard, publishSiteSection, sitePreviewAudiences, siteSectionLabels, siteHeroLayouts, sitePrimaryActions, siteThemes, type SiteAction, type SiteConfig, type SiteFrame, type SiteGraphicTarget, type SiteSectionId } from '@/lib/profile-site';
+import { DEFAULT_SITE_CONFIG, DEFAULT_SITE_FRAME, SITE_GRAPHIC_FIELD, isSafeSiteContactUrl, isSafeSiteUrl, parseHousePlaylistUrl, orderedSiteSections, moveSiteSection, siteBackgroundImage, siteVideoEmbed, siteHasChanges, profileSiteShareCard, publishSiteSection, sitePreviewAudiences, siteSectionLabels, siteHeroLayouts, sitePrimaryActions, siteThemes, type SiteAction, type SiteConfig, type SiteFrame, type SiteGraphicTarget, type SiteSectionId } from '@/lib/profile-site';
 import { SiteStarterLayouts } from '@/components/SiteStarterLayouts';
 import { SiteMediaSettings } from '@/components/SiteMediaSettings';
 import { SiteBackgroundSelect } from '@/components/SiteBackgroundSelect';
@@ -131,6 +131,10 @@ export function ProfileSiteBuilder({ profileId, profiles }: { profileId: string;
       setError(t('siteBuilder.invalidSiteContact', 'Use an HTTPS address, a valid email link, or a phone link for Contact us.'));
       return;
     }
+    if (editsContent && submittedSite.housePlaylistUrl.trim() && !parseHousePlaylistUrl(submittedSite.housePlaylistUrl)) {
+      setError(t('siteBuilder.invalidHousePlaylist', 'Use a Spotify playlist or iHYPE playlist address.'));
+      return;
+    }
     if (editsContent && submittedSite.links.some(link => !link.label.trim() || !isSafeSiteUrl(link.url.trim()))) {
       setError(t('siteBuilder.invalidExternalLink', 'Give each link a label and a full HTTPS address, or remove the unfinished link.'));
       return;
@@ -192,6 +196,7 @@ export function ProfileSiteBuilder({ profileId, profiles }: { profileId: string;
   const autoSave = useEffectEvent(() => {
     // Keep half-entered text visible until the form can be saved.
     if ((site.contactUrl.trim() && !isSafeSiteContactUrl(site.contactUrl.trim()))
+      || (site.housePlaylistUrl.trim() && !parseHousePlaylistUrl(site.housePlaylistUrl))
       || site.links.some(link => !link.label.trim() || !isSafeSiteUrl(link.url.trim()))
       || site.videoLinks.some(link => !link.trim() || !siteVideoEmbed(link.trim()))) return;
     void saveSite('draft', false, undefined, undefined, true);
@@ -648,6 +653,7 @@ export function ProfileSiteBuilder({ profileId, profiles }: { profileId: string;
           onUploadBackground={uploadBackground}
           onRemoveBackground={removeBackground}
           onContactChange={contactUrl => setSite(current => ({ ...current, contactUrl }))}
+          onHousePlaylistChange={value => setSite(current => ({ ...current, housePlaylistUrl: value }))}
           onLinksChange={(links) => setSite(current => ({ ...current, links }))}
         />
       </div>
