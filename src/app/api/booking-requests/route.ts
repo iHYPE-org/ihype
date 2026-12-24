@@ -62,7 +62,13 @@ export async function GET(request: Request) {
     }),
   ]);
 
-  return NextResponse.json({ received, sent });
+  // Requests do not currently record which profile a sender chose. A venue
+  // pitch can come from an artist or a listener, so do not attach the sender's
+  // unrelated venue profile to it. The inbox will show their account name.
+  const inbox = received.map(item => item.toProfile.type === 'VENUE'
+    ? { ...item, fromUser: { ...item.fromUser, profiles: [] } }
+    : item);
+  return NextResponse.json({ received: inbox, sent });
 }
 
 export async function POST(request: Request) {
