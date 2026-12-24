@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
+import { PLAYER_NAVIGATION_RESCUE_EVENT } from '@/lib/player-navigation-recovery';
 import './profile-quick-actions.css';
 
 type OwnerActions = { editHref: string; editLabel: string; analyticsHref: string; analyticsLabel: string };
@@ -36,7 +37,7 @@ export function ProfileQuickActions({ shows, showsLabel, emptyLabel, unavailable
       if (window.location.pathname !== new URL(href, window.location.origin).pathname) {
         // Same one-shot notification as the header rescue. The live player
         // owns the recovery snapshot; this component never handles its data.
-        window.dispatchEvent(new CustomEvent('ihype-player-navigation-rescue', { detail: href }));
+        window.dispatchEvent(new CustomEvent(PLAYER_NAVIGATION_RESCUE_EVENT, { detail: href }));
         window.location.assign(href);
       }
     }, 1200);

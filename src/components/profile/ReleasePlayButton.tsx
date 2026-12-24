@@ -41,7 +41,7 @@ export function ReleasePlayButton({ track, rows, label, variant = 'row' }: { tra
       type="button"
     >
       <span aria-hidden="true">{playing ? '❚❚' : '▶︎'}</span>
-      {variant === 'hero' && <span>{actionLabel}</span>}
+      {variant === 'hero' && <span>{playing ? t('globalMediaPlayer.pause', 'Pause') : t('globalMediaPlayer.play', 'Play')}</span>}
     </button>
   );
 }

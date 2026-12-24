@@ -297,6 +297,7 @@ export function MmmFullPlayer({
         <TrackLyrics
           key={addTarget?.mediaId ?? track.title}
           mediaId={addTarget?.mediaId ?? ''}
+          showUnavailable
           currentTime={currentTime}
           onSeek={seekTo}
           cover={
@@ -469,9 +470,9 @@ export function MmmFullPlayer({
           </form>
         ) : null}
 
-        {queue.length > 0 && (
-          <div className="mmm-full-list">
-            <p className="mmm-queue-eyebrow">{t('mmmFullPlayer.upNext', 'Up next')}</p>
+        <div aria-label={t('mmmFullPlayer.upNext', 'Up next')} className="mmm-full-list" role="region">
+            <p className="mmm-queue-eyebrow">{t('mmmFullPlayer.upNext', 'Up next')} ({queue.length})</p>
+            {queue.length === 0 && <p className="mmm-full-meta">{t('playerQueuePanel.queueEmpty', 'Queue is empty.')}</p>}
             {queue.map((item, index) => (
               <button
                 className="mmm-queue-row"
@@ -484,8 +485,7 @@ export function MmmFullPlayer({
                 <span className="mmm-queue-artist">{item.artist}</span>
               </button>
             ))}
-          </div>
-        )}
+        </div>
 
         {history.length > 0 && (
           <div className="mmm-full-list" data-played="">
