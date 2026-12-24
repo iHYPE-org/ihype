@@ -7,12 +7,12 @@ import { formatNumber, formatUsd } from '@/lib/format-locale';
 import '@/app/marketing.css';
 import Link from 'next/link';
 import { db } from '@/lib/db';
+import { log } from '@/lib/logger';
 import { OrganizationFacts } from './OrganizationFacts';
 import { getServerI18n } from '@/lib/i18n/server';
 
-export async function TransparencyPanel() {
-  const { locale, t } = await getServerI18n();
-  const [artistCount, showCount, mediaCount, ticketCount, totalTicketCents] = await Promise.all([
+async function readLiveCounts() {
+  return Promise.all([
     db.profile.count({ where: { type: 'ARTIST' } }),
     db.show.count({ where: { status: { not: 'CANCELED' } } }),
     db.artistMediaAsset.count(),
@@ -21,6 +21,28 @@ export async function TransparencyPanel() {
       .aggregate({ _sum: { subtotalCents: true }, where: { status: { not: 'VOID' } } })
       .then((r) => r._sum.subtotalCents ?? 0),
   ]);
+}
+
+export async function TransparencyPanel() {
+  const { locale, t } = await getServerI18n();
+  // A report outage must not take down the legal documents or navigation.
+  // Keep failures observable and never substitute fabricated zero counts.
+  const counts = await readLiveCounts().catch((error: unknown) => {
+    log.error('[info/transparency]', { errorName: error instanceof Error ? error.name : 'UnknownError' }, 'Live report unavailable');
+    return null;
+  });
+  if (!counts) {
+    return (
+      <div className="lp-wrap">
+        <section className="lp-hero">
+          <h2 className="lp-hero-h">{t('transparencyPage.heroTitle', 'Transparency report')}</h2>
+          <p className="lp-hero-sub" role="status">{t('infoPage.liveStatsUnavailable', 'Live statistics are temporarily unavailable. Please try again later.')}</p>
+        </section>
+        <OrganizationFacts />
+      </div>
+    );
+  }
+  const [artistCount, showCount, mediaCount, ticketCount, totalTicketCents] = counts;
 
   const totalPaidOut = totalTicketCents; // 0% fee means 100% goes to artists
 

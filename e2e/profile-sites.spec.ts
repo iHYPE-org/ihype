@@ -329,8 +329,10 @@ test.describe('One-page site navigation and privacy', () => {
       await owner.getByRole('checkbox', { name: 'Show section: Venue details' }).check();
       await publishWebsite(owner);
       await guest.reload();
-      // Workerd may temporarily stream a hidden transport copy.
-      // The pre-opt-in assertion still checks the entire DOM.
+      // Workerd's streamed response may temporarily contain a hidden
+      // transport copy outside the main document. Assert exactly one
+      // visible section, then verify its published details. The unpublished
+      // count above still checks the entire DOM for any leaked section.
       const details = guest.locator('#venueSpecs:visible');
       await expect(details).toHaveCount(1);
       await expect(details).toContainText('250');
