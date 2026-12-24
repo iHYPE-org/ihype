@@ -304,7 +304,7 @@ test('profile quick actions reveal actual shows and real released media', async 
     expect(rescue).toMatchObject({ count: 1, detail: target, recoveryWritten: true });
     expect(rescue.elapsed).toBeGreaterThanOrEqual(1150);
     await expect.poll(() => audio.evaluate(element => (element as HTMLAudioElement).paused)).toBe(true);
-    await expect.poll(() => audio.evaluate(element => Math.abs((element as HTMLAudioElement).currentTime - pausedAt))).toBeLessThan(0.15);
+    await expect.poll(() => audio.evaluate((element, expected) => Math.abs((element as HTMLAudioElement).currentTime - expected), pausedAt)).toBeLessThan(0.15);
   } else {
     expect(rescue).toBeNull();
     await expect(audio).toHaveAttribute('data-quick-navigation-probe', 'same-element');
