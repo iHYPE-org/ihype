@@ -66,6 +66,10 @@ export function ProfileSiteBuilder({ profileId, profiles }: { profileId: string;
   const editingLocked = busy || uploadingBackground !== null;
   const hasUnsavedChanges = siteHasChanges(site, saved.site);
   const publicUrl = profile ? `/site/${encodeURIComponent(profile.slug)}` : '';
+  const nextScannableShow = profile?.type === 'VENUE' ? content?.events.find(event =>
+    event.kind === 'show' && event.isTicketed && new Date(event.startsAt).getTime() >= Date.now()
+  ) : undefined;
+
 
 
   const loadVideos = useCallback(async () => {
@@ -439,6 +443,16 @@ export function ProfileSiteBuilder({ profileId, profiles }: { profileId: string;
           <Link href={`/app/me/profiles?profile=${profile.id}`} className="ih-builder-secondary">{t("siteBuilder.backToProfiles", "Back to profiles")}</Link>
         )}
       </div>
+      <details className="ih-builder-owner-tools">
+        <summary>{t('siteBuilder.ownerTools', 'Manage your profile')}</summary>
+        <p className="ih-builder-note">{t('siteBuilder.ownerToolsHint', 'These tools open separately, so you can keep your draft here.')}</p>
+        <div className="ih-builder-owner-links">
+          <Link href={`/app/me/${profile.type === 'VENUE' ? 'venues' : 'artists'}/${encodeURIComponent(profile.slug)}/dashboard`} target="_blank" rel="noopener noreferrer">{t('siteBuilder.ownerDashboard', 'Dashboard')} ↗</Link>
+          <Link href={`/app/me/${profile.type === 'VENUE' ? 'venues' : 'artists'}/${encodeURIComponent(profile.slug)}/booking-inbox`} target="_blank" rel="noopener noreferrer">{t('siteBuilder.bookingInbox', 'Booking inbox')} ↗</Link>
+          {profile.type === 'VENUE' && <Link href={`/app/me/venues/${encodeURIComponent(profile.slug)}/calendar`} target="_blank" rel="noopener noreferrer">{t('siteBuilder.showCalendar', 'Show calendar')} ↗</Link>}
+          {nextScannableShow && nextScannableShow.kind === 'show' && <Link href={`/app/me/shows/${encodeURIComponent(nextScannableShow.slug)}/scan`} target="_blank" rel="noopener noreferrer">{t('siteBuilder.scanTickets', 'Scan tickets')} ↗</Link>}
+        </div>
+      </details>
       <div className="ih-builder-publishing">
         {saved.draftSavedAt && <p className="ih-builder-note">{t('siteBuilder.lastDraftSave', 'Last draft save · {time}')
           .replace('{time}', formatDate(locale, saved.draftSavedAt, { dateStyle: 'medium', timeStyle: 'short' }))}</p>}
@@ -452,6 +466,10 @@ export function ProfileSiteBuilder({ profileId, profiles }: { profileId: string;
         {message && !hasUnsavedChanges && <p role="status" className="ih-builder-status">{message}</p>}
         {error && <p role="alert" className="ih-builder-alert">{error}</p>}
         <div className="ih-builder-publish-buttons">
+          <button disabled={editingLocked || uploading} type="button" onClick={() => {
+            const organizer = document.querySelector<HTMLDetailsElement>('.ih-builder-organizer');
+            if (organizer) { organizer.open = true; organizer.querySelector('summary')?.focus(); organizer.scrollIntoView({ block: 'center' }); }
+          }}>{t('siteBuilder.addOrRestoreSection', 'Add or restore section')}</button>
           <button disabled={editingLocked || uploading} type="button" onClick={() => void saveSite('draft', true)}>{t('siteBuilder.previewWebsite', 'Preview')}</button>
           <button disabled={editingLocked || uploading || !hasUnsavedChanges} type="button" onClick={() => void saveSite('draft')}>{t('siteBuilder.savePrivateDraft', 'Save draft')}</button>
           <button disabled={editingLocked || uploading || profile.verificationStatus !== 'VERIFIED' || !profile.discoverable}
