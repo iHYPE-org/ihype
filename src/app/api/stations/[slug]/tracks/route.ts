@@ -2,8 +2,9 @@ import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { log } from '@/lib/logger';
-import { findStation, stationWhere, type StationContext } from '@/lib/stations';
+import { findStation, stationTitle, stationWhere, type StationContext } from '@/lib/stations';
 import { isRadioEnabledRuntime } from '@/lib/runtime-flags';
+import { resolveLocalSceneArea, sceneProfileWhere, localSceneSubtitle } from '@/lib/local-scene';
 import { loadRequestSignals } from '@/lib/request-signals';
 import { resolveWeightedAdBreakClips } from '@/lib/ad-clip-selection';
 import { interleaveStationAds, type StationItemLike } from '@/lib/station-breaks';
@@ -75,7 +76,7 @@ function reasonFor(
   const wanted = context.wantedAtVenue.find((entry) => entry.profileId === profileId);
   if (wanted) return wanted.venueName ? `Fans want them at ${wanted.venueName}` : 'Fans want them at a venue you follow';
   switch (station.kind) {
-    case 'local': return city ? `Playing in ${city}` : 'Near you';
+    case 'local': return city ? `Artist based in ${city}` : 'In this local station';
     case 'new': return 'Uploaded this week';
     case 'genre': return station.genre ? `${station.genre} station` : 'Genre station';
     case 'for_you': return 'Matches what you replay';
@@ -171,10 +172,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
 
     const session = await auth().catch(() => null);
     const userId = session?.user?.id ?? null;
-    const [hypes, follows, viewerProfile] = await Promise.all([
+    const [hypes, follows, area] = await Promise.all([
       userId ? db.profileHypeEvent.findMany({ where: { userId }, select: { profileId: true }, take: 200 }) : Promise.resolve([]),
       userId ? db.follow.findMany({ where: { followerId: userId }, select: { followeeProfileId: true }, take: 200 }) : Promise.resolve([]),
-      userId ? db.profile.findFirst({ where: { ownerId: userId, city: { not: null } }, select: { city: true } }) : Promise.resolve(null),
+      resolveLocalSceneArea(station.kind === 'local' ? userId : null),
     ]);
 
     const followedProfileIds = follows.map((follow) => follow.followeeProfileId);
@@ -189,7 +190,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
       followedProfileIds,
       requestedProfileIds: requests.requestedArtistIds,
       wantedAtVenue: requests.wantedAt.map((entry) => ({ profileId: entry.artistProfileId, venueName: entry.venueName })),
-      viewerCity: viewerProfile?.city ?? null,
+      viewerCity: area.label,
+      localProfileWhere: sceneProfileWhere(area, 'ARTIST'),
       now: new Date(),
     };
 
@@ -235,7 +237,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
 
     return NextResponse.json(
       {
-        station: { slug: station.slug, kind: station.kind, title: station.title, subtitle: station.subtitle },
+        station: { slug: station.slug, kind: station.kind, title: stationTitle(station, area.label), subtitle: station.kind === 'local' ? localSceneSubtitle(area) : station.subtitle },
         tracks,
         nextCursor,
       },

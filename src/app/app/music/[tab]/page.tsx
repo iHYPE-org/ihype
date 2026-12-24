@@ -1,3 +1,5 @@
+import { LocalScene } from '@/components/mmm/LocalScene';
+import { readLocalScene } from '@/lib/local-scene-feed';
 import { MmmMissing } from '@/components/mmm/MmmMissing';
 import { MmmMusic, type MusicTabId } from '@/components/mmm/MmmMusic';
 import { MMM_MUSIC_TABS } from '@/lib/mmm-nav';
@@ -45,13 +47,14 @@ export default async function MmmMusicPage({
      bare `fetch()` sends same-origin credentials and so does an anonymous
      same-origin preload. */
   const firstReads = musicTabFirstReads(tab as MusicTabId, { genre, city });
-  const initialPayloads = await bootstrapMusicPayloads(firstReads);
+  const [initialPayloads, scene] = await Promise.all([bootstrapMusicPayloads(firstReads), tab === 'discover' && !genre && !city && !q ? readLocalScene() : Promise.resolve(null)]);
   for (const url of firstReads) {
     if (!(url in initialPayloads.payloads)) preload(url, { as: 'fetch', crossOrigin: 'anonymous' });
   }
   return (
     <>
       <h1 className="sr-only">{label}</h1>
+      {tab === 'discover' && !genre && !city && !q && <LocalScene feed={scene} />}
       <MmmMusic
         city={city}
         focusSearch={focus === 'search'}
