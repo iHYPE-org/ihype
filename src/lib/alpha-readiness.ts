@@ -1,27 +1,3 @@
-/**
- * What the alpha cohort needs on the ground before the doors open.
- *
- * There is deliberately NO broadcast target. There used to be one — "schedule
- * at least 1 radio show" — and it could never be satisfied again: member
- * broadcasts were retired as a product decision and nothing in the app can
- * author one, so it counted a row type that can no longer exist. A permanent
- * blocker on a
- * readiness board teaches everyone to read past the board, which is how the
- * Lighthouse budget stopped being read.
- *
- * There is also NO track minimum (owner, 2026-09-02: "There should be no
- * minimum number of uploads"). This used to require ten playable tracks on the
- * reasoning that the always-on station is assembled from them. It still is —
- * the count is reported on /api/health so an operator can see an empty station
- * coming — but a number of uploads is not a condition of opening the doors.
- */
-export const ALPHA_CONTENT_TARGETS = {
-  administrators: 2,
-  discoverableArtists: 5,
-  discoverableVenues: 2,
-  upcomingEvents: 2,
-} as const;
-
 const RESTORE_EVIDENCE_MAX_AGE_DAYS = 35;
 
 export type RestoreDrillEvidence = {
@@ -69,30 +45,18 @@ export function parseAutomatedDrillAt(raw: unknown): number | null {
   return Number.isFinite(at) && at > 0 ? at : null;
 }
 
-export function buildAlphaBlockers({
+export function buildOperationalBlockers({
   administrators,
-  discoverableArtists,
-  discoverableVenues,
-  upcomingEvents,
-  inviteOnlySignup,
   restoreDrillReady,
   launchBlockers = [],
 }: {
   administrators: number;
-  discoverableArtists: number;
-  discoverableVenues: number;
-  upcomingEvents: number;
-  inviteOnlySignup: boolean;
   restoreDrillReady: boolean;
   launchBlockers?: string[];
 }) {
   return [
     ...launchBlockers,
-    administrators < ALPHA_CONTENT_TARGETS.administrators && `Promote a second administrator (${administrators}/${ALPHA_CONTENT_TARGETS.administrators} ready).`,
+    administrators < 2 && `Promote a second administrator (${administrators}/2 ready).`,
     !restoreDrillReady && 'Complete a database restore drill and set RESTORE_DRILL_VERIFIED_AT to its ISO timestamp.',
-    !inviteOnlySignup && 'Keep invite-only registration enabled during alpha.',
-    discoverableArtists < ALPHA_CONTENT_TARGETS.discoverableArtists && `Onboard at least ${ALPHA_CONTENT_TARGETS.discoverableArtists} discoverable artists (${discoverableArtists} ready).`,
-    discoverableVenues < ALPHA_CONTENT_TARGETS.discoverableVenues && `Onboard at least ${ALPHA_CONTENT_TARGETS.discoverableVenues} discoverable venues (${discoverableVenues} ready).`,
-    upcomingEvents < ALPHA_CONTENT_TARGETS.upcomingEvents && `Publish at least ${ALPHA_CONTENT_TARGETS.upcomingEvents} upcoming events (${upcomingEvents} ready).`,
   ].filter(Boolean) as string[];
 }

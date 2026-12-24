@@ -2370,45 +2370,6 @@ body:has(.site-dock) .site-shell {
   margin-bottom: 24px;
 }
 
-.authcard-alpha-banner {
-  background: rgba(255, 184, 74, .08);
-  border: 1px solid rgba(255, 184, 74, .3);
-  border-radius: 12px;
-  padding: 14px 16px;
-  font-size: 0.9375rem;
-  line-height: 1.5;
-  color: var(--ink-2);
-  margin-bottom: 20px;
-}
-
-.authcard-gate {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-
-.authcard-gate .authcard-alpha-banner {
-  margin-bottom: 0;
-}
-
-.authcard-gate-confirmed {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: rgba(var(--role-venue-rgb), .08);
-  border: 1px solid rgba(var(--role-venue-rgb), .3);
-  border-radius: 12px;
-  padding: 12px 14px;
-  font-size: 0.9375rem;
-  color: var(--ink-2);
-  margin-bottom: 20px;
-}
-
-.authcard-gate-confirmed span {
-  color: var(--venue, var(--role-venue));
-  font-weight: 700;
-}
-
 /* Glass card, per Auth.dc.html. The tint is composed alpha, so it reads
    correctly in both themes off --surface-tint-rgb rather than a fixed fill. */
 .authcard-box {
@@ -2806,35 +2767,6 @@ body:has(#wt-wrap) .site-shell > main {
   animation: none !important;
   transform: none !important;
 }
-
-/* Invite-code panel (RequestBetaAccessForm) on /register. These five rules
-   are the only styling those class names have anywhere, so they are kept
-   here rather than dropped with the layer that used to hold them — retoned
-   from the dead --auth-cyan onto --accent. */
-.authcard-wrap .beta-access-toggle {
-  width: 100%;
-  min-height: 44px;
-  padding: 0 16px;
-  border: 1px solid rgba(var(--accent-rgb), .34);
-  border-radius: 999px;
-  color: var(--accent-text);
-  background: rgba(var(--accent-rgb), .055);
-  font: 700 0.9375rem/1 var(--font-mono);
-  letter-spacing: .04em;
-  text-decoration: none;
-  transition: border-color var(--duration-fast) var(--ease), background var(--duration-fast) var(--ease);
-}
-.authcard-wrap .beta-access-toggle:hover {
-  border-color: rgba(var(--accent-rgb), .65);
-  background: rgba(var(--accent-rgb), .1);
-}
-.authcard-wrap .beta-access-panel {
-  border-color: var(--line-2);
-  border-radius: 14px;
-  background: var(--hair-30);
-}
-.authcard-wrap .beta-access-row input { color: var(--ink); background: var(--hair-40); }
-.authcard-wrap .beta-access-row button { color: var(--ink-on-accent); background: var(--accent); }
 
 .bot-field {
   position: absolute;

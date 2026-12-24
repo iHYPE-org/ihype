@@ -26,6 +26,6 @@ describe('referral code on signup', () => {
 
   it('the route falls back to the HYPE-link cookie when the body carries none', () => {
     const route = readFileSync('src/app/api/register/route.ts', 'utf8');
-    expect(route).toMatch(/referral: body\.ref \?\? hypeCodeRef \?\? \(await readReferralCookie\(\)\)/);
+    expect(route).toMatch(/referral: body\.ref \?\? \(await readReferralCookie\(\)\) \?\? undefined/);
   });
 });

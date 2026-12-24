@@ -39,6 +39,14 @@ describe('audit:mobile page list', () => {
     expect(pages()).not.toContain('/status');
   });
 
+  it('isolates each route in a fresh browser context and closes it on failure', () => {
+    const loop = SCRIPT.slice(SCRIPT.indexOf('for (const path of PAGES)'));
+    expect(loop).toMatch(/browser\.newContext\(/);
+    expect(loop).toMatch(/finally\s*\{\s*await ctx\.close\(\)/);
+    expect(loop).toContain("route changed during measurement");
+    expect(SCRIPT).not.toContain("serviceWorkers: 'block'");
+  });
+
   it('refuses a page that landed elsewhere or carries a refresh, before the settle', () => {
     const loop = SCRIPT.slice(SCRIPT.indexOf('for (const path of PAGES)'));
     const landed = loop.indexOf('if (landed !== path)');

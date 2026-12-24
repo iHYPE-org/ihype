@@ -132,7 +132,7 @@ export const OPERATOR_DUTIES: readonly RoutineDuty[] = [
     cadence: 'monthly',
     label: 'Run the backup restore drill',
     detail:
-      'Restore the latest encrypted dump into a scratch database and set RESTORE_DRILL_VERIFIED_AT to when you did. Alpha readiness refuses a drill older than 35 days, and an unopenable backup is found out during the incident otherwise.',
+      'Restore the latest encrypted dump into a scratch database and set RESTORE_DRILL_VERIFIED_AT to when you did. Operational readiness refuses a drill older than 35 days, and an unopenable backup is found out during the incident otherwise.',
     href: '/admin?tab=system',
     when: 'first week of the month',
   },
@@ -242,7 +242,7 @@ export const SCHEDULED_WORKFLOWS: readonly ScheduledWorkflow[] = [
     schedule: '0 2 * * *',
     timezone: 'America/New_York',
     label: 'Nightly',
-    what: 'Every audit gate, typecheck, lint and unit tests, the basemap and store-link checks, plus browser QA, the alpha acceptance walk against a built worker, and the feature-health board',
+    what: 'Every audit gate, typecheck, lint and unit tests, the basemap and store-link checks, plus browser QA, the public acceptance walk against a built worker, and the feature-health board',
     href: 'https://github.com/iHYPE-org/ihype/actions/workflows/nightly.yml',
     aliveKey: 'nightly-walk',
   },

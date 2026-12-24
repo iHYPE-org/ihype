@@ -41,7 +41,7 @@ export async function POST(request: Request) {
      * What the timeout actually cost: a DO failure falls back to KV at HALF
      * the configured limit, so this route has been quietly enforcing 30 per
      * 15 minutes rather than 60 — and dropping signup-funnel telemetry during
-     * signup, which is the one funnel an invite-only alpha needs to see. An
+     * signup, which is a key public-registration funnel. An
      * opted-out bucket keeps its full limit and logs nothing.
      *
      * Safe because the only consequence of an over-count here is a dropped

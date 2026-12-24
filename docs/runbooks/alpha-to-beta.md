@@ -1,9 +1,6 @@
 # Runbook — public signup and store access
 
-Public signup does not require an invitation. The previous closed-alpha
-instructions and `flags:invite_only_signup` commands no longer control the
-signup gate: `isInviteCodeRequiredRuntime()` returns false regardless of
-legacy environment or KV overrides.
+Public signup does not require an invitation. The retired admission flags and environment variables are no longer read, and access-request submission and admission-code issuance are retired. Existing invite records are retained as history. Member HYPE referral links remain supported.
 
 Store release tracks separately determine who can install the native apps.
 Before submitting a build, check the current store-submission instructions and

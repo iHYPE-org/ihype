@@ -69,7 +69,6 @@ jobs:
       NEXT_PUBLIC_BASE_URL: http://localhost:3000
       NEXT_PUBLIC_APP_URL: http://localhost:3000
       NEXT_PUBLIC_TURNSTILE_SITE_KEY: "1x00000000000000000000AA"
-      FEATURE_REQUIRE_INVITE_CODE: 'false'
       FEATURE_ENABLE_TICKET_PAYMENTS: 'false'
       NEXT_PUBLIC_APP_VERSION: ${{ github.sha }}
 
@@ -437,7 +436,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Mandatory alpha acceptance walk
+      - name: Mandatory public acceptance walk
         # The alpha list end to end against the real Workers build: signup and
         # its username derivation, uploads with real media, the discover deck,
         # playlists, the HYPE economy and its ledger, community votes, and the
@@ -457,7 +456,7 @@ jobs:
             curl -sf http://localhost:8787/api/health >/dev/null 2>&1 && break
             sleep 2
           done
-          npm run alpha:walk 2>&1 | tee alpha-walk.log
+          npm run launch:walk 2>&1 | tee alpha-walk.log
           STATUS=${PIPESTATUS[0]}
           kill "$SERVER_PID" 2>/dev/null || true
           exit "$STATUS"

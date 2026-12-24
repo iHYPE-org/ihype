@@ -1,5 +1,4 @@
 import { RegisterScreen } from '@/components/AuthScreens';
-import { isInviteCodeRequiredRuntime } from '@/lib/runtime-flags';
 import type { Metadata } from 'next';
 import { PublicLandingShell } from '@/components/PublicLandingShell';
 
@@ -34,5 +33,5 @@ export default async function RegisterPage({
   const rawRef = Array.isArray(params?.ref) ? params.ref[0] : params?.ref;
   const initialRef = rawRef?.trim().slice(0, 80) || undefined;
 
-  return <PublicLandingShell><RegisterScreen initialRef={initialRef} initialRole={initialRole} inviteOnly={await isInviteCodeRequiredRuntime()} /></PublicLandingShell>;
+  return <PublicLandingShell><RegisterScreen initialRef={initialRef} initialRole={initialRole} /></PublicLandingShell>;
 }

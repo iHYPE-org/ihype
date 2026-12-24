@@ -12,11 +12,11 @@ const quickCardStyle: React.CSSProperties = {
   background: 'var(--bg-2)', textDecoration: 'none', color: 'inherit', cursor: 'pointer',
 };
 
-export function SupportPageClient({ alphaModule }: { alphaModule?: string }) {
+export function SupportPageClient({ feedbackModule }: { feedbackModule?: string }) {
   const { t } = useI18n();
   const [formKey, setFormKey] = useState(0);
-  const [initialType, setInitialType] = useState(alphaModule ? 'general' : '');
-  const [initialSubject, setInitialSubject] = useState(alphaModule ? `Alpha feedback · ${alphaModule}` : '');
+  const [initialType, setInitialType] = useState(feedbackModule ? 'general' : '');
+  const [initialSubject, setInitialSubject] = useState(feedbackModule ? `Feedback · ${feedbackModule}` : '');
   const formRef = useRef<HTMLDivElement>(null);
 
   function reportProblem() {
@@ -60,8 +60,8 @@ export function SupportPageClient({ alphaModule }: { alphaModule?: string }) {
         style={{ border: '1px solid var(--line)', borderRadius: 12, padding: 32, background: 'var(--bg-2)' }}
       >
         <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.25rem', fontWeight: 800, marginBottom: 24 }}>{t('supportPageClient.sendMessage', 'Send a Message')}</h2>
-        {alphaModule && <p style={{ color: 'var(--ink-a65)', fontSize: '0.9375rem', margin: '-12px 0 18px' }}>{t('supportPageClient.reportNotice', 'This report will include the current module, screen size, and online status. It never includes your location or listening history.')}</p>}
-        <SupportForm alphaModule={alphaModule} key={formKey} initialType={initialType} initialSubject={initialSubject} />
+        {feedbackModule && <p style={{ color: 'var(--ink-a65)', fontSize: '0.9375rem', margin: '-12px 0 18px' }}>{t('supportPageClient.reportNotice', 'This report will include the current module, screen size, and online status. It never includes your location or listening history.')}</p>}
+        <SupportForm feedbackModule={feedbackModule} key={formKey} initialType={initialType} initialSubject={initialSubject} />
       </div>
     </>
   );

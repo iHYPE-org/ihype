@@ -24,7 +24,6 @@ import { ownsWholeScreen } from '@/lib/chrome-visibility';
 import { AppSplash } from '@/components/AppSplash';
 import { getServerDictionary, getServerI18n } from '@/lib/i18n/server';
 import { RTL_LOCALES } from '@/lib/i18n/locales';
-import { isInviteCodeRequiredRuntime } from '@/lib/runtime-flags';
 import { auth } from '@/lib/auth';
 import type { Session } from 'next-auth';
 
@@ -229,15 +228,9 @@ async function readLayoutSession(): Promise<Session | null | undefined> {
 }
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
-  /* Independent request reads, side by side rather than one after another
-     (2026-09-24, DESIGN_SYNC row 513). The inviteOnly flag drives the header
-     join CTA's "Join Beta" vs "Join free" copy and is read here rather than in
-     HeaderAuthLinks because that is a client component and the flag lives in
-     KV. The session seeds SessionProvider — see readLayoutSession below. */
-  const [nonce, { locale, source: localeSource, t }, inviteOnly, requestHeaders, session] = await Promise.all([
+  const [nonce, { locale, source: localeSource, t }, requestHeaders, session] = await Promise.all([
     getCspNonce(),
     getServerI18n(),
-    isInviteCodeRequiredRuntime(),
     headers(),
     readLayoutSession(),
   ]);
@@ -317,7 +310,6 @@ try{var C=window.Capacitor;if(C&&C.getPlatform&&C.getPlatform()==='ios')d.classL
               for the stylesheet to match. See `chrome-visibility.ts`. */}
           {!wholeScreen && (
             <AdaptiveSiteHeader
-              inviteOnly={inviteOnly}
               label={t('layout.primarySiteHeader', 'Primary site header')}
             />
           )}

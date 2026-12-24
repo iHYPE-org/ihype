@@ -204,19 +204,23 @@ const browser = await chromium.launch({
   // sandbox where HTTPS_PROXY is set.
   ...(PROXY ? { proxy: { server: PROXY, bypass: 'localhost,127.0.0.1,::1' } } : {}),
 });
-const ctx = await browser.newContext({
-  ...devices['iPhone 13'],
-  viewport: VIEWPORT,
-  isMobile: true,
-  hasTouch: true,
-});
-const page = await ctx.newPage();
-
 const results = [];
 const unmeasured = [];
 console.log(`Measuring ${PAGES.length} pages at ${VIEWPORT.width}x${VIEWPORT.height} against ${BASE}\n`);
 
 for (const path of PAGES) {
+  // Measure each route as an independent signed-out arrival. Reusing a page
+  // let an in-flight service-worker update/reload from one route interrupt
+  // every later navigation after a deploy. Keep service workers enabled so
+  // this still exercises normal browser behavior; isolate storage/controllers
+  // between routes instead of suppressing the application code.
+  const ctx = await browser.newContext({
+    ...devices['iPhone 13'],
+    viewport: VIEWPORT,
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await ctx.newPage();
   try {
     const resp = await page.goto(BASE + path, { waitUntil: 'domcontentloaded', timeout: 45000 });
     // A 404 or a 500 renders a page whose boxes are real and whose CONTENT is
@@ -233,6 +237,7 @@ for (const path of PAGES) {
     if (refresh) throw new Error(`meta refresh (${refresh}); remove it from PAGES`);
     await page.waitForTimeout(1200);
     const r = await page.evaluate(probe, [TAP_MIN, TEXT_MIN, EYEBROW_MIN]);
+    if (new URL(page.url()).pathname !== path) throw new Error('route changed during measurement');
     results.push({ path, ...r });
     const over = r.scrollW - r.clientW;
     console.log(
@@ -243,6 +248,8 @@ for (const path of PAGES) {
   } catch (e) {
     unmeasured.push({ path, reason: e.message.slice(0, 80) });
     console.log(`  ${path.padEnd(15)} ERROR ${e.message.slice(0, 60)}`);
+  } finally {
+    await ctx.close();
   }
 }
 await browser.close();

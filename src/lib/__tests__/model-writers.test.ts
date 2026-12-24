@@ -41,6 +41,10 @@ const CREATED_BY_MIGRATION_DML = new Map<string, string>([
   ['AdSlot', 'the four coverage-tier placements, inserted by 20260704020000_ad_scope_and_slots; the campaign route resolves one and never creates one'],
 ]);
 
+/** Historical public-launch records. Never create another row, but preserve
+ * existing admin history and erasure behavior until a reviewed retention migration. */
+const RETIRED_HISTORY = new Set(['AccessRequest', 'InviteCode']);
+
 type ModelInfo = { name: string; accessor: string; relationFields: Set<string> };
 
 /** Every model, with the names of every relation field ON OTHER MODELS that points at it. */
@@ -96,8 +100,11 @@ describe('every Prisma model has a code path that creates rows in it', () => {
     const sources = [...walk('src'), ...walk('workers')].map((f) => readFileSync(f, 'utf8'));
     const models = parseModels(schema);
     expect(models.length, 'the schema parse collected no models — refusing an empty scan').toBeGreaterThan(20);
-    const missing = modelsWithoutCreator(schema, sources).filter(
-      (m) => !CREATED_OUTSIDE_SRC.has(m) && !CREATED_BY_MIGRATION_DML.has(m),
+    const withoutCreator = modelsWithoutCreator(schema, sources);
+    // Retirement itself is a contract, not a permanent bypass for live tables.
+    for (const name of RETIRED_HISTORY) expect(withoutCreator, name).toContain(name);
+    const missing = withoutCreator.filter(
+      (m) => !CREATED_OUTSIDE_SRC.has(m) && !CREATED_BY_MIGRATION_DML.has(m) && !RETIRED_HISTORY.has(m),
     );
     expect(
       missing,
