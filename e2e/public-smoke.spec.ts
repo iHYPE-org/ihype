@@ -184,9 +184,16 @@ test.describe('Public application smoke', () => {
       for (const textScale of [1, 1.4]) {
         await page.setViewportSize({ width, height: 852 });
         await page.goto('/info?tab=transparency');
+        // Persist the real preference before reloading, rather than setting a
+        // transient property that AccessibilityProvider could overwrite.
+        await expect.poll(() => page.evaluate(() => Boolean(localStorage.getItem('ihype-accessibility-settings')))).toBe(true);
         await page.evaluate((scale) => {
-          document.documentElement.style.setProperty('--ihype-text-scale', String(scale));
+          const key = 'ihype-accessibility-settings';
+          const settings = JSON.parse(localStorage.getItem(key) || '{}');
+          localStorage.setItem(key, JSON.stringify({ ...settings, textScale: scale }));
         }, textScale);
+        await page.reload();
+        await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ihype-text-scale').trim())).toBe(String(textScale));
         const tabs = page.getByRole('tablist', { name: 'Transparency' });
         const heading = page.getByRole('heading', { name: 'Transparency report', exact: true });
         await expect(heading).toBeVisible();
@@ -195,7 +202,7 @@ test.describe('Public application smoke', () => {
         expect(tabsBox).not.toBeNull();
         expect(headingBox).not.toBeNull();
         expect(headingBox!.y - tabsBox!.y - tabsBox!.height).toBeGreaterThanOrEqual(0);
-        expect(headingBox!.y - tabsBox!.y - tabsBox!.height).toBeLessThan(88);
+        expect(headingBox!.y - tabsBox!.y - tabsBox!.height, `report heading gap at ${width}px / ${textScale}× text`).toBeLessThan(88);
         expect(headingBox!.y).toBeLessThan(540);
         const account = page.getByRole('navigation', { name: 'Account' });
         for (const target of [...await tabs.getByRole('tab').all(), ...await account.getByRole('link').all()]) {
