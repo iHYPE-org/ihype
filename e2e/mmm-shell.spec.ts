@@ -614,6 +614,7 @@ test.describe('Music · Map · Me shell', () => {
         ['Synthetic public artist video', 'READY', true, 'qa-player-hosted-video'],
         ['Synthetic hidden video', 'READY', false, 'qa-player-hidden-video'],
         ['Synthetic pending video', 'WAITING', true, 'qa-player-pending-video'],
+        ['Synthetic malformed video', 'READY', true, 'qa/player-invalid'],
       ] as const) {
         const clip = await prisma.profileVideo.create({ data: { profileId: profile.id, title, status, isPublished, muxPlaybackId: playbackId, muxUploadId: `qa-immersive-${playbackId}-${Date.now()}` } });
         clipIds.push(clip.id);
@@ -624,7 +625,11 @@ test.describe('Music · Map · Me shell', () => {
       expect((await request.get(endpoint)).status()).toBe(401);
       const published = await page.request.get(endpoint);
       expect(published.status()).toBe(200);
-      expect((await published.json()).videos.map((v: { title: string }) => v.title)).toEqual(['Synthetic public artist video']);
+      expect(published.headers()['cache-control']).toContain('no-store');
+      const publishedClips = (await published.json()).videos;
+      expect(publishedClips.map((v: { title: string }) => v.title)).toEqual(['Synthetic public artist video']);
+      expect(Object.keys(publishedClips[0]).sort()).toEqual(['id', 'muxPlaybackId', 'title']);
+      expect((await (await page.request.get(`/api/media/0x${'f'.repeat(65)}/player-videos`)).json()).videos).toEqual([]);
       await prisma.profile.update({ where: { id: profile.id }, data: { siteConfig: JSON.parse(JSON.stringify({ ...site, published: false })) } });
       expect((await (await page.request.get(endpoint)).json()).videos).toEqual([]);
       await prisma.profile.update({ where: { id: profile.id }, data: { siteConfig: JSON.parse(JSON.stringify({ ...site, published: true, sections: { ...site.sections, videos: false } })) } });
@@ -679,16 +684,25 @@ test.describe('Music · Map · Me shell', () => {
         await page.setViewportSize(viewport);
         const geometry = await full.evaluate(el => {
           const rect = el.getBoundingClientRect();
-          return { width: rect.width, height: rect.height, scroll: el.scrollWidth - el.clientWidth };
+          const body = el.querySelector('.mmm-full-scroll')!;
+          return { width: rect.width, height: rect.height, scroll: el.scrollWidth - el.clientWidth, bodyScroll: body.scrollWidth - body.clientWidth };
         });
         expect(Math.abs(geometry.width - viewport.width)).toBeLessThanOrEqual(2);
         expect(Math.abs(geometry.height - viewport.height)).toBeLessThanOrEqual(2);
         expect(geometry.scroll).toBeLessThanOrEqual(1);
+        expect(geometry.bodyScroll, `player content overflows at ${viewport.width}×${viewport.height}`).toBeLessThanOrEqual(1);
         expect((await full.getByRole('button', { name: 'Shrink back to the mini player' }).boundingBox())?.height).toBeGreaterThanOrEqual(44);
       }
       await page.setViewportSize({ width: 320, height: 600 });
       await page.evaluate(() => { document.documentElement.style.fontSize = '150%'; });
-      await expect.poll(async () => full.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      await expect.poll(async () => full.evaluate(el => {
+        const body = el.querySelector('.mmm-full-scroll')!;
+        return Math.max(el.scrollWidth - el.clientWidth, body.scrollWidth - body.clientWidth);
+      })).toBeLessThanOrEqual(1);
+      const transport = full.locator('.mmm-full-play');
+      await transport.scrollIntoViewIfNeeded();
+      await expect(transport).toBeInViewport();
+      expect((await transport.boundingBox())?.height).toBeGreaterThanOrEqual(44);
       const cover = full.getByRole('tab', { name: 'Cover' });
       await cover.focus();
       await page.keyboard.press('ArrowRight');

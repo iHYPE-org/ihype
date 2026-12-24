@@ -280,13 +280,13 @@ export function MmmFullPlayer({
   // is intentionally opened. The video's actual asset is not loaded until
   // chosen; no persistent cache can outlive a creator unpublishing a clip.
   useEffect(() => {
-    if (!open || !/^0x[0-9a-f]+$/i.test(mediaId)) return;
+    if (!open || !/^0x[0-9a-f]{1,64}$/i.test(mediaId)) return;
     const controller = new AbortController();
     void fetch(`/api/media/${encodeURIComponent(mediaId)}/player-videos`, { signal: controller.signal, cache: 'no-store' })
       .then(async response => response.ok ? response.json() as Promise<{ videos?: ArtistVideo[] }> : null)
       .then(data => {
         if (!controller.signal.aborted) {
-          const clips = (data?.videos ?? []).filter(v => typeof v.muxPlaybackId === 'string' && v.muxPlaybackId.length > 0);
+          const clips = (data?.videos ?? []).filter(v => typeof v.muxPlaybackId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(v.muxPlaybackId));
           setArtistVideos({ mediaId, clips });
         }
       }).catch(() => {});
@@ -411,7 +411,7 @@ export function MmmFullPlayer({
                   if (playing) { setPendingVideo(clip); onTogglePlay(); }
                   else { setPendingVideo(null); setActiveVideo(clip); }
                 }} type="button">
-                <span aria-hidden="true" className="mmm-queue-index">▶</span>
+                <span aria-hidden="true" className="mmm-queue-index">▶︎</span>
                 <span className="mmm-queue-title">{clip.title}</span>
               </button>)}
             </div>
