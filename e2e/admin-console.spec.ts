@@ -174,13 +174,17 @@ test.describe('admin console', () => {
 
     // The deep link must reach the full oldest-first queue, not only the six
     // recent support records on the console. No real action is executed.
-    const privacyFixture = await prisma.supportRequest.create({
-      data: { type: 'PRIVACY_DELETION', subject: 'Synthetic deletion review', details: 'QA fixture only', status: 'OPEN', priority: 'HIGH', createdAt: new Date('2000-01-01T00:00:00Z') },
-    });
-    const supportFixture = await prisma.supportRequest.create({
-      data: { type: 'GENERAL', subject: 'Synthetic general support', details: 'QA fixture only', status: 'OPEN', priority: 'NORMAL', createdAt: new Date('2000-01-01T00:00:00Z') },
-    });
+    const queuePrisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+    const fixtureIds: string[] = [];
     try {
+      const privacyFixture = await queuePrisma.supportRequest.create({
+        data: { type: 'PRIVACY_DELETION', subject: 'Synthetic deletion review', details: 'QA fixture only', status: 'OPEN', priority: 'HIGH', createdAt: new Date('2000-01-01T00:00:00Z') },
+      });
+      fixtureIds.push(privacyFixture.id);
+      const supportFixture = await queuePrisma.supportRequest.create({
+        data: { type: 'GENERAL', subject: 'Synthetic general support', details: 'QA fixture only', status: 'OPEN', priority: 'NORMAL', createdAt: new Date('2000-01-01T00:00:00Z') },
+      });
+      fixtureIds.push(supportFixture.id);
       await page.getByTestId('admin-oversight').getByRole('link', { name: 'Privacy requests' }).click();
       await expect(page.getByRole('navigation', { name: 'Support queue categories' }).getByRole('link', { name: 'Privacy requests' })).toHaveAttribute('aria-current', 'page');
       await expect(page.getByText('Synthetic deletion review')).toBeVisible();
@@ -190,8 +194,11 @@ test.describe('admin console', () => {
       await expect(page.getByText('Synthetic general support')).toBeVisible();
       await expect(page.getByText('Synthetic deletion review')).toHaveCount(0);
     } finally {
-      await prisma.supportRequest.deleteMany({ where: { id: { in: [privacyFixture.id, supportFixture.id] } } });
-      await prisma.$disconnect();
+      try {
+        await queuePrisma.supportRequest.deleteMany({ where: { id: { in: fixtureIds } } });
+      } finally {
+        await queuePrisma.$disconnect();
+      }
     }
 
     expect(failures, 'the console threw in the browser').toEqual([]);
