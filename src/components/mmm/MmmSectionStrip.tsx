@@ -159,7 +159,7 @@ export function MmmSectionStrip({
       pendingRouteFocus.current = null;
       if (window.matchMedia('(max-width: 768px)').matches) disclosureRef.current?.focus({ preventScroll: true });
     }
-    setOpen(false);
+    setOpenPath(value => value === pathname ? value : null);
     if (stripRef.current?.contains(document.activeElement) && window.matchMedia('(max-width: 768px)').matches) {
       disclosureRef.current?.focus({ preventScroll: true });
     }
