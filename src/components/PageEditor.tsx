@@ -272,7 +272,16 @@ export function PageEditor({ profileId, initialSection, onDirtyChange }: { profi
   const genreVersion = useRef(0);
   const dirtyMain = useRef(false);
   const dirtyGenres = useRef(false);
-  function reportDirty() { onDirtyChange?.(dirtyMain.current || dirtyGenres.current); }
+  // An old profile's pending save may settle after the keyed editor unmounts.
+  // It must never clear the newly selected profile's unsaved-change guard.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  function reportDirty() {
+    if (mounted.current) onDirtyChange?.(dirtyMain.current || dirtyGenres.current);
+  }
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [uploadingField, setUploadingField] = useState<string | null>(null);

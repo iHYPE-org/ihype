@@ -77,22 +77,10 @@ function InfoTabs({ trustPanel, transparencyPanel }: InfoTabsProps) {
 
   return (
     <div className="legal-wrap">
-      <div className="legal-label">{t('infoPage.label', 'Info')}</div>
-      {/* The heading names the DOCUMENT, not the hub. It used to read "How
-          iHYPE works, in public." on all six tabs, which is a hierarchy
-          problem on screen and a correctness one on paper: the print rules
-          below hide the tab strip, so "Print / Save as PDF" on the Privacy tab
-          produced a PDF that named the policy nowhere at all. The hub sentence
-          is not lost — it is the standfirst underneath, which is what
-          Instrument Serif is reserved for (editorial only). */}
-      <h1 className="legal-h1">{tabLabel(activeIndex)}</h1>
-      <p className="legal-standfirst">{t('infoPage.heading', 'How iHYPE works, in public.')}</p>
-      <div className="legal-updated-row">
-        {tab === 'terms' && <p className="legal-updated">{t('mmmLegal.lastUpdatedLabel', 'Last updated')} {formatDate(locale, new Date(`${LEGAL_LAST_UPDATED}T12:00:00Z`), { dateStyle: 'long', timeZone: 'UTC' })}</p>}
-        <button className="legal-print-btn" onClick={() => window.print()} type="button">{t('legalPage.printButton', 'Print / Save as PDF')}</button>
-      </div>
-
-      <div className="legal-seg" role="tablist" aria-label={t('infoPage.label', 'Info')}>
+      {/* The selected tab names the document visually. Preserve a real page
+          heading for assistive technology and native browser printing. */}
+      <h1 className="legal-h1 sr-only">{tabLabel(activeIndex)}</h1>
+      <div className="legal-seg" role="tablist" aria-label={t('fanFirstLanding.transparency', 'Transparency')}>
         {TABS.map((tb, i) => (
           <button
             key={tb.id}
@@ -129,6 +117,7 @@ function InfoTabs({ trustPanel, transparencyPanel }: InfoTabsProps) {
       </div>
 
       <div className={`legal-doc legal-doc-prose${tab === 'terms' ? ' active' : ''}`} role="tabpanel" id="legal-panel-terms" aria-labelledby="legal-tab-terms">
+        <p className="legal-updated">{t('mmmLegal.lastUpdatedLabel', 'Last updated')} {formatDate(locale, new Date(`${LEGAL_LAST_UPDATED}T12:00:00Z`), { dateStyle: 'long', timeZone: 'UTC' })}</p>
         {/* The clauses are English on every locale; the notice about that is
             the translated part. Same text and same reasoning as the signed-in
             copy's `LegalLanguageNotice`. */}
@@ -226,25 +215,15 @@ function InfoTabs({ trustPanel, transparencyPanel }: InfoTabsProps) {
       </div>
 
       <style>{`
-        .legal-wrap { max-width: 760px; margin: 0 auto; padding: 3rem 2rem 6rem; }
-        .legal-label { font-size: 0.9375rem; font-weight: 650; color: var(--ink-2); margin-bottom: 10px; }
-        .legal-h1 { font-family: var(--f-d, 'Bricolage Grotesque', sans-serif); font-weight: 800; font-size: clamp(1.75rem, 6vw, 2.4rem); letter-spacing: -.04em; line-height: .95; margin-bottom: .75rem; color: var(--ink); }
+        .legal-wrap { max-width: 760px; margin: 0 auto; padding: 1.5rem 2rem 6rem; }
         @media (max-width: 480px) {
-          .legal-wrap { padding: 2rem 1.1rem 4rem; }
+          .legal-wrap { padding: 1rem 1.1rem 4rem; }
         }
-        /* Instrument Serif, italic — the design system reserves it for
-           editorial voice, and the hub's one-line statement of intent is
-           exactly that. It was the h1 until the heading was given to the
-           document; nothing about the sentence changed. */
-        .legal-standfirst { font-family: var(--f-s, 'Instrument Serif', serif); font-style: italic; font-size: 1.12rem; line-height: 1.45; color: var(--ink-2); margin: 0 0 1.1rem; }
         .legal-updated { font-size: 0.9375rem; color: var(--ink-2); line-height: 1.75; margin-bottom: 0; }
         /* Reads before any policy text, so it is not inside the reading
            measure below — a caveat about the whole page, not a section of one. */
         .legal-trans-notice { border: 1px solid var(--line); border-radius: var(--radius-card, 18px); background: rgba(var(--surface-tint-rgb),.04); padding: 14px 16px; margin-bottom: 2rem; }
         .legal-trans-notice p { font-size: 0.9375rem; color: var(--ink-2); line-height: 1.6; margin: 0; }
-        .legal-updated-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: .85rem; }
-        .legal-print-btn { flex-shrink: 0; font: inherit; font-size: 0.9375rem; text-decoration: underline; text-underline-offset: 4px; background: transparent; border: 0; color: var(--ink-2); padding: 8px 0; cursor: pointer; }
-        .legal-print-btn:hover { color: var(--ink); }
         /* Wraps rather than scrolls. This was overflow-x:auto with
            width:fit-content, written when there were four tabs; at six it
            overflows inside the shell's content column and the browser draws a
@@ -330,11 +309,11 @@ function InfoTabs({ trustPanel, transparencyPanel }: InfoTabsProps) {
         .charter-inline-link { font-family: var(--f-m, 'JetBrains Mono', monospace); font-size: 0.9375rem; letter-spacing: .04em; border-bottom: 1px solid currentColor; }
         @media print {
           .legal-seg { display: none !important; }
-          .legal-print-btn { display: none !important; }
           html, body { background: #fff !important; color: #111 !important; }
           .legal-wrap { max-width: 100% !important; padding: 1.5rem !important; }
-          .legal-h1, .legal-doc h2 { color: #111 !important; }
-          .legal-doc p, .legal-standfirst { color: #333 !important; }
+          .legal-h1 { position: static; width: auto; height: auto; margin: 0 0 1rem; overflow: visible; clip: auto; white-space: normal; color: #111 !important; }
+          .legal-doc h2 { color: #111 !important; }
+          .legal-doc p { color: #333 !important; }
           /* The measure is the browser's page box on paper, not a CSS width. */
           .legal-doc-prose { max-width: none !important; }
           /* Prints with the policy it qualifies — a PDF of a translated policy

@@ -18,20 +18,23 @@ test.skip(!canSeedSession(), 'Needs E2E_WORKERD_DATABASE_URL + AUTH_SECRET to se
 test('the header search carries the query into the discover tab', async ({ page, context }) => {
   await applySessionCookie(context, 'search-probe@example.com');
   await page.goto('/info');
+  await expect(page.locator('.adaptive-site-header.has-nav')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.fan-entry-header')).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: 'Explore iHYPE' })).toBeVisible();
   /* Two controls, one destination. Desktop shows the inline form (a plain GET,
      so the hidden `focus` field is what carries the mode); a phone shows an
      icon that opens an overlay whose submit goes through `router.push`. Each
      path built its own URL, and each used to build the alias. */
-  const desktop = page.locator('.search-bar-desktop input[name="q"]');
-  const trigger = page.locator('.search-bar-mobile-trigger');
+  const desktop = page.locator('.search-bar-desktop input[name="q"]:visible');
+  const trigger = page.locator('.search-bar-mobile-trigger:visible');
   // The header draws the bar only once `useSession()` has resolved — wait for
   // whichever control this viewport shows rather than reading visibility at t=0.
-  await expect(desktop.or(trigger).first()).toBeVisible({ timeout: 15_000 });
+  await expect(desktop.or(trigger)).toHaveCount(1, { timeout: 15_000 });
   if (await desktop.isVisible()) {
     await desktop.fill('neon');
     await desktop.press('Enter');
   } else {
-    await page.locator('.search-bar-mobile-trigger').click();
+    await trigger.click();
     const overlay = page.locator('.search-bar-overlay-input');
     await expect(overlay).toBeVisible();
     await overlay.fill('neon');

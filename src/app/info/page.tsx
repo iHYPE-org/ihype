@@ -2,11 +2,12 @@ import type { Metadata } from 'next';
 import { InfoTabsShell } from '@/components/InfoTabs';
 import { TrustSafetyPanel } from '@/components/info/TrustSafetyPanel';
 import { TransparencyPanel } from '@/components/info/TransparencyPanel';
+import { PublicLandingShell } from '@/components/PublicLandingShell';
 
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'Info',
+  title: 'Transparency',
   description: 'Trust & safety, transparency, privacy, terms, the charter and DMCA — the public record of how iHYPE operates.',
 };
 
@@ -21,9 +22,9 @@ export const metadata: Metadata = {
  */
 export default function InfoPage() {
   return (
-    <InfoTabsShell
+    <PublicLandingShell active="transparency"><InfoTabsShell
       trustPanel={<TrustSafetyPanel />}
       transparencyPanel={<TransparencyPanel />}
-    />
+    /></PublicLandingShell>
   );
 }

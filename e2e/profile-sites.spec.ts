@@ -267,6 +267,71 @@ test.describe('One-page site navigation and privacy', () => {
     }
   });
 
+  test('venue house playlist respects current playlist privacy', async ({ browser }) => {
+    const ownerContext = await browser.newContext();
+    const guestContext = await browser.newContext();
+    try {
+      const venue = await signedIn(ownerContext, 'house-playlist', 'VENUE', true);
+      const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+      try {
+        const { ownerId } = await prisma.profile.findUniqueOrThrow({ where: { id: venue.id }, select: { ownerId: true } });
+        const playlist = await prisma.fanPlaylist.create({ data: { userId: ownerId, name: 'House set', isPublic: false }, select: { id: true } });
+        const owner = await ownerContext.newPage();
+        await owner.goto(`/app/me/sites/${venue.id}`);
+        await owner.getByRole('checkbox', { name: 'Show section: House playlist' }).check();
+        await owner.getByLabel('Playlist address').fill(`/app/playlists/${playlist.id}`);
+        await publishWebsite(owner);
+        const guest = await guestContext.newPage();
+        await guest.goto(`/site/${venue.slug}`);
+        await expect(guest.locator('#housePlaylist')).toHaveCount(0);
+        await prisma.fanPlaylist.update({ where: { id: playlist.id }, data: { isPublic: true } });
+        await guest.reload();
+        await expect(guest.locator('#housePlaylist').getByRole('link', { name: /Open playlist \(iHYPE account required\)/ })).toHaveAttribute('href', `/app/playlists/${playlist.id}`);
+        // The public microsite must not promise anonymous playback inside the
+        // protected MMM shell. Follow the destination without signing up.
+        await guest.goto(`/app/playlists/${playlist.id}`);
+        await expect(guest).toHaveURL(/\/login(?:\?|$)/);
+        await guest.goto(`/site/${venue.slug}`);
+        await prisma.fanPlaylist.update({ where: { id: playlist.id }, data: { isPublic: false } });
+        await guest.reload();
+        await expect(guest.locator('#housePlaylist')).toHaveCount(0);
+      } finally {
+        await prisma.$disconnect();
+      }
+    } finally {
+      await ownerContext.close();
+      await guestContext.close();
+    }
+  });
+
+  test('venue house playlist cannot expose another owner’s playlist', async ({ browser }) => {
+    const venueContext = await browser.newContext();
+    const otherContext = await browser.newContext();
+    try {
+      const venue = await signedIn(venueContext, 'house-owner', 'VENUE', true);
+      const other = await signedIn(otherContext, 'house-other', 'ARTIST', true);
+      const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+      let playlistId: string;
+      try {
+        const { ownerId } = await prisma.profile.findUniqueOrThrow({ where: { id: other.id }, select: { ownerId: true } });
+        playlistId = (await prisma.fanPlaylist.create({ data: { userId: ownerId, name: 'Other playlist', isPublic: true }, select: { id: true } })).id;
+      } finally {
+        await prisma.$disconnect();
+      }
+      const owner = await venueContext.newPage();
+      await owner.goto(`/app/me/sites/${venue.id}`);
+      await owner.getByRole('checkbox', { name: 'Show section: House playlist' }).check();
+      await owner.getByLabel('Playlist address').fill(`/app/playlists/${playlistId}`);
+      await publishWebsite(owner);
+      const visitor = await otherContext.newPage();
+      await visitor.goto(`/site/${venue.slug}`);
+      await expect(visitor.locator('#housePlaylist')).toHaveCount(0);
+    } finally {
+      await venueContext.close();
+      await otherContext.close();
+    }
+  });
+
   test('venue details remain hidden until the owner enables and publishes them', async ({ browser }) => {
     const ownerContext = await browser.newContext();
     const guestContext = await browser.newContext();
@@ -479,7 +544,35 @@ test('My Pages opens the editor and protects unsaved changes when switching prof
   page.once('dialog', dialog => dialog.dismiss());
   await page.getByRole('button', { name: /Switch venue/ }).click();
   await expect(headline).toHaveValue('Unsaved change');
-  page.once('dialog', dialog => dialog.accept());
-  await page.getByRole('button', { name: /Switch venue/ }).click();
-  await expect(page.getByText(/EDITING · Switch venue/i)).toBeVisible();
+  // A submitted save may settle after switching to the other keyed editor.
+  // Hold the source profile's response without touching real data.
+  let releaseSave!: () => void;
+  const saveGate = new Promise<void>(resolve => { releaseSave = resolve; });
+  await page.route('**/api/profile-editor', async route => {
+    if (route.request().method() !== 'PATCH') return route.continue();
+    await saveGate;
+    await route.fulfill({ json: {} });
+  });
+  try {
+    const pendingRequest = page.waitForRequest(request => request.url().endsWith('/api/profile-editor') && request.method() === 'PATCH');
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+    const request = await pendingRequest;
+    expect(request.postDataJSON().profileId).toBe(seeded.profiles[0].id);
+    page.once('dialog', dialog => dialog.accept());
+    await page.getByRole('button', { name: /Switch venue/ }).click();
+    await expect(page.getByText(/EDITING · Switch venue/i)).toBeVisible();
+    await expect(headline).toBeVisible();
+    await headline.fill('Venue draft');
+    const savedResponse = page.waitForResponse(response => response.url().endsWith('/api/profile-editor') && response.request().method() === 'PATCH');
+    releaseSave();
+    await (await savedResponse).finished();
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    page.once('dialog', dialog => dialog.dismiss());
+    await page.getByRole('button', { name: /Switch artist/ }).click();
+    await expect(page.getByText(/EDITING · Switch venue/i)).toBeVisible();
+    await expect(headline).toHaveValue('Venue draft');
+  } finally {
+    releaseSave();
+    await page.unroute('**/api/profile-editor');
+  }
 });
