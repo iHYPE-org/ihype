@@ -1,4 +1,5 @@
 import { test, expect, type APIRequestContext, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { applySessionCookie, canSeedSession, openHypeWindow, seedPlayableStation, seedShowWithTicket } from './fixtures/session';
 import { MMM_MUSIC_TABS } from '../src/lib/mmm-nav';
 
@@ -595,6 +596,44 @@ test.describe('Music · Map · Me shell', () => {
       } catch { /* storage may be unavailable */ }
     });
 
+    // The checked-in chime is the existing fixture, not a new generated
+    // recording. Supply standards-correct byte ranges explicitly because the
+    // dev static asset path is not the production media range endpoint.
+    const chime = readFileSync('public/audio/samples/signal-chime.wav');
+    await page.route('**/audio/samples/signal-chime.wav', async (route) => {
+      const requested = /^bytes=([0-9]+)-([0-9]*)$/.exec(route.request().headers().range ?? '');
+      const headers = { 'content-type': 'audio/wav', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+      if (!requested) {
+        await route.fulfill({ status: 200, headers: { ...headers, 'content-length': String(chime.length) }, body: chime });
+        return;
+      }
+      const first = Number(requested[1]);
+      const last = requested[2] ? Math.min(Number(requested[2]), chime.length - 1) : chime.length - 1;
+      if (first >= chime.length || first > last) {
+        await route.fulfill({ status: 416, headers: { ...headers, 'content-range': `bytes */${chime.length}` } });
+        return;
+      }
+      await route.fulfill({
+        status: 206,
+        headers: { ...headers, 'content-range': `bytes ${first}-${last}/${chime.length}`, 'content-length': String(last - first + 1) },
+        body: chime.subarray(first, last + 1),
+      });
+    });
+    // Observation only: forward every write to the native media setter.
+    // This makes a real failed seek distinguishable from never attempting it.
+    await context.addInitScript(() => {
+      const descriptor = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime');
+      const nativeSet = descriptor?.set;
+      if (!descriptor?.configurable || !nativeSet) return;
+      Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
+        ...descriptor,
+        set(value: number) {
+          (this as HTMLMediaElement).dataset.lastNativeSeek = String(value);
+          nativeSet.call(this, value);
+        },
+      });
+    });
+
     // Stall only a client RSC fetch; the real document navigation remains
     // available so the header's 1.2s recovery is driven exactly as shipped.
     let stalled = false;
@@ -660,11 +699,11 @@ test.describe('Music · Map · Me shell', () => {
     try {
       await expect.poll(async () => Math.abs(await audio.evaluate((element) => (element as HTMLAudioElement).currentTime) - seconds)).toBeLessThan(0.1);
     } catch (error) {
-      console.error('Rescue seek diagnostics', { capture, media: await audio.evaluate((element) => {
+      console.error('Rescue seek diagnostics', JSON.stringify({ capture, media: await audio.evaluate((element) => {
         const a = element as HTMLAudioElement;
-        return { currentTime: a.currentTime, duration: a.duration, readyState: a.readyState, seeking: a.seeking,
+        return { currentTime: a.currentTime, duration: a.duration, readyState: a.readyState, seeking: a.seeking, lastNativeSeek: a.dataset.lastNativeSeek ?? null,
           seekable: Array.from({ length: a.seekable.length }, (_, j) => [a.seekable.start(j), a.seekable.end(j)]) };
-      }) });
+      }) }));
       throw error;
     }
     await expect.poll(() => audio.evaluate((element) => (element as HTMLAudioElement).paused)).toBe(true);
