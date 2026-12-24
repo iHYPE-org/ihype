@@ -251,7 +251,7 @@ function ImageField({ label, value, onUpload, uploading, onRemove }: { label: st
  * long form since the full field set is large; role-specific fields
  * (tour dates vs. venue hours) only show for the relevant profile type.
  */
-export function PageEditor({ profileId, initialSection }: { profileId: string; initialSection?: string }) {
+export function PageEditor({ profileId, initialSection, onDirtyChange }: { profileId: string; initialSection?: string; onDirtyChange?: (dirty: boolean) => void }) {
   const { locale, t } = useI18n();
   const [data, setData] = useState<EditorProfile | null>(null);
   /* The editor's own profile read FAILED. `data === null` used to be the only
@@ -268,6 +268,20 @@ export function PageEditor({ profileId, initialSection }: { profileId: string; i
     : 'about';
   const [section, setSection] = useState<SectionId>(resolvedInitialSection);
   const [saving, setSaving] = useState(false);
+  const editVersion = useRef(0);
+  const genreVersion = useRef(0);
+  const dirtyMain = useRef(false);
+  const dirtyGenres = useRef(false);
+  // An old profile's pending save may settle after the keyed editor unmounts.
+  // It must never clear the newly selected profile's unsaved-change guard.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  function reportDirty() {
+    if (mounted.current) onDirtyChange?.(dirtyMain.current || dirtyGenres.current);
+  }
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [uploadingField, setUploadingField] = useState<string | null>(null);
@@ -394,6 +408,7 @@ export function PageEditor({ profileId, initialSection }: { profileId: string; i
 
   async function saveGenres() {
     setGenresSaving(true);
+    const submittedGenreVersion = genreVersion.current;
     setGenresError(null);
     try {
       const genres = genresText.split(',').map((g) => g.trim()).filter(Boolean).slice(0, 10);
@@ -407,6 +422,7 @@ export function PageEditor({ profileId, initialSection }: { profileId: string; i
         setGenresError(d.error ?? t('pageEditor.saveGenresFailed', 'Failed to save genres.'));
       } else {
         setGenresSavedAt(Date.now());
+        if (submittedGenreVersion === genreVersion.current) { dirtyGenres.current = false; reportDirty(); }
       }
     } catch {
       setGenresError(t('pageEditor.networkError', 'Network error — try again.'));
@@ -462,6 +478,9 @@ export function PageEditor({ profileId, initialSection }: { profileId: string; i
   function set<K extends keyof EditorProfile>(key: K, value: EditorProfile[K]) {
     setData((d) => (d ? { ...d, [key]: value } : d));
     setSavedAt(null);
+    editVersion.current += 1;
+    dirtyMain.current = true;
+    reportDirty();
   }
 
   function updatePressKit(next: Partial<{ tagline: string; quotesText: string; achievementsText: string; contactEmail: string }>) {
@@ -491,6 +510,7 @@ export function PageEditor({ profileId, initialSection }: { profileId: string; i
   async function save() {
     if (!data) return;
     setSaving(true);
+    const submittedVersion = editVersion.current;
     setError(null);
     try {
       const res = await fetch('/api/profile-editor', {
@@ -504,6 +524,7 @@ export function PageEditor({ profileId, initialSection }: { profileId: string; i
       } else {
         const saved = await res.json() as { warning?: string };
         setSavedAt(Date.now());
+        if (submittedVersion === editVersion.current) { dirtyMain.current = false; reportDirty(); }
         // The profile is hidden even if provider cleanup fails. Explain that
         // an old Mux public playback ID may still require manual revocation.
         if (saved.warning) setError(saved.warning);
@@ -708,7 +729,7 @@ export function PageEditor({ profileId, initialSection }: { profileId: string; i
               <Field hint={t('pageEditor.genresHint', 'Comma-separated — shown on your public page and used for discovery')} label={t('pageEditor.genresLabel', 'Genre')}>
                 <input
                   list="ihype-editor-genre-suggestions"
-                  onChange={(e) => { setGenresText(e.target.value); setGenresSavedAt(null); }}
+                  onChange={(e) => { setGenresText(e.target.value); setGenresSavedAt(null); genreVersion.current += 1; dirtyGenres.current = true; reportDirty(); }}
                   placeholder={t('pageEditor.genresPlaceholder', 'dream-pop, shoegaze, lo-fi')}
                   style={inputStyle}
                   type="text"

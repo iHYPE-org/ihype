@@ -13,10 +13,10 @@ export async function PublicLandingShell({ children, active }: { children: React
       <header aria-label="iHYPE" className="fan-entry-header">
         <AccessibilityControls />
         <Link aria-label={t('fanFirstLanding.home', 'iHYPE home')} className="fan-entry-logo" href="/"><IhypeMark size={24} /></Link>
-        <nav aria-label={t('fanFirstLanding.accountNav', 'Account')} className="fan-entry-nav">
-          <Link className="fan-entry-signin" href="/login">{t('fanFirstLanding.signIn', 'Sign in')}</Link>
+        <nav aria-label={t('fanFirstLanding.accountNav', 'Account')} className="fan-entry-nav fan-entry-account-pill">
+          <Link className="fan-entry-signin" href="/login">{t('fanFirstLanding.signIn', 'Sign In')}</Link>
           <span aria-hidden="true" className="fan-entry-account-divider">|</span>
-          <Link className="fan-entry-signin" href="/register">{t('publicLanding.signUp', 'Sign Up')}</Link>
+          <Link className="fan-entry-signin" href="/register">{t('publicLanding.signUp', 'Sign Up to Join')}</Link>
         </nav>
       </header>
     }>
