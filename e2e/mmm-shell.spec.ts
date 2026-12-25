@@ -787,8 +787,25 @@ test.describe('Music · Map · Me shell', () => {
     await open.click();
     await full.getByRole('tab', { name: /Up next/ }).click();
     await expect(full.getByRole('region', { name: 'Up next' }).getByText(warmed.neighbourTitle)).toBeVisible();
-    // Selecting the remaining track from the queue must use the same provider.
+    // Selecting a distinct queue entry backed by the same checked-in
+    // chime URL must reset playback, without remounting or replaying old time.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await expect.poll(() => audio.evaluate(el => {
+        const a = el as HTMLAudioElement;
+        return !a.paused && a.currentTime > .2 && a.currentTime < a.duration - .15;
+      })).toBe(true);
+      await full.getByRole('button', { name: 'Pause', exact: true }).click();
+      if (await audio.evaluate(el => (el as HTMLAudioElement).currentTime) > .1) break;
+      await full.getByRole('button', { name: 'Play', exact: true }).click();
+    }
+    await expect.poll(() => audio.evaluate(el => (el as HTMLAudioElement).paused && (el as HTMLAudioElement).currentTime > .1)).toBe(true);
+    await audio.evaluate(el => {
+      el.addEventListener('seeking', () => {
+        (el as HTMLAudioElement).dataset.transitionSeek = String((el as HTMLAudioElement).currentTime);
+      }, { once: true });
+    });
     await full.getByRole('region', { name: 'Up next' }).getByRole('button', { name: new RegExp(warmed.neighbourTitle) }).click();
+    await expect.poll(async () => Number(await audio.getAttribute('data-transition-seek') ?? 'NaN')).toBeLessThan(.1);
     await expect(full.locator('.mmm-full-title')).toHaveText(warmed.neighbourTitle);
     await expect(full.getByRole('region', { name: 'Up next' }).getByText('Queue is empty.')).toBeVisible();
     await expect(audio).toHaveAttribute('data-retention-probe', 'same-element');
@@ -1185,6 +1202,15 @@ test.describe('Music · Map · Me shell', () => {
       throw error;
     }
     await expect.poll(() => audio.evaluate((element) => (element as HTMLAudioElement).paused)).toBe(true);
+    // The mini indicator follows the actual restored paused position, not an
+    // independent timer, and is decorative rather than a second seek control.
+    const miniProgress = pill.locator('.mmm-mini-progress');
+    await expect(miniProgress).toHaveAttribute('aria-hidden', 'true');
+    await expect.poll(async () => {
+      const fraction = await miniProgress.locator('span').evaluate(el => Number((el as HTMLElement).style.transform.match(/scaleX\(([^)]+)\)/)?.[1]));
+      const expected = await audio.evaluate(el => (el as HTMLAudioElement).currentTime / (el as HTMLAudioElement).duration);
+      return Math.abs(fraction - expected);
+    }).toBeLessThan(0.05);
     expect(await page.evaluate(() => sessionStorage.getItem('ihype-player-navigation-rescue'))).toBeNull();
     await pill.getByRole('button', { name: 'Play', exact: true }).click();
     await expect.poll(() => audio.evaluate((element) => !(element as HTMLAudioElement).paused)).toBe(true);
@@ -1570,6 +1596,57 @@ test.describe('Music · Map · Me shell', () => {
   // three. Asserted on the CONTROL rather than on results: results depend on
   // what is inside the test viewport's bbox, and a test that needs seeded pins
   // to prove a placeholder swapped would fail for reasons that are not this.
+  test('map event list offers chronological real shows and honest lookup failure', async ({ page, context }) => {
+    const stamp = Date.now().toString(36);
+    const member = await applySessionCookie(context, 'e2e-map-list-' + stamp + '@ihype.test');
+    const seed = (key:string, hours:number) => seedShowWithTicket({
+      buyerUserId: member.user.id, buyerEmail: member.user.email, key,
+      startsAt: new Date(Date.now() + hours * 3600000),
+    });
+    const later = await seed('map-list-later-' + stamp, 48);
+    const earlier = await seed('map-list-earlier-' + stamp, 24);
+    const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+    try {
+      await prisma.profile.updateMany({ where: { slug: { in: [later.venueSlug,earlier.venueSlug] } },
+        data: { latitude: 43.6565, longitude: -70.2568, discoverable: true } });
+    } finally { await prisma.$disconnect(); }
+    // Keep the third-party cartography out of the scratch journey. MapLibre
+    // itself and all bounded event API reads remain real.
+    await page.route('https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json?*', route => route.fulfill({
+      json: { version: 8, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#eeeeee' } }] },
+      headers: { 'access-control-allow-origin': '*' },
+    }));
+    await page.setViewportSize({ width: 320, height: 600 });
+    await page.goto('/app/map');
+    const results = page.locator('details.mmm-map-event-results:visible');
+    await expect(results).toHaveCount(1);
+    await expect(results).not.toHaveAttribute('open','');
+    const summary = results.locator('summary');
+    const box = await summary.boundingBox();
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+    await summary.click();
+    const rows = results.getByRole('button');
+    const names = await rows.allTextContents();
+    expect(names.findIndex(n => n.includes(earlier.title))).toBeGreaterThanOrEqual(0);
+    expect(names.findIndex(n => n.includes(later.title))).toBeGreaterThan(names.findIndex(n => n.includes(earlier.title)));
+    const earlyRow = rows.filter({hasText: earlier.title});
+    await expect(earlyRow).toHaveCount(1);
+    await earlyRow.click();
+    await expect(page.getByRole('dialog').getByText(earlier.title,{exact:true})).toBeVisible();
+    const close = page.getByRole('dialog').getByRole('button',{name:'Close details'});
+    await expect(close).toBeFocused();
+    const closeBox = await close.boundingBox();
+    expect(closeBox!.width).toBeGreaterThanOrEqual(44);
+    expect(closeBox!.height).toBeGreaterThanOrEqual(44);
+    await close.click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(earlyRow).toBeFocused();
+    await page.route('**/api/map/events?*', route => route.fulfill({ status:500, json:{error:'scratch failure'} }));
+    await page.reload();
+    await expect(page.getByText('Shows could not be loaded in this map area.')).toBeVisible();
+    await expect(page.locator('.mmm-map-event-list button')).toHaveCount(0);
+  });
+
   test('map search follows the layer, on every layer', async ({ page }) => {
     await page.goto('/app/map');
     /* Settled, and the settle repeats after each layer switch below: the

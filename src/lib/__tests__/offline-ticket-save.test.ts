@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 
-import { clearPrivateCaches, warmTicketCache } from '@/lib/private-cache';
+import { clearPrivateCaches, warmDoorCache, warmTicketCache } from '@/lib/private-cache';
 
 /**
  * The fan's half of "my ticket opens at a door with no signal".
@@ -30,7 +30,7 @@ function replyingWorker(reply: { stored: number; failed: number }): FakeWorker {
     postMessage: vi.fn((message: unknown, transfer?: unknown[]) => {
       const port = (transfer?.[0] ?? null) as MessagePort | null;
       const data = message as { type?: string };
-      if (port && data.type === 'WARM_TICKETS') {
+      if (port && (data.type === 'WARM_TICKETS' || data.type === 'WARM_DOOR')) {
         port.postMessage({ type: 'WARM_RESULT', ...reply });
       }
     }),
@@ -169,5 +169,33 @@ describe('the service worker answers the page', () => {
     // The port is optional on purpose: a page served by an older bundle keeps
     // warming exactly as before rather than throwing inside the worker.
     expect(sw).toMatch(/if \(port\)/);
+  });
+});
+
+describe('event scanner page cache acknowledgement', () => {
+  const path = '/app/me/shows/show/scan';
+  it('returns false promptly when the browser blocks worker registration', async () => {
+    vi.useFakeTimers();
+    installServiceWorker({ ready: new Promise(() => {}), controller: null });
+    const pending = warmDoorCache(path);
+    await vi.advanceTimersByTimeAsync(1500);
+    await expect(pending).resolves.toBe(false);
+  });
+  it('returns true only for one acknowledged successful document and asset warm', async () => {
+    const worker = replyingWorker({ stored: 1, failed: 0 });
+    installServiceWorker({ ready: Promise.resolve({ active: worker }), controller: null });
+    await expect(warmDoorCache(path)).resolves.toBe(true);
+    expect(worker.postMessage).toHaveBeenCalledWith({ type: 'WARM_DOOR', paths: [path] }, expect.any(Array));
+    const failed = replyingWorker({ stored: 0, failed: 1 });
+    installServiceWorker({ ready: Promise.resolve({ active: failed }), controller: failed });
+    await expect(warmDoorCache(path)).resolves.toBe(false);
+  });
+  it('reports false when the worker never acknowledges the request', async () => {
+    vi.useFakeTimers();
+    const silent = { postMessage: vi.fn() };
+    installServiceWorker({ ready: Promise.resolve({ active: silent }), controller: silent });
+    const pending = warmDoorCache(path);
+    await vi.advanceTimersByTimeAsync(20_000);
+    await expect(pending).resolves.toBe(false);
   });
 });

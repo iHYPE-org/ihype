@@ -1,6 +1,6 @@
 'use client';
 
-import { formatNumber } from '@/lib/format-locale';
+import { formatDoorTime, formatNumber } from '@/lib/format-locale';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { Map as MapLibreMap } from 'maplibre-gl';
@@ -22,6 +22,7 @@ import type { MapVenuePin } from '@/app/api/map/venues/route';
 import type { MapArtistCity } from '@/app/api/map/artists/route';
 import { useI18n } from '@/components/I18nProvider';
 import type { Translate } from '@/lib/mmm-shell-labels';
+import './music-map-improvements.css';
 
 export type MapLayer = 'events' | 'venues' | 'artists';
 export type MapSheetTarget =
@@ -203,9 +204,14 @@ export function MmmMap({
   const [clusters, setClusters] = useState<MapCluster[]>([]);
   const [total, setTotal] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [lookup, setLookup] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [capped, setCapped] = useState(false);
+  const [loadedView, setLoadedView] = useState<string | null>(null);
   const [placed, setPlaced] = useState<Placed[]>([]);
   /** Bumped on every map move so placement recomputes against the new camera. */
   const [cameraTick, setCameraTick] = useState(0);
+  const viewKey = JSON.stringify([layer, datesParam, genre, cameraTick]);
+  const currentLookup = loadedView === viewKey ? lookup : 'loading';
 
   /* THE MAP IS BUILT THE FIRST TIME IT IS THE ACTIVE SURFACE, NOT AT MOUNT
      (2026-09-24, DESIGN_SYNC row 511). The layer is mounted under every pane
@@ -406,7 +412,7 @@ export function MmmMap({
   }, [ready, scope]);
 
   /** Fetches the active layer for the current viewport. */
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal: AbortSignal) => {
     const map = mapRef.current;
     if (!map || !ready || !active) return;
     const bounds = map.getBounds();
@@ -419,32 +425,43 @@ export function MmmMap({
     // busts their cache for no reason.
     if (layer === 'events' && datesParam) params.set('dates', datesParam);
     try {
-      const response = await fetch(`/api/map/${layer}?${params.toString()}`, { cache: 'no-store' });
+      const response = await fetch(`/api/map/${layer}?${params.toString()}`, { cache: 'no-store', signal });
+      if (signal.aborted) return;
       if (response.status === 503) {
         setPaused(true);
+        setLookup('failed');
+        setLoadedView(viewKey);
         setEvents([]); setVenues([]); setCities([]); setClusters([]); setTotal(0);
         return;
       }
       setPaused(false);
-      if (!response.ok) return;
+      if (!response.ok) throw new Error('Map lookup failed');
       const payload = await response.json();
+      if (signal.aborted) return;
+      setCapped(payload.capped === true);
+      setLookup('ready');
+      setLoadedView(viewKey);
       setClusters(payload.clustered && payload.clusters ? payload.clusters : []);
       setEvents(layer === 'events' && !payload.clustered ? payload.pins ?? [] : []);
       setVenues(layer === 'venues' && !payload.clustered ? payload.pins ?? [] : []);
       setCities(layer === 'artists' ? payload.cities ?? [] : []);
       setTotal(payload.total ?? 0);
     } catch {
-      // Leave the last good set on screen rather than blanking the map.
+      if (signal.aborted) return;
+      setPaused(false); setLookup('failed'); setLoadedView(viewKey);
+      setEvents([]); setVenues([]); setCities([]); setClusters([]); setTotal(0);
     }
-  }, [active, datesParam, genre, layer, ready]);
+  }, [active, datesParam, genre, layer, ready, viewKey]);
 
   // Debounced against the camera tick: a pan fires `move` per frame, and one
   // request per frame would be a self-inflicted denial of service.
   useEffect(() => {
-    if (!active) return;
-    const timer = window.setTimeout(() => { void load(); }, 220);
-    return () => window.clearTimeout(timer);
-  }, [active, cameraTick, load]);
+    if (!active || !ready) return;
+    const request = new AbortController();
+    setLookup('loading');
+    const timer = window.setTimeout(() => { void load(request.signal); }, 220);
+    return () => { window.clearTimeout(timer); request.abort(); };
+  }, [active, cameraTick, load, ready]);
 
   // The night's route, plotted the pirate way (reference/map-treasure.html):
   // dashed ink through the evening's shows in start-time order. Ink brown,
@@ -809,6 +826,10 @@ const flownHome = useRef(false);
                 URL exactly as it did for the dial. `setLayer` keeps its single
                 caller. */}
             <MmmSectionStrip variant="brass" />
+            {layer === 'events' && ready && !failed && !paused && (
+              <MapEventResults events={currentLookup === 'ready' ? events : []} total={total}
+                clustered={clusters.length > 0} capped={capped} lookup={currentLookup} onOpenSheet={onOpenSheet} />
+            )}
           </div>
           {/* No standing result caption: the map's design source has none, and
               "tap a pin for their page" is an instruction the pins already
@@ -833,6 +854,34 @@ const flownHome = useRef(false);
       )}
     </div>
   );
+}
+
+/** One optional, bounded list of the same public results the map already drew.
+ * Never fetch a second catalogue or claim a wider area than the viewport. */
+function MapEventResults({ events, total, clustered, capped, lookup, onOpenSheet }: {
+  events: MapEventPin[]; total: number; clustered: boolean; capped: boolean;
+  lookup: 'loading' | 'ready' | 'failed'; onOpenSheet: (target: MapSheetTarget) => void;
+}) {
+  const { t, locale } = useI18n();
+  const ordered = [...events].sort((a,b) => Date.parse(a.startsAt) - Date.parse(b.startsAt) || a.id.localeCompare(b.id));
+  const summary = lookup === 'loading' ? t('mmmMap.resultsLoading', 'Updating shows in this map area…')
+    : lookup === 'failed' ? t('mmmMap.resultsFailed', 'Shows could not be loaded in this map area.')
+    : clustered ? t('mmmMap.resultsZoom', 'Zoom in to see individual shows')
+    : !ordered.length ? t('mmmMap.resultsEmpty', 'No upcoming shows in this map area')
+    : t('mmmMap.resultsCount', 'Shows in this map area: {count}').replace('{count}', formatNumber(locale, total) + (capped ? '+' : ''));
+  if (lookup !== 'ready' || clustered || !ordered.length) {
+    return <p className="mmm-map-event-results" role="status">{summary}</p>;
+  }
+  return <details className="mmm-map-event-results">
+    <summary>{summary}</summary>
+    <div className="mmm-map-event-list">
+      {ordered.map(event => <button key={event.id} type="button" onClick={() => onOpenSheet({kind:'event',data:event})}>
+        <strong>{event.title}</strong>
+        <span>{[event.venueName, event.venueCity].filter(Boolean).join(' · ')}</span>
+        <time dateTime={event.startsAt}>{formatDoorTime(locale,event.startsAt,event.timeZone)}</time>
+      </button>)}
+    </div>
+  </details>;
 }
 
 /**

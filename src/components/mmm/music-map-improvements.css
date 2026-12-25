@@ -1,0 +1,13 @@
+.mmm-mini-progress { position: absolute; inset-inline: 16px; bottom: 0; height: 3px; background: var(--hair-100); pointer-events: none; }
+.mmm-mini-progress > span { display: block; width: 100%; height: 100%; transform-origin: left center; background: var(--accent); }
+[dir="rtl"] .mmm-mini-progress > span { transform-origin: right center; }
+.mmm-map-event-results { pointer-events: auto; margin: 0 8px; padding: 0 12px; border: 1px solid var(--hair-100); border-radius: 12px; background: var(--bg-surface); color: var(--ink-1); font-size: .9375rem; }
+p.mmm-map-event-results { padding-block: 8px; }
+.mmm-map-event-results summary { min-height: 48px; padding-block: 12px; box-sizing: border-box; cursor: pointer; overflow-wrap: anywhere; }
+.mmm-map-event-list { max-height: 32vh; overflow: auto; overscroll-behavior: contain; }
+.mmm-map-event-list button { display: grid; text-align: start; min-height: 48px; width: 100%; gap: 4px; padding: 8px 0; border: 0; border-top: 1px solid var(--hair-100); color: inherit; background: transparent; overflow-wrap: anywhere; }
+.mmm-map-event-list button span, .mmm-map-event-list button time { color: var(--ink-2); }
+.mmm-map-event-list button:focus-visible, .mmm-map-event-results summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.mmm-sheet-close { flex-shrink: 0; min-width: 48px; min-height: 48px; display: grid; place-items: center; border: 1px solid var(--hair-100); border-radius: 50%; background: transparent; color: var(--ink-1); cursor: pointer; }
+.mmm-sheet-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

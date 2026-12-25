@@ -160,7 +160,12 @@ export function DoorScanner({ show, viewerId, canManageStaff }: { show: Show; vi
     setIdentityLoadFailed(true);
     manifestRef.current = null;
     scansRef.current = [];
-    setManifest(null); setScans([]); setManual(''); setVerdict(null); setLegacyPending(0);
+    setManifest(null); setScans([]); setManual(''); setVerdict(null); setLegacyPending(0); setDownloadNote(null);
+    if (loopRef.current !== null) { window.clearTimeout(loopRef.current); loopRef.current = null; }
+    streamRef.current?.getTracks().forEach(track => track.stop());
+    streamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
+    setCamera('off');
     // Never clear the new viewer's marker or queue.
     try {
       const active = window.localStorage.getItem(DOOR_VIEWER_KEY);
@@ -518,6 +523,7 @@ export function DoorScanner({ show, viewerId, canManageStaff }: { show: Show; vi
         navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false }),
         loadDecoder(),
       ]);
+      if (!identityActiveRef.current) { stream.getTracks().forEach(track => track.stop()); return; }
       streamRef.current = stream;
       const video = videoRef.current;
       if (!video) {
@@ -527,6 +533,7 @@ export function DoorScanner({ show, viewerId, canManageStaff }: { show: Show; vi
       }
       video.srcObject = stream;
       await video.play();
+      if (!identityActiveRef.current) { stream.getTracks().forEach(track => track.stop()); return; }
       setCamera('live');
       const loop = async () => {
         await readFrame();
@@ -591,6 +598,7 @@ export function DoorScanner({ show, viewerId, canManageStaff }: { show: Show; vi
       manifestRef.current = body;
       setManifest(body);
       const warmed = await warmDoorCache(pagePath);
+      if (!identityActiveRef.current) return;
       const count = body.valid.length;
       const parts = [
         `${count} ${count === 1 ? t('doorScanner.ticketOnList', 'ticket on the list') : t('doorScanner.ticketsOnList', 'tickets on the list')}`,

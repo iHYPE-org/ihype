@@ -169,6 +169,7 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
   const memberId = memberSession?.user?.id;
   const [navigationRecovery, setNavigationRecovery] = useState<unknown>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const loadedTrackId = useRef<string | null>(null);
   const preloadRef = useRef<HTMLAudioElement | null>(null);
   const completedMediaIdsRef = useRef<Set<string>>(new Set());
   const reportedAdClipsRef = useRef<Set<string>>(new Set());
@@ -615,6 +616,7 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
     const audio = audioRef.current;
     if (!audio) return;
     if (!currentTrack) {
+      loadedTrackId.current = null;
       audio.pause();
       audio.removeAttribute('src');
       audio.load();
@@ -628,6 +630,8 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
        clip from 0 and fetched it again, and a preloaded next track was never
        reused (row 513). Compare like with like. */
     const wanted = resolveMediaUrl(currentTrack.url);
+    const changedTrack = loadedTrackId.current !== currentTrack.id;
+    loadedTrackId.current = currentTrack.id;
     if (audio.src !== wanted) {
       const pre = preloadRef.current;
       if (pre && pre.src === wanted && pre.readyState >= 2) {
@@ -638,6 +642,12 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
       }
       audio.load();
       audio.playbackRate = playbackRate;
+      setCurrentTime(0);
+      setDuration(0); // The previous track's duration is not the new track's clock.
+    } else if (changedTrack) {
+      // Distinct queue entries can share an audio URL. Start the new entry at
+      // its beginning without re-downloading the same bytes or resetting on pause.
+      audio.currentTime = 0;
       setCurrentTime(0);
     }
     if (isPlaying) {

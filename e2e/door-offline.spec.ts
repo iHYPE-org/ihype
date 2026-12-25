@@ -41,6 +41,7 @@ test.describe('the door with no signal', () => {
     // rather than the controller, so a first load can warm the page.
     await page.getByRole('button', { name: /download for the door/i }).click();
     await expect(page.getByText(/1 ticket on the list/)).toBeVisible();
+    await expect(page.getByText(/this page is saved for offline/)).toBeVisible();
 
     // The list on the phone holds a hash of the code, never the code.
     const stored = await page.evaluate(({ showId, userId }) => window.localStorage.getItem(`ihype-door:v2:${userId}:${showId}:manifest`), { showId: seeded.showId, userId: session.user.id });
@@ -163,6 +164,7 @@ test('venue owner grants and revokes only one event scanner; disconnected staff 
     expect(JSON.stringify(data)).not.toContain(owner.user.email);
     await staffPage.getByRole('button', { name: 'Download for the door' }).click();
     await expect(staffPage.getByText(/1 ticket on the list/)).toBeVisible();
+    await expect(staffPage.getByText(/this page could not be saved for offline in this browser/)).toBeVisible();
     await staffContext.setOffline(true);
     await page.getByRole('button', { name: 'Revoke access' }).click();
     await expect(page.getByText(member.username, { exact: true })).toHaveCount(0);
@@ -192,6 +194,7 @@ test('venue owner grants and revokes only one event scanner; disconnected staff 
     await prisma.ticket.update({ where: { serializedId: seeded.serializedId }, data: { status: 'VALID', scannedAt: null, scannedByUserId: null } });
     await staffPage.getByRole('button', { name: /download for the door|refresh the list/i }).click();
     await expect(staffPage.getByText(/1 ticket on the list/)).toBeVisible();
+    await expect(staffPage.getByText(/this page could not be saved for offline in this browser/)).toBeVisible();
     await staffPage.route(`**/api/shows/${seeded.showId}/scan`, route => route.abort());
     await staffPage.getByLabel('Ticket code').fill(seeded.serializedId);
     await staffPage.getByRole('button', { name: /^check$/i }).click();
