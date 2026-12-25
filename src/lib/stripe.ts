@@ -12,7 +12,7 @@ export function getStripe(): Stripe {
   if (!_stripe) {
     const key = readRuntimeEnv('STRIPE_SECRET_KEY');
     if (!key?.startsWith('sk_')) throw new Error('STRIPE_SECRET_KEY is not configured with a valid secret key.');
-    /* Keep the request API version explicit and aligned with the Stripe 23.3.0
+    /* Keep the request API version explicit and aligned with the Stripe 23.4.0
        generated types. Webhook endpoint versions are configured independently;
        review them and rehearse the money path before releasing this upgrade. */
     /* `httpClient` is REQUIRED in a Workers runtime, not an optimisation.
@@ -27,7 +27,7 @@ export function getStripe(): Stripe {
        Cloudflare Workers, and `fetch` is native in every runtime this app
        has (workerd, Node 18+, vitest). */
     _stripe = new Stripe(key, {
-      apiVersion: '2026-11-18.endive',
+      apiVersion: '2026-12-16.endive',
       httpClient: Stripe.createFetchHttpClient(),
     });
   }
