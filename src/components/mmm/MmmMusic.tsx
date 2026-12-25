@@ -15,6 +15,7 @@ import { MmmFreeUseCrate } from '@/components/mmm/MmmFreeUseCrate';
 import { useI18n } from '@/components/I18nProvider';
 import type { Translate } from '@/lib/mmm-shell-labels';
 import { discoverSeedsUrl } from '@/lib/mmm-music-reads';
+import './music-mobile-filters.css';
 
 export type MusicTabId = 'discover' | 'radio' | 'charts' | 'recommended' | 'playlists';
 
@@ -114,6 +115,15 @@ function chartLabel(t: Translate, label: string): string {
     case 'Global': return t('mmmMusic.chartGlobal', 'Global');
     default: return label;
   }
+}
+
+/** Familiar filter glyph; adjacent localized native control names carry the meaning. */
+function MusicFilterGlyph() {
+  return (
+    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+      <path d="M4 5h16l-6 7v5l-4 2v-7z" />
+    </svg>
+  );
 }
 
 const RADIO_FILTERS: Array<{ id: string; label: string; kinds: string[] }> = [
@@ -745,7 +755,13 @@ function RadioTab() {
 
   return (
     <>
-      <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 14 }}>
+      <label className="mmm-mobile-radio-filters">
+        <MusicFilterGlyph />
+        <select className="mmm-music-filter-select" aria-label={t('mmmMusic.stationCategory', 'Station category')} value={filter} onChange={(event) => setFilter(event.currentTarget.value)}>
+          {RADIO_FILTERS.map(entry => <option key={entry.id} value={entry.id}>{radioFilterLabel(t, entry.label)}</option>)}
+        </select>
+      </label>
+      <div className="mmm-desktop-radio-filters">
         {RADIO_FILTERS.map((entry) => (
           <button
             aria-pressed={entry.id === filter}
@@ -766,7 +782,7 @@ function RadioTab() {
             : `${stationError.title} — ${t('mmmMusic.stationFailed', 'could not be loaded. Try another station.')}`}
         </p>
       )}
-      {/* The filter is named by the pressed chip directly above, so the
+      {/* The filter is named by either the active selector or pressed chip above, so the
           sentence does not interpolate a lowercased English label into itself
           — a construction no translator can follow. */}
       {inFilter.length === 0 && <Empty>{t('mmmMusic.noStationForFilter', 'No station is active yet for this filter.')}</Empty>}
@@ -998,8 +1014,45 @@ function ChartsTab() {
       : null
     : null;
 
+  // Keep an already selected genre visible during a new genuine chart read.
+  // All other options come from the response (the area/friends read never
+  // fetches the genre catalogue just to display controls the member did not use).
+  const availableGenres = data?.genres ?? [];
+  const genreOptions = genre && !availableGenres.includes(genre) ? [genre, ...availableGenres] : availableGenres;
+  const datasetLabel = chartLabel(t, CHART_DATASETS.find(entry => entry.id === dataset)?.label ?? 'Area');
+  const scopeLabel = chartLabel(t, CHART_SCOPES.find(entry => entry.id === scope)?.label ?? 'Local');
+  const selection = [datasetLabel, dataset === 'area' ? scopeLabel : dataset === 'genre' ? genre : '', scopeDetail].filter(Boolean).join(' · ');
+
   const chips = (
     <>
+      <details className="mmm-mobile-chart-filters">
+        <summary>
+          <MusicFilterGlyph />
+          <span>{t('mmmMusic.filterOptions', 'Filters')} · {selection}</span>
+        </summary>
+        <div className="mmm-mobile-chart-options">
+          <label>
+            <span>{t('mmmMusic.chartType', 'Chart type')}</span>
+            <select className="mmm-music-filter-select" aria-label={t('mmmMusic.chartType', 'Chart type')} value={dataset} onChange={event => setDataset(event.currentTarget.value as ChartDatasetId)}>
+              {CHART_DATASETS.map(entry => <option key={entry.id} value={entry.id}>{chartLabel(t, entry.label)}</option>)}
+            </select>
+          </label>
+          {dataset === 'area' && <label>
+            <span>{t('mmmMusic.areaScope', 'Area scope')}</span>
+            <select className="mmm-music-filter-select" aria-label={t('mmmMusic.areaScope', 'Area scope')} value={scope} onChange={event => setScope(event.currentTarget.value as ChartScopeId)}>
+              {CHART_SCOPES.map(entry => <option key={entry.id} value={entry.id}>{chartLabel(t, entry.label)}</option>)}
+            </select>
+          </label>}
+          {dataset === 'genre' && <label>
+            <span>{t('mmmMusic.filterGenre', 'Genre')}</span>
+            <select className="mmm-music-filter-select" aria-label={t('mmmMusic.filterGenre', 'Genre')} value={genre} onChange={event => setGenre(event.currentTarget.value)} disabled={genreOptions.length === 0}>
+              <option value="">{t('mmmMusic.chartPickGenre', 'Pick a genre.')}</option>
+              {genreOptions.map(entry => <option key={entry} value={entry}>{entry}</option>)}
+            </select>
+          </label>}
+        </div>
+      </details>
+      <div className="mmm-desktop-chart-filters">
       <div className="mmm-chart-chips">
         {CHART_DATASETS.map((entry) => (
           <button
@@ -1047,6 +1100,7 @@ function ChartsTab() {
         </div>
       )}
       {scopeDetail && <p className="mmm-chart-place">{t('mmmMusic.ranking', 'Ranking')} {scopeDetail}</p>}
+      </div>
     </>
   );
 
