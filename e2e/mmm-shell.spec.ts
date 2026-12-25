@@ -194,6 +194,106 @@ test.describe('Music · Map · Me shell', () => {
     }
   });
 
+  for (const width of [320, 393]) {
+    test(`compact Radio and Charts filters stay actionable at ${width}×600`, async ({ page, context }) => {
+      const listener = await applySessionCookie(context, `e2e-music-filters-${width}@ihype.test`, { profiles: [] });
+      const seeded = await seedPlayableStation({ fanUserId: listener.user.id, key: `filters-${width}` });
+      const textScale = width === 320 ? 1.4 : 1;
+      // Exercise the actual persisted accessibility preference, not a CSS override.
+      await context.addInitScript(scale => {
+        localStorage.setItem('ihype-accessibility-settings', JSON.stringify({ textScale: scale }));
+      }, textScale);
+      await page.setViewportSize({ width, height: 600 });
+      const checkTarget = async (target: Locator) => {
+        await expect(target).toBeVisible();
+        const box = await target.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.width).toBeGreaterThanOrEqual(44);
+        expect(box!.height).toBeGreaterThanOrEqual(44);
+        expect(box!.x).toBeGreaterThanOrEqual(0);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(width + 1);
+      };
+
+      await page.goto('/app/music/radio');
+      await expect(page.locator('.mmm-frame:visible')).toHaveCount(1);
+      await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ihype-text-scale').trim())).toBe(String(textScale));
+      const category = page.getByRole('combobox', { name: 'Station category' });
+      await checkTarget(category);
+      const categoryBox = (await category.boundingBox())!;
+      expect(categoryBox.y).toBeGreaterThanOrEqual(0);
+      expect(categoryBox.y + categoryBox.height).toBeLessThanOrEqual(601);
+      await expect(category.locator('option')).toHaveText(['Genre', 'New', 'Local', 'From others', 'Your history']);
+      await expect(category).toHaveValue('genre');
+      await expect(page.locator('.mmm-desktop-radio-filters')).toBeHidden();
+      const stationsResponse = await page.request.get('/api/stations');
+      expect(stationsResponse.ok()).toBe(true);
+      const { stations } = await stationsResponse.json() as { stations: { title: string; kind: string; trackCount: number | null }[] };
+      for (const [value, kind] of [['new', 'new'], ['local', 'local'], ['others', 'friends'], ['history', 'for_you'], ['genre', 'genre']]) {
+        await category.selectOption(value);
+        await expect(category).toHaveValue(value);
+        const visibleStations = stations.filter(station => station.kind === kind && station.trackCount !== 0);
+        await expect(page.locator('.mmm-station:visible .mmm-row-title')).toHaveText(visibleStations.map(station => station.title));
+        for (const waiting of stations.filter(station => station.kind === kind && station.trackCount === 0)) {
+          await expect(page.locator('.mmm-empty:visible, .mmm-me-note:visible').filter({ hasText: waiting.title })).toBeVisible();
+        }
+      }
+
+      await page.goto('/app/music/charts');
+      await expect(page.locator('.mmm-frame:visible')).toHaveCount(1);
+      await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ihype-text-scale').trim())).toBe(String(textScale));
+      const filters = page.locator('.mmm-mobile-chart-filters:visible');
+      const summary = filters.locator('summary');
+      await checkTarget(summary);
+      const summaryBox = (await summary.boundingBox())!;
+      expect(summaryBox.y).toBeGreaterThanOrEqual(0);
+      expect(summaryBox.y + summaryBox.height).toBeLessThanOrEqual(601);
+      await expect(summary).toContainText('Area · Local');
+      await expect(page.locator('.mmm-desktop-chart-filters')).toBeHidden();
+      await summary.click();
+      await expect(filters).toHaveAttribute('open', '');
+      const dataset = filters.getByRole('combobox', { name: 'Chart type' });
+      const scope = filters.getByRole('combobox', { name: 'Area scope' });
+      await checkTarget(dataset);
+      await checkTarget(scope);
+      await expect(dataset.locator('option')).toHaveText(['Area', 'Genre', 'Friends']);
+      await expect(scope.locator('option')).toHaveText(['Local', 'Regional', 'National', 'Global']);
+      const scoped = page.waitForResponse(response => response.url().includes('/api/charts?dataset=area&scope=regional'));
+      await scope.selectOption('regional');
+      expect((await scoped).ok()).toBe(true);
+      await expect(summary).toContainText('Area · Regional');
+      const genres = page.waitForResponse(response => response.url().includes('/api/charts?dataset=genre&genre='));
+      await dataset.selectOption('genre');
+      expect((await genres).ok()).toBe(true);
+      const genre = filters.getByRole('combobox', { name: 'Genre', exact: true });
+      await expect(genre.locator('option').filter({ hasText: 'Dream-pop' })).toHaveCount(1);
+      await checkTarget(genre);
+      const chosen = page.waitForResponse(response => response.url().includes('/api/charts?dataset=genre&genre=Dream-pop'));
+      await genre.selectOption('Dream-pop');
+      expect((await chosen).ok()).toBe(true);
+      await expect(summary).toContainText('Genre · Dream-pop');
+      await expect(page.locator(`a[href="/app/artists/${seeded.artistSlug}"]:visible`).getByText(seeded.title, { exact: true })).toBeVisible();
+      await genre.selectOption('');
+      await expect(genre).toHaveValue('');
+      await expect(page.locator('.mmm-empty:visible')).toHaveText('Pick a genre.');
+      const friends = page.waitForResponse(response => response.url().includes('/api/charts?dataset=friends'));
+      await dataset.selectOption('friends');
+      expect((await friends).ok()).toBe(true);
+      await expect(summary).toContainText('Friends');
+      await expect(filters.getByRole('combobox', { name: 'Area scope' })).toHaveCount(0);
+      await expect(genre).toHaveCount(0);
+      await summary.focus();
+      await expect(summary).toBeFocused();
+      await summary.press('Enter');
+      await expect(filters).not.toHaveAttribute('open', '');
+      await checkTarget(summary);
+      await expect(summary).toContainText('Friends');
+      // At desktop width, the same state is selected in the existing chips.
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await expect(filters).toHaveCount(0);
+      await expect(page.locator('.mmm-desktop-chart-filters').getByRole('button', { name: 'Friends', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    });
+  }
+
   // Rule 5: the module pane is the only scroll container; the document is locked.
   test('locks document scroll', async ({ page }) => {
     await page.goto('/app/music/radio');

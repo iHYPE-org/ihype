@@ -1,0 +1,29 @@
+/* Compact mobile controls; desktop retains the original chip rows. */
+.mmm-desktop-radio-filters { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 14px; }
+.mmm-desktop-chart-filters { display: contents; }
+.mmm-mobile-radio-filters, .mmm-mobile-chart-filters { display: none; }
+@media (max-width: 620px) {
+  .mmm-desktop-radio-filters, .mmm-desktop-chart-filters { display: none; }
+  .mmm-mobile-radio-filters { display: flex; align-items: center; gap: 8px; min-width: 0; margin-bottom: 8px; }
+  .mmm-mobile-radio-filters > svg, .mmm-mobile-chart-filters summary > svg { flex-shrink: 0; }
+  .mmm-mobile-chart-filters { display: block; min-width: 0; margin-bottom: 8px; }
+  .mmm-mobile-chart-filters summary {
+    display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 8px 12px;
+    border: 1px solid var(--plate-border); border-radius: var(--pill-radius); background: var(--pill-bg);
+    color: var(--ink); font-family: var(--font-body); font-size: 1rem; font-weight: 650;
+    cursor: pointer; list-style: none; box-sizing: border-box;
+  }
+  .mmm-mobile-chart-filters summary::-webkit-details-marker { display: none; }
+  .mmm-mobile-chart-filters summary > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .mmm-mobile-chart-filters summary::after { content: '+'; flex-shrink: 0; }
+  .mmm-mobile-chart-filters[open] summary::after { content: '−'; }
+  .mmm-mobile-chart-options { display: grid; gap: 8px; padding-top: 8px; }
+  .mmm-mobile-chart-options > label { display: grid; gap: 4px; min-width: 0; color: var(--ink); font-size: 1rem; }
+  .mmm-mobile-radio-filters select, .mmm-mobile-chart-options select {
+    display: block; flex: 1 1 0; min-width: 0; width: 100%; min-height: 48px; padding: 8px 10px;
+    background: var(--pill-bg); color: var(--ink); border: 1px solid var(--plate-border);
+    border-radius: 12px; box-sizing: border-box; font-family: var(--font-body); font-size: 1rem; font-weight: 600;
+  }
+  .mmm-mobile-radio-filters select:focus-visible, .mmm-mobile-chart-options select:focus-visible,
+  .mmm-mobile-chart-filters summary:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+}
