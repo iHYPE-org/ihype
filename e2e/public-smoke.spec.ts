@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { expectAdvertiseLandingPhoneFit } from './fixtures/advertise-landing';
 
 test.describe('Public application smoke', () => {
   test('landing and login pages render without server errors', async ({ page }) => {
@@ -119,6 +120,27 @@ test.describe('Public application smoke', () => {
     await expect(page.getByRole('heading', { name: 'For the venues' })).toBeVisible();
   });
 
+  test.describe('public advertiser landing mobile fit', () => {
+    test.use({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 });
+    test('advertiser actions have the same reachable 44px targets as the rest of the public app', async ({ page }) => {
+      await page.addInitScript(() => localStorage.setItem('ihype_cookie_consent', 'accepted'));
+      const response = await page.goto('/advertise');
+      expect(response?.status()).toBeLessThan(400);
+      await expect(page).toHaveURL(/\/advertise$/);
+      // Repeat the production phone-fit selector and visible-box predicate
+      // on this route, before scrolling any action into view.
+      const small = await page.evaluate(() => [...document.querySelectorAll('a,button,[role="button"],input,select,summary')]
+        .map(el => ({ el, rect: el.getBoundingClientRect(), style: getComputedStyle(el) }))
+        .filter(({ rect, style }) => (rect.width || rect.height) && style.visibility !== 'hidden' &&
+          style.display !== 'none' && style.opacity !== '0' && (rect.height < 44 || rect.width < 30))
+        .map(({ el, rect }) => ({ label: (el.textContent || '').trim(), className: el.className, width: rect.width, height: rect.height })));
+      expect(small, 'production-equivalent small target probe on /advertise').toEqual([]);
+      await expectAdvertiseLandingPhoneFit(page);
+      await expect(page.getByRole('navigation', { name: 'Explore iHYPE' }).locator('[data-carousel-position="center"] a'))
+        .toHaveAttribute('href', '/advertise');
+    });
+  });
+
   test('an unavailable live report does not hide public legal documents', async ({ page, request }) => {
     const health = await request.get('/api/health');
     await page.goto('/info?tab=transparency');
@@ -132,7 +154,15 @@ test.describe('Public application smoke', () => {
       await expect(transparency.getByText('Artists on platform', { exact: true })).toBeVisible();
     }
 
-    await page.getByRole('link', { name: 'Trust & Safety', exact: true }).click();
+    const trustLink = page.getByRole('link', { name: 'Trust & Safety', exact: true });
+    // Browser focus/scrollIntoView can reposition a native scroller before
+    // clicking a side link. That passive scroll must not commit a different
+    // legal document; the explicitly clicked href is the selected route.
+    await trustLink.scrollIntoViewIfNeeded();
+    await trustLink.click();
+    await expect(page).toHaveURL(/\/info\?tab=trust$/);
+    await expect(page.getByRole('navigation', { name: 'Explore iHYPE' }).locator('[data-carousel-position="center"] a'))
+      .toHaveAttribute('href', '/info?tab=trust');
     const trust = page.getByRole('region', { name: 'Trust & Safety' });
     if (health.status() === 503) {
       await expect(trust.getByRole('status')).toHaveText(unavailable);
@@ -142,7 +172,30 @@ test.describe('Public application smoke', () => {
     }
 
     await page.getByRole('link', { name: 'Terms and privacy', exact: true }).click();
+    await expect(page).toHaveURL(/\/info\?tab=terms$/);
     await expect(page.getByRole('heading', { name: 'Terms of service', exact: true })).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/info\?tab=trust$/);
+    await expect(trust.getByRole('heading', { name: 'Trust & safety report' })).toBeVisible();
+    // Two quick keys must advance two destinations, even while an earlier
+    // native scroll is still settling. The address and document must agree.
+    const center = page.getByRole('navigation', { name: 'Explore iHYPE' }).locator('[data-carousel-position="center"] a');
+    await center.focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await expect(page).toHaveURL(/\/info\?tab=charter$/);
+    await expect(page.getByRole('region', { name: 'The Charter' })).toBeVisible();
+    await center.focus();
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowLeft');
+    await expect(page).toHaveURL(/\/info\?tab=trust$/);
+    await expect(trust.getByRole('heading', { name: 'Trust & safety report' })).toBeVisible();
+    if (health.status() === 503) {
+      await expect(trust.getByRole('status')).toHaveText(unavailable);
+      await expect(trust.locator('.lp-stat-val')).toHaveCount(0);
+    } else {
+      await expect(trust.getByText('Reports received (all time)', { exact: true })).toBeVisible();
+    }
   });
 
   test('transparency documents open directly without the old masthead or print action', async ({ page }) => {
@@ -194,6 +247,119 @@ test.describe('Public application smoke', () => {
       await expect(trigger).toBeFocused();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     }
+  });
+
+  test.describe('public account dimmed modal on a phone', () => {
+    test.use({ isMobile: true, hasTouch: true, deviceScaleFactor: 3, reducedMotion: 'reduce' });
+    test('dims the full viewport, keeps account choices reachable and restores the page on dismiss', async ({ page }) => {
+      await page.addInitScript(() => {
+        localStorage.setItem('ihype_cookie_consent', 'accepted');
+        localStorage.setItem('ihype-accessibility-settings', JSON.stringify({ textScale: 1.4, largeText: true, reduceMotion: true }));
+      });
+      for (const width of [320, 393]) {
+        const height = width === 320 ? 568 : 600;
+        await page.setViewportSize({ width, height });
+        await page.goto('/mission');
+        await expect(page.locator('html')).toHaveClass(/a11y-large-text/);
+        const trigger = page.locator('.fan-entry-account > button');
+        const dialog = page.getByRole('dialog', { name: 'Account', exact: true });
+        const nav = dialog.getByRole('navigation', { name: 'Account', exact: true });
+        const close = dialog.getByRole('button', { name: 'Close', exact: true });
+        const signIn = nav.getByRole('link', { name: 'Sign In', exact: true });
+        const join = nav.getByRole('link', { name: 'Sign Up to Join', exact: true });
+        const logo = page.getByRole('link', { name: 'iHYPE home' });
+        const logoBox = await logo.boundingBox();
+        expect(logoBox).not.toBeNull();
+        const initialOverflow = await page.evaluate(() => getComputedStyle(document.documentElement).overflowY);
+        await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+        await trigger.tap();
+        await expect(dialog).toBeVisible();
+        await expect(dialog).toHaveAttribute('aria-modal', 'true');
+        await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+        await expect(close).toBeFocused();
+        const scrim = await dialog.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          const style = getComputedStyle(el);
+          const color = style.backgroundColor;
+          const channels = color.match(/[\d.]+/g)?.map(Number) ?? [];
+          const viewport = { width: innerWidth, height: visualViewport?.height ?? innerHeight };
+          return {
+            modal: el.matches(':modal'), color, alpha: channels[3],
+            left: box.left, top: box.top, width: box.width, height: box.height, viewport,
+            blocksBackground: document.elementFromPoint(2, viewport.height / 2) === el,
+            documentOverflow: getComputedStyle(document.documentElement).overflowY,
+          };
+        });
+        expect(scrim.modal).toBe(true);
+        expect(scrim.alpha, scrim.color).toBeGreaterThanOrEqual(0.5);
+        expect(scrim.alpha).toBeLessThan(1);
+        expect(scrim.left).toBe(0);
+        expect(scrim.top).toBe(0);
+        expect(Math.abs(scrim.width - scrim.viewport.width)).toBeLessThanOrEqual(1);
+        expect(Math.abs(scrim.height - scrim.viewport.height)).toBeLessThanOrEqual(1);
+        expect(scrim.blocksBackground).toBe(true);
+        expect(scrim.documentOverflow).toBe('hidden');
+        await expect(signIn).toHaveAttribute('href', '/login');
+        await expect(join).toHaveAttribute('href', '/register');
+        for (const target of [close, signIn, join]) {
+          await expect(target).toBeVisible();
+          const fit = await target.evaluate((el) => {
+            const r = el.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+            return { r: { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }, hit: hit === el || el.contains(hit) };
+          });
+          expect(fit.r.width).toBeGreaterThanOrEqual(44);
+          expect(fit.r.height).toBeGreaterThanOrEqual(44);
+          expect(fit.r.left).toBeGreaterThanOrEqual(0);
+          expect(fit.r.top).toBeGreaterThanOrEqual(0);
+          expect(fit.r.right).toBeLessThanOrEqual(width);
+          expect(fit.r.bottom).toBeLessThanOrEqual(height);
+          expect(fit.hit).toBe(true);
+        }
+        // Native inertness prevents even attempted programmatic background focus.
+        await page.locator('.fan-entry-logo').evaluate((el: HTMLElement) => el.focus());
+        await expect(close).toBeFocused();
+        await page.keyboard.press('Shift+Tab');
+        await expect(join).toBeFocused();
+        await page.keyboard.press('Tab');
+        await expect(close).toBeFocused();
+        await page.keyboard.press('Tab');
+        await expect(signIn).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(dialog).toBeHidden();
+        await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+        await expect(trigger).toBeFocused();
+        expect(await page.evaluate(() => getComputedStyle(document.documentElement).overflowY)).toBe(initialOverflow);
+        await trigger.tap();
+        // Tap over the underlying home link: dismiss but never activate it.
+        await page.touchscreen.tap(logoBox!.x + logoBox!.width / 2, logoBox!.y + logoBox!.height / 2);
+        await expect(dialog).toBeHidden();
+        await expect(page).toHaveURL(/\/mission$/);
+        await expect(trigger).toBeFocused();
+        await trigger.tap();
+        await close.tap();
+        await expect(dialog).toBeHidden();
+        await expect(trigger).toBeFocused();
+        await page.mouse.move(8, height - 16);
+        await page.mouse.wheel(0, 240);
+        await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+        await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+        const rail = page.getByRole('navigation', { name: 'Explore iHYPE' });
+        const next = rail.locator('[data-carousel-position="next"] a');
+        await next.focus();
+        await page.keyboard.press('Enter');
+        await expect(page).toHaveURL(/\/info\?tab=transparency$/);
+        await expect(rail.locator('[data-carousel-position="center"] a')).toHaveAttribute('aria-current', 'page');
+        await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+        expect(await page.evaluate(() => getComputedStyle(document.documentElement).overflowY)).toBe(initialOverflow);
+        await trigger.tap();
+        await expect(dialog).toBeVisible();
+        await page.goBack();
+        await expect(page).toHaveURL(/\/mission$/);
+        await expect(dialog).toBeHidden();
+        await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      }
+    });
   });
 
   test('the play account control reaches both authentication routes', async ({ page }) => {
@@ -252,6 +418,156 @@ test.describe('Public application smoke', () => {
     await page.keyboard.press('ArrowRight');
     await expect(page).toHaveURL(/\/info\?tab=transparency$/);
     await expect(center).toHaveText('Transparency');
+  });
+
+  test('public carousel keeps its native track through release, repeated wraps and history', async ({ page, browserName }) => {
+    test.setTimeout(90_000);
+    type RailFrame = { time: number; x: number; step: number };
+    type RailProbe = { node: HTMLElement; frames: RailFrame[]; changed: boolean; release: number };
+    for (const width of [320, 393]) {
+      await page.setViewportSize({ width, height: 852 });
+      await page.goto('/');
+      const account = page.getByRole('button', { name: 'Account', exact: true });
+      await account.click();
+      await expect(account).toHaveAttribute('aria-expanded', 'true');
+      await page.keyboard.press('Escape');
+      const nav = page.getByRole('navigation', { name: 'Explore iHYPE' });
+      const rail = nav.locator('ul');
+      const center = nav.locator('[data-carousel-position="center"] a');
+      await expect(center).toHaveText('Mission');
+      await expect.poll(() => rail.evaluate(el => el.children.length)).toBe(35);
+      // Use the browser's actual scroll position on each rendered frame, not
+      // animation calls or prescribed times. The same track must survive
+      // every route, including the wrap and an ordinary browser Back.
+      await page.evaluate(() => {
+        const node = document.querySelector<HTMLElement>('.fan-entry-subnav ul')!;
+        const state = window as Window & { railProbe?: RailProbe };
+        const probe: RailProbe = { node, frames: [], changed: false, release: 0 };
+        state.railProbe = probe;
+        const sample = (time: number) => {
+          if (state.railProbe !== probe) return;
+          if (document.querySelector('.fan-entry-subnav ul') !== node) probe.changed = true;
+          const step = Math.abs(node.children[1].getBoundingClientRect().left - node.children[0].getBoundingClientRect().left);
+          probe.frames.push({ time, x: node.scrollLeft, step });
+          requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+      });
+      const touch = width === 393 && browserName === 'chromium'
+        ? await page.context().newCDPSession(page) : null;
+      if (touch) await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+      const historyStart = await page.evaluate(() => history.length);
+      for (const [direction, target, text] of [[-1, '/advertise', 'Advertise'], [1, '/mission', 'Mission'],
+        [-1, '/advertise', 'Advertise'], [1, '/mission', 'Mission']] as const) {
+        const before = await rail.evaluate(el => ({
+          x: el.scrollLeft,
+          step: Math.abs(el.children[1].getBoundingClientRect().left - el.children[0].getBoundingClientRect().left),
+        }));
+        const box = await center.boundingBox();
+        expect(box).not.toBeNull();
+        const x = box!.x + box!.width / 2;
+        const y = box!.y + box!.height / 2;
+        const dx = -direction * before.step * 0.76;
+        await page.evaluate(() => {
+          const probe = (window as Window & { railProbe?: RailProbe }).railProbe!;
+          probe.frames = [];
+          probe.release = 0;
+        });
+        if (touch) {
+          await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+          for (let step = 1; step <= 8; step++) {
+            await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * step / 8, y }] });
+          }
+        } else {
+          await page.mouse.move(x, y);
+          await page.mouse.down();
+          await page.mouse.move(x + dx, y, { steps: 8 });
+        }
+        await expect.poll(() => rail.evaluate((el, start) => Math.abs(el.scrollLeft - start), before.x)).toBeGreaterThan(20);
+        await page.evaluate(() => {
+          const probe = (window as Window & { railProbe?: RailProbe }).railProbe!;
+          probe.release = probe.frames.length;
+        });
+        if (touch) await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        else await page.mouse.up();
+        await expect(page).toHaveURL(new URL(target, page.url()).href);
+        await expect(center).toHaveText(text);
+        await expect(center).toHaveAttribute('aria-current', 'page');
+        await expect.poll(async () => {
+          const final = await center.boundingBox();
+          return Math.abs(final!.x + final!.width / 2 - width / 2);
+        }).toBeLessThanOrEqual(1);
+        const after = await page.evaluate(() => {
+          const probe = (window as Window & { railProbe?: RailProbe }).railProbe!;
+          return { same: !probe.changed && probe.node === document.querySelector('.fan-entry-subnav ul'),
+            frames: probe.frames, release: probe.release, end: probe.node.scrollLeft };
+        });
+        expect(after.same, 'the native rail must not remount on a page change').toBe(true);
+        expect(Math.abs(after.end - before.x - direction * before.step)).toBeLessThanOrEqual(1);
+        expect(after.frames.length).toBeGreaterThan(3);
+        expect(after.frames.every(frame => Math.abs(frame.step - before.step) < 1), 'lane width changed during motion').toBe(true);
+        // At least one rendered position between release and the final snap,
+        // rather than a frozen drag followed by a remount/reset.
+        const releaseX = after.frames[Math.max(0, after.release - 1)]?.x ?? before.x;
+        expect(after.frames.slice(after.release).some(frame =>
+          Math.abs(frame.x - releaseX) > 1 && Math.abs(frame.x - after.end) > 1),
+          'release must continue native movement: ' + JSON.stringify({ width, direction, releaseX, end: after.end,
+            frames: after.frames.slice(after.release - 2).map(frame => Math.round(frame.x)) })).toBe(true);
+        for (let i = 1; i < after.frames.length; i++) {
+          const previous = after.frames[i - 1], current = after.frames[i];
+          // A long CI scheduling gap may contain multiple browser frames.
+          // For adjacent frames, reject a complete lane jump.
+          if (current.time - previous.time < 80) {
+            expect(Math.abs(current.x - previous.x), 'visible rail jump between frames').toBeLessThan(before.step * 0.9);
+          }
+        }
+        await expect(nav.getByRole('link')).toHaveCount(3);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      }
+      if (touch) {
+        await touch.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+        await touch.detach();
+      }
+      expect(await page.evaluate(() => history.length)).toBe(historyStart + 4);
+      await page.goBack();
+      await expect(page).toHaveURL(/\/advertise$/);
+      await expect(center).toHaveText('Advertise');
+      expect(await page.evaluate(() => {
+        const probe = (window as Window & { railProbe?: RailProbe }).railProbe;
+        return probe?.node === document.querySelector('.fan-entry-subnav ul');
+      })).toBe(true);
+    }
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/');
+    const nav = page.getByRole('navigation', { name: 'Explore iHYPE' });
+    const rail = nav.locator('ul');
+    const center = nav.locator('[data-carousel-position="center"] a');
+    await expect.poll(() => rail.evaluate(el => el.children.length)).toBe(35);
+    const box = await center.boundingBox();
+    const start = await rail.evaluate(el => el.scrollLeft);
+    expect(box).not.toBeNull();
+    const x = box!.x + box!.width / 2;
+    const y = box!.y + box!.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 60, y, { steps: 6 });
+    expect(await rail.evaluate(el => el.scrollLeft)).toBe(start);
+    await page.mouse.up();
+    await expect(page).toHaveURL(/\/advertise$/);
+    await expect(center).toHaveText('Advertise');
+    // Exercise more than two whole cycles, forcing equivalent-copy rebase.
+    // It must never run out of options or create more than one history entry.
+    const paths = ['/mission', '/info?tab=transparency', '/info?tab=trust', '/info?tab=terms', '/info?tab=charter', '/info?tab=dmca', '/advertise'];
+    const baseline = await page.evaluate(() => history.length);
+    for (let i = 0; i < 15; i++) {
+      const target = paths[i % paths.length];
+      await nav.locator('[data-carousel-position="next"] a').click();
+      await expect(page).toHaveURL(new URL(target, page.url()).href);
+      await expect(center).toHaveAttribute('href', target);
+      await expect(nav.getByRole('link')).toHaveCount(3);
+    }
+    expect(await page.evaluate(() => history.length)).toBe(baseline + 15);
   });
 
   test('public Transparency starts content immediately after compact navigation, including large text', async ({ page }) => {

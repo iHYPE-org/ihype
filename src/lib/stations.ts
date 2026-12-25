@@ -50,7 +50,7 @@ export type StationDefinition = {
  */
 export const STATIONS: readonly StationDefinition[] = [
   { slug: 'for-you', kind: 'for_you', title: 'For you', subtitle: 'Built from what you hype and replay', genre: null },
-  { slug: 'local', kind: 'local', title: 'Local', subtitle: 'Everything within 40 miles of you', genre: null },
+  { slug: 'local', kind: 'local', title: 'Local', subtitle: 'Artists in nearby cities', genre: null },
   { slug: 'new', kind: 'new', title: 'New this week', subtitle: 'Fresh uploads across every genre', genre: null },
   { slug: 'friends', kind: 'friends', title: 'Recommended by friends', subtitle: 'Shared by accounts you follow', genre: null },
   { slug: 'dream-pop', kind: 'genre', title: 'Dream-pop', subtitle: 'Genre station', genre: 'Dream-pop' },
@@ -95,6 +95,7 @@ export type StationContext = {
   wantedAtVenue: readonly { profileId: string; venueName: string }[];
   /** The viewer's own city label, for `local`. */
   viewerCity: string | null;
+  localProfileWhere?: Prisma.ProfileWhereInput;
   now: Date;
 };
 
@@ -102,8 +103,8 @@ export type StationContext = {
  * Builds the Prisma `where` that resolves one station at request time.
  *
  * Every kind is ANDed with the eligibility rule, so no station can serve an
- * unpublished, unreleased, or non-discoverable track regardless of its own
- * predicate. A kind with no signal to work from returns a clause that matches
+ * unpublished, unreleased, non-discoverable, or missing-audio row regardless
+ * of its own predicate. A kind with no signal to work from returns a clause that matches
  * nothing rather than silently falling back to "everything" — an empty For You
  * is honest, whereas For You quietly meaning New is not.
  */
@@ -114,6 +115,11 @@ export function stationWhere(
   const eligible: Prisma.ArtistMediaAssetWhereInput = {
     ...releasedMediaWhere(context.now),
     profile: { discoverable: true },
+    // The computed station API returns storageUrl directly as mediaUrl, and
+    // toQueue drops null/empty URLs. Filter before both count and pagination
+    // so an unavailable row cannot advertise a track or consume a music slot.
+    // This does not change legacy /api/media playback of database-backed bytes.
+    storageUrl: { not: null, notIn: [''] },
   };
 
   const wantedIds = context.wantedAtVenue.map((entry) => entry.profileId);
@@ -132,8 +138,8 @@ export function stationWhere(
         : { AND: [eligible, { id: { in: [] } }] };
     }
     case 'local':
-      return context.viewerCity
-        ? { AND: [eligible, { profile: { discoverable: true, city: { equals: context.viewerCity, mode: 'insensitive' } } }] }
+      return context.localProfileWhere
+        ? { AND: [eligible, { profile: context.localProfileWhere }] }
         : { AND: [eligible, { id: { in: [] } }] };
     case 'new':
       return {

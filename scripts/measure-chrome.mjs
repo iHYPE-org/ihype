@@ -254,8 +254,16 @@ const MEASURE = () => {
     const box = link.getBoundingClientRect();
     const label = link.querySelector('.member-nav-label');
     const icon = link.querySelector('.member-nav-icon');
+    const labelBox = label?.getBoundingClientRect();
+    const iconBox = icon?.getBoundingClientRect();
+    const labelVisible = Boolean(labelBox && labelBox.width > 1 && labelBox.height > 1);
     return {
       text: link.textContent ?? '',
+      ariaName: link.getAttribute('aria-label'),
+      labelVisible,
+      iconW: Math.round(iconBox?.width ?? 0),
+      iconH: Math.round(iconBox?.height ?? 0),
+      iconInside: Boolean(iconBox && iconBox.left >= box.left && iconBox.right <= box.right && iconBox.top >= box.top && iconBox.bottom <= box.bottom),
       w: Math.round(box.width),
       h: Math.round(box.height),
       right: Math.round(box.right),
@@ -265,7 +273,7 @@ const MEASURE = () => {
       /* +1: sub-pixel layout rounds scrollWidth up by a fraction on a box that
          fits exactly, and a probe that fails on 0.4px of nothing is a probe
          people learn to re-run rather than read. */
-      clipped: Math.max(0, Math.round(link.scrollWidth - link.clientWidth) - 1, label ? label.scrollWidth - label.clientWidth - 1 : 0),
+      clipped: Math.max(0, Math.round(link.scrollWidth - link.clientWidth) - 1, labelVisible && label ? label.scrollWidth - label.clientWidth - 1 : 0),
       stacked: Boolean(icon && label && icon.getBoundingClientRect().bottom <= label.getBoundingClientRect().top + 1),
     };
   });
@@ -368,6 +376,7 @@ for (const r of rows) {
      ends. Both read `--app-header-h`; this is the reading that says so. */
   if (!r.headerToken) problems.push(`${at}: --app-header-h did not resolve — the header's height token moved, so this probe is measuring nothing.`);
   else if (r.headerH !== r.headerToken) problems.push(`${at}: the header measures ${r.headerH}px but --app-header-h says ${r.headerToken}px.`);
+  if (r.width <= 768 && r.headerH !== 48) problems.push(`${at}: the mobile header is ${r.headerH}px, expected 48px.`);
   if (r.frameTop !== r.headerBottom) problems.push(`${at}: the frame starts at ${r.frameTop}px and the header ends at ${r.headerBottom}px — the panes will sit under the header or leave a strip above them.`);
   if (!r.frameMax) problems.push(`${at}: --mmm-frame-max did not resolve — the frame's width token moved.`);
   else if (r.frameW !== Math.min(r.width, r.frameMax)) problems.push(`${at}: the frame measures ${r.frameW}px wide — it should be min(viewport, ${r.frameMax}).`);
@@ -384,7 +393,11 @@ for (const r of rows) {
   for (const link of r.links) {
     if (link.h < 44) problems.push(`${at}: the "${link.text}" link is ${link.h}px tall — the floor is 44.`);
     if (link.w < 44) problems.push(`${at}: the "${link.text}" link is ${link.w}px wide — the floor is 44.`);
-    if (!link.stacked) problems.push(`${at}: the "${link.text}" icon and label are not stacked in the compact header.`);
+    if (link.ariaName !== link.text || !link.ariaName) problems.push(`${at}: the "${link.text}" destination lost its explicit accessible name.`);
+    if (!link.iconInside || link.iconW < 16 || link.iconH < 16) problems.push(`${at}: the "${link.text}" icon is clipped or illegibly small.`);
+    if (r.width <= 768) {
+      if (link.labelVisible || link.w > 45 || link.h > 45 || link.iconW < 22 || link.iconH < 22) problems.push(`${at}: the "${link.text}" mobile target is not a compact readable icon.`);
+    } else if (!link.stacked || !link.labelVisible) problems.push(`${at}: the "${link.text}" desktop icon and label are not visible and stacked.`);
     if (link.clipped) problems.push(`${at}: "${link.text}" is clipped by ${link.clipped}px.`);
     /* A destination is a control's name, not metadata: it takes the 15px body
        floor and never the tracked-mono eyebrow exemption the old tab labels

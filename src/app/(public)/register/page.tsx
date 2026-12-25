@@ -1,6 +1,5 @@
 import { RegisterScreen } from '@/components/AuthScreens';
 import type { Metadata } from 'next';
-import { PublicLandingShell } from '@/components/PublicLandingShell';
 
 export const metadata: Metadata = {
   title: 'Join iHYPE — your local music scene, completely free',
@@ -33,5 +32,5 @@ export default async function RegisterPage({
   const rawRef = Array.isArray(params?.ref) ? params.ref[0] : params?.ref;
   const initialRef = rawRef?.trim().slice(0, 80) || undefined;
 
-  return <PublicLandingShell><RegisterScreen initialRef={initialRef} initialRole={initialRole} /></PublicLandingShell>;
+  return <RegisterScreen initialRef={initialRef} initialRole={initialRole} />;
 }

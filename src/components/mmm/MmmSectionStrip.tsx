@@ -1,12 +1,29 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useRegisteredStations } from '@/components/mmm/MmmStations';
 import { moduleForPath, stationsForPath } from '@/lib/mmm-nav';
-import { translateStationLabel, translateStripName } from '@/lib/mmm-shell-labels';
+import { translateRoleLabel, translateStationLabel, translateStripName } from '@/lib/mmm-shell-labels';
 import { useI18n } from '@/components/I18nProvider';
+import './music-section-disclosure.css';
+import { MmmSearch } from '@/components/mmm/MmmSearch';
+
+const SECTION_ICONS: Record<string, string> = {
+  discover: 'M12 2l2.7 7.3L22 12l-7.3 2.7L12 22l-2.7-7.3L2 12l7.3-2.7L12 2Z',
+  radio: 'M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14M8 8a6 6 0 0 0 0 8M16 8a6 6 0 0 1 0 8M12 11v2',
+  charts: 'M4 20V10M12 20V4M20 20v-7',
+  recommended: 'M12 2l2.2 5.8 6.2.5-4.7 4.1 1.5 6-5.2-3.2-5.2 3.2 1.5-6-4.7-4.1 6.2-.5L12 2Z',
+  profiles: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21v-2a8 8 0 0 1 16 0v2',
+  info: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM12 11v6M12 7v.2',
+  settings: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2',
+  playlists: 'M3 5h18M3 10h11M3 15h8M17 17v-7l5-1v6M17 17a2 2 0 1 1-2-2c1.1 0 2 .9 2 2ZM22 15a2 2 0 1 1-2-2c1.1 0 2 .9 2 2Z',
+};
+
+function SectionIcon({ id }: { id: string }) {
+  return <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={SECTION_ICONS[id]} /></svg>;
+}
 
 /**
  * A screen's own sections, drawn on the screen.
@@ -86,6 +103,32 @@ export function MmmSectionStrip({
      which screen's sections these are. A registered set brings its own — a
      profile's is "Sections in Half Waif". */
   const label = registered?.label ?? translateStripName(t, moduleForPath(pathname));
+  // Listen's five route links are a progressive disclosure on phones only.
+  // Registered surfaces and the map's brass layer control keep their own rows.
+  const compactMusic = variant === 'pane' && !registered && moduleForPath(pathname) === 'music';
+  const compactMe = variant === 'pane' && pathname === '/app/me';
+  const compact = compactMusic || compactMe;
+  const role = compactMe && active === 'profiles' ? registered?.context : undefined;
+  const contextKey = compactMe ? `${pathname}?${params?.toString() ?? ''}` : pathname;
+  const current = stations.find(station => station.id === active);
+  const sectionText = current ? translateStationLabel(t, current.label) : label;
+  const activeText = role ? `${sectionText} · ${translateRoleLabel(t, role.active)}` : sectionText;
+  // Route-keyed state avoids a stale route-change effect closing a menu the
+  // member just reopened on the newly committed section.
+  const [openPath, setOpenPath] = useState<string | null>(null);
+  const open = openPath === contextKey;
+  const closeSectionsForSearch = useCallback(() => setOpenPath(null), []);
+  const disclosureRef = useRef<HTMLButtonElement>(null);
+  const pendingRouteFocus = useRef<string | null>(null);
+  const stripId = useId();
+  const closeMusic = () => {
+    // Move focus BEFORE hiding a selected link, never leaving an invisible
+    // keyboard target. Desktop still has the ordinary always-visible links.
+    if (compact && window.matchMedia('(max-width: 768px)').matches) {
+      disclosureRef.current?.focus({ preventScroll: true });
+      setOpenPath(null);
+    }
+  };
 
   /* Bring the lit section into view on arrival. A member landing on
      `?tab=merch` with Merch fourth of four would otherwise see three pills and
@@ -94,9 +137,10 @@ export function MmmSectionStrip({
      no reason to move. */
   const stripRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (compact && window.matchMedia('(max-width: 768px)').matches) return;
     const node = stripRef.current?.querySelector<HTMLElement>('[data-on="true"]');
     node?.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'nearest' });
-  }, [active]);
+  }, [active, compact]);
 
   /* The edge fade is only honest when there IS more beyond the edge. Rendering
      it unconditionally fades the last pill of a set that fits, which says
@@ -118,12 +162,35 @@ export function MmmSectionStrip({
     return () => observer.disconnect();
   }, [stations]);
 
+  // Browser Back/Forward and resize must not leave a closed, focused link.
+  useEffect(() => {
+    if (!compact) return;
+    if (pendingRouteFocus.current === pathname) {
+      pendingRouteFocus.current = null;
+      if (window.matchMedia('(max-width: 768px)').matches) disclosureRef.current?.focus({ preventScroll: true });
+    }
+    setOpenPath(value => value === contextKey ? value : null);
+    if (stripRef.current?.contains(document.activeElement) && window.matchMedia('(max-width: 768px)').matches) {
+      disclosureRef.current?.focus({ preventScroll: true });
+    }
+  }, [pathname, contextKey, compact]);
+  useEffect(() => {
+    if (!compact) return;
+    const narrow = window.matchMedia('(max-width: 768px)');
+    const onChange = () => {
+      if (narrow.matches && stripRef.current?.contains(document.activeElement)) setOpenPath(contextKey);
+    };
+    narrow.addEventListener('change', onChange);
+    return () => narrow.removeEventListener('change', onChange);
+  }, [compact, contextKey]);
+
   if (stations.length < 2) return null;
 
-  return (
+  const strip = (
     <div
       aria-label={label}
       className="mmm-strip"
+      id={compact ? undefined : stripId}
       data-overflow={overflowing}
       data-variant={variant}
       ref={stripRef}
@@ -141,10 +208,11 @@ export function MmmSectionStrip({
               className="mmm-strip-item"
               data-on={on}
               key={station.id}
-              onClick={() => registered.onChange(station.id)}
+              onClick={() => { closeMusic(); registered.onChange(station.id); }}
               role="tab"
               type="button"
             >
+              {compact && <span className="music-section-option-icon"><SectionIcon id={station.id} /></span>}
               {translateStationLabel(t, station.label)}
             </button>
           );
@@ -157,12 +225,46 @@ export function MmmSectionStrip({
             data-on={on}
             href={href ?? pathname}
             key={station.id}
+            onClick={(event) => {
+              if (!event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) {
+                if (compact && window.matchMedia('(max-width: 768px)').matches && href && href !== pathname) pendingRouteFocus.current = href;
+                closeMusic();
+              }
+            }}
             role="tab"
           >
+            {compact && <span className="music-section-option-icon"><SectionIcon id={station.id} /></span>}
             {translateStationLabel(t, station.label)}
           </Link>
         );
       })}
+    </div>
+  );
+  if (!compact) return strip;
+  return (
+    <div className="music-section-disclosure" data-open={open} data-context={compactMe ? 'me' : 'music'}
+      onKeyDown={(event) => {
+        if (!window.matchMedia('(max-width: 768px)').matches) return;
+        if (event.key === 'Escape' && open) {
+          event.stopPropagation();
+          closeMusic();
+          return;
+        }
+      }}
+    >
+      <button ref={disclosureRef} type="button" className="music-section-trigger" aria-label={`${label}: ${activeText}`} aria-expanded={open} aria-controls={stripId} onClick={() => setOpenPath(value => value === contextKey ? null : contextKey)}>
+        {current && <SectionIcon id={current.id} />}
+        <span>{activeText}</span>
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
+      </button>
+      <div id={stripId} className="music-section-options">
+        {strip}
+        {role && role.options.length > 1 && <div className="music-role-options" role="group" aria-label={role.label}>
+          <span className="music-role-caption">{role.label}</span>
+          {role.options.map(option => <button className="mmm-strip-item" key={option} type="button" aria-pressed={option === role.active} data-on={option === role.active} onClick={() => { closeMusic(); role.onChange(option); }}>{translateRoleLabel(t, option)}</button>)}
+        </div>}
+      </div>
+      {compactMusic && <MmmSearch compact onOpen={closeSectionsForSearch} autoFocus={params?.get('focus') === 'search'} initialQuery={params?.get('q') ?? ''} />}
     </div>
   );
 }

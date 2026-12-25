@@ -1,0 +1,10 @@
+/* Give the three public advertiser actions a comfortable true minimum,
+   with room for wrapped translations. The general shell button floor is
+   44px; a nominal 44px box can measure fractionally below that in a mobile
+   compositor. This scoped 48px floor preserves the strict phone-fit audit
+   without changing the other shell controls or payment routes. */
+.mmm-ad-landing :is(.mmm-ad-actions, .mmm-ad-final) > :is(.mmm-btn-primary, .mmm-btn-ghost) {
+  min-height: 48px;
+  min-width: 44px;
+  padding-inline: var(--space-4);
+}

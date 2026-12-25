@@ -1,0 +1,65 @@
+/* The current route and search share one compact row. ME's registered
+   context includes its role, with one disclosure rather than two rows. */
+/* Listen's current route is always visible; the other choices are only
+   painted on request on phones. Desktop keeps the original horizontal strip. */
+.music-section-disclosure { min-width: 0; }
+.music-section-trigger, .music-section-option-icon, .music-role-options, .music-search-trigger { display: none; }
+@media (max-width: 768px) {
+  .music-section-disclosure { display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: start; gap: 4px 6px; padding: 0 0 6px; }
+  .music-section-disclosure[data-context='me'] { grid-template-columns: minmax(0, 1fr); }
+  .music-section-options { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
+  .music-section-disclosure[data-open='false'] .music-section-options { display: none; }
+  .me-desktop-role-switcher.mmm-seg { display: none; }
+  .music-section-trigger {
+    display: inline-flex;
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: start;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    min-height: 44px;
+    min-width: 44px;
+    max-width: 100%;
+    padding: 6px 12px;
+    border: 1px solid var(--plate-border);
+    border-radius: var(--pill-radius);
+    background: var(--pill-bg);
+    color: var(--accent-text);
+    font-family: var(--font-body);
+    font-size: .9375rem;
+    font-weight: 700;
+    line-height: 1.25;
+    cursor: pointer;
+  }
+  .music-section-trigger svg, .music-section-option-icon { flex: 0 0 auto; }
+  .music-section-trigger span { min-width: 0; overflow-wrap: anywhere; text-align: start; }
+  .music-section-trigger[aria-expanded='true'] > svg:last-child { transform: rotate(180deg); }
+  .music-section-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .music-section-disclosure[data-open='true'] .mmm-strip[data-variant='pane'] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 6px 3px 3px;
+    margin-top: 4px;
+    overflow: visible;
+    scroll-snap-type: none;
+    mask-image: none;
+    -webkit-mask-image: none;
+  }
+  .music-section-disclosure .mmm-strip-item { min-width: 44px; gap: 12px; border-radius: 10px; white-space: normal; overflow-wrap: anywhere; }
+  .music-section-option-icon { display: inline-flex; }
+  .music-section-disclosure .mmm-strip-item[data-on='true'] { border-color: var(--accent); }
+  .music-role-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 6px 3px 3px; }
+  .music-role-caption { grid-column: 1 / -1; color: var(--ink-2); font-size: .9375rem; }
+  .music-role-options .mmm-strip-item { justify-content: center; border: 1px solid var(--plate-border); background: var(--pill-bg); color: var(--ink-2); }
+  .music-role-options .mmm-strip-item[data-on='true'] { background: var(--pill-on-bg); color: var(--pill-on-ink); box-shadow: var(--pill-on-ring); }
+  .music-section-disclosure .mmm-search-wrap[data-compact='true'] { display: contents; }
+  .music-search-trigger { display: grid; place-items: center; grid-column: 2; grid-row: 1; width: 44px; height: 44px; padding: 0; border: 1px solid var(--plate-border); border-radius: 50%; background: var(--pill-bg); color: var(--ink); cursor: pointer; }
+  .music-search-trigger[aria-expanded='true'] { color: var(--accent-text); border-color: var(--accent); }
+  .music-search-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .music-search-body { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
+  .music-section-disclosure[data-open='true'] .music-search-body { grid-row: 3; }
+  .mmm-search-wrap[data-compact='true'][data-search-open='false'] .music-search-body { display: none; }
+  .music-search-body .mmm-search-scopes { flex-wrap: wrap; overflow: visible; }
+  .music-search-body .mmm-search-scope { min-width: 44px; min-height: 44px; }
+}

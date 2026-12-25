@@ -21,7 +21,7 @@ async function signIn(context: BrowserContext, email: string, profiles?: { type:
   });
 }
 
-test('an artist gets their four setup steps, each linking into the editor', async ({ context, page }) => {
+test('an artist gets their setup steps, including their owned page verification', async ({ context, page }) => {
   await signIn(context, `e2e-guide-artist-${Date.now()}@ihype.org`, [{ type: 'ARTIST', name: 'Guide Test Band' }]);
   /* The dialog exists only once /api/me/getting-started has answered, and
      this test is the first request a cold worker serves: the pane's render,
@@ -36,10 +36,11 @@ test('an artist gets their four setup steps, each linking into the editor', asyn
   const dialog = page.getByRole('dialog', { name: 'Get your artist page ready' });
   await expect(dialog).toBeVisible();
   const steps = dialog.locator('.mmm-guide-step');
-  await expect(steps).toHaveCount(4);
+  await expect(steps).toHaveCount(5);
   await expect(steps.first()).toHaveAttribute('href', /\/app\/me\/profiles\?profile=.+&editor=about/);
-  await expect(steps.nth(1)).toHaveAttribute('href', /editor=media/);
-  await expect(dialog.getByText('0 of 4 done')).toBeVisible();
+  await expect(steps.nth(1)).toHaveAttribute('href', /\/verify\?profileId=.+/);
+  await expect(steps.nth(2)).toHaveAttribute('href', /editor=media/);
+  await expect(dialog.getByText('0 of 5 done')).toBeVisible();
   // An artist who has not finished the wizard is offered it.
   await expect(dialog.getByRole('link', { name: 'Or do it all in the guided setup' })).toHaveAttribute('href', /\/app\/me\/artists\/.+\/onboarding/);
 
@@ -54,6 +55,15 @@ test('an artist gets their four setup steps, each linking into the editor', asyn
   await expect(page).not.toHaveURL(/guide=1/);
   const hidden = await page.evaluate(() => Object.keys(localStorage).some((key) => key.startsWith('ihype:getting-started:hidden:')));
   expect(hidden).toBe(true);
+
+  // Forced reopen still works after dismissal and the verification link
+  // actually enters the owner-scoped verification form, without a write.
+  await page.goto('/app/me?guide=1');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel("Don't show this again")).toBeChecked();
+  await dialog.getByRole('link', { name: /Verify your page/ }).click();
+  await expect(page).toHaveURL(/\/verify\?profileId=.+/);
+  await expect(page.getByRole('heading', { name: /Verify your Artist page/i })).toBeVisible();
 });
 
 test('a venue gets its own steps, Stripe among them', async ({ context, page }) => {
@@ -61,7 +71,7 @@ test('a venue gets its own steps, Stripe among them', async ({ context, page }) 
   await page.goto('/app/map?guide=1');
   const dialog = page.getByRole('dialog', { name: 'Get your venue ready' });
   await expect(dialog).toBeVisible();
-  await expect(dialog.locator('.mmm-guide-step')).toHaveCount(5);
+  await expect(dialog.locator('.mmm-guide-step')).toHaveCount(6);
   await expect(dialog.getByRole('link', { name: /Set up Stripe/ })).toHaveAttribute('href', '/app/me/payouts?tab=settings');
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
@@ -76,4 +86,122 @@ test('a fan gets the tour, and ME → Info reopens it', async ({ context, page }
   const dialog = page.getByRole('dialog', { name: 'How iHYPE works' });
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('.mmm-guide-step')).toHaveCount(6);
+});
+
+test('an advertiser without a creator page gets their own guide from the account row', async ({ context, page }) => {
+  // Adding an advertiser profile does not change the user's role enum.
+  await applySessionCookie(context, `e2e-guide-advertiser-${Date.now()}@ihype.org`, {
+    role: 'FAN', advertiser: { companyName: 'Guide Test Sponsor' },
+  });
+  await context.addInitScript(() => localStorage.setItem('ihype_cookie_consent', 'accepted'));
+  await page.goto('/app/me?guide=1');
+  const dialog = page.getByRole('dialog', { name: 'Your advertiser guide' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('.mmm-guide-step')).toHaveCount(2);
+  await expect(dialog.getByRole('link', { name: /Read the terms and privacy policy/ })).toHaveAttribute('href', '/info?tab=terms');
+  // Neither step purchases a campaign or bypasses the dashboard's native gate.
+  await expect(dialog.getByRole('link', { name: /Manage your campaigns/ })).toHaveAttribute('href', '/app/me/advertising');
+  await dialog.getByRole('link', { name: /Manage your campaigns/ }).click();
+  await expect(page).toHaveURL(/\/app\/me\/advertising$/);
+  await expect(page.getByRole('heading', { name: 'Guide Test Sponsor' })).toBeVisible();
+});
+
+test('mixed roles share one mobile guide and each verification points to the owned profile', async ({ context, page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  const seeded = await applySessionCookie(context, `e2e-guide-multi-${Date.now()}@ihype.org`, {
+    profiles: [{ type: 'ARTIST', name: 'Guide Test Verified Act', verified: true }, { type: 'VENUE', name: 'Guide Test Unverified Room' }],
+    advertiser: { companyName: 'Guide Multi Sponsor' },
+  });
+  await context.addInitScript(() => localStorage.setItem('ihype_cookie_consent', 'accepted'));
+  await page.goto('/app/me?guide=1');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  const chooser = dialog.getByLabel('Guide for');
+  await expect(chooser.locator('option')).toHaveCount(4);
+  await chooser.selectOption('ARTIST');
+  await expect(dialog.getByRole('heading', { name: 'Get your artist page ready' })).toBeVisible();
+  const verified = dialog.getByRole('link', { name: /Verify your page/ });
+  await expect(verified).toHaveAttribute('data-done', 'true');
+  await expect(verified).toHaveAttribute('href', `/verify?profileId=${seeded.profiles.find((p) => p.type === 'ARTIST')!.id}`);
+  await chooser.selectOption('VENUE');
+  await expect(dialog.getByRole('heading', { name: 'Get your venue ready' })).toBeVisible();
+  await expect(verified).not.toHaveAttribute('data-done', 'true');
+  await expect(verified).toHaveAttribute('href', `/verify?profileId=${seeded.profiles.find((p) => p.type === 'VENUE')!.id}`);
+  await chooser.selectOption('ADVERTISER');
+  await expect(dialog.getByRole('heading', { name: 'Your advertiser guide' })).toBeVisible();
+  await expect(dialog.locator('.mmm-guide-step')).toHaveCount(2);
+  await chooser.selectOption('FAN');
+  await expect(dialog.getByRole('heading', { name: 'How iHYPE works' })).toBeVisible();
+  const fit = await dialog.evaluate((el) => ({
+    overflow: el.scrollWidth - el.clientWidth,
+    selectHeight: el.querySelector('select')?.getBoundingClientRect().height ?? 0,
+  }));
+  expect(fit.overflow).toBeLessThanOrEqual(1);
+  expect(fit.selectHeight).toBeGreaterThanOrEqual(44);
+  const close = dialog.getByRole('button', { name: 'Close the guide' });
+  await close.focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(dialog.getByRole('button', { name: 'Got it' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(close).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+});
+
+test('automatic display and dismissal are scoped to each account on a shared browser', async ({ context, page }) => {
+  // Only this spec exercises first-run automatic behavior; other specs use
+  // explicit reopen so the guide cannot cover their independent test surfaces.
+  await context.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false });
+    localStorage.setItem('ihype_cookie_consent', 'accepted');
+  });
+  const first = await applySessionCookie(context, `e2e-guide-first-${Date.now()}@ihype.org`);
+  const firstGuideRead = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/me/getting-started');
+  await page.goto('/app/me');
+  expect((await firstGuideRead).ok()).toBe(true);
+  const dialog = page.getByRole('dialog', { name: 'How iHYPE works' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Got it' }).click();
+  await expect(dialog).toBeHidden();
+  expect(await page.evaluate((id) => sessionStorage.getItem(`ihype:getting-started:seen:${id}`), first.user.id)).toBe('1');
+
+  // Use the actual sign-out lifecycle. Directly replacing the auth cookie
+  // while the old signed-in document is live can race its session/provider
+  // refresh and isn't how two members share this browser. Keep the same tab
+  // and storage: the old account's marker MUST still exist after signing out.
+  await page.goto('/app/me/settings');
+  const logout = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/auth/signout');
+  await page.getByRole('link', { name: 'Sign out', exact: true }).click();
+  expect((await logout).status()).toBe(307);
+  await page.waitForURL((url) => url.pathname === '/', { timeout: 15_000 });
+  const signedOut = await page.request.get('/api/auth/session');
+  expect(signedOut.ok()).toBe(true);
+  expect((await signedOut.json())?.user?.id ?? null).toBeNull();
+  expect(await page.evaluate((id) => sessionStorage.getItem(`ihype:getting-started:seen:${id}`), first.user.id)).toBe('1');
+
+  const second = await applySessionCookie(context, `e2e-guide-second-${Date.now()}@ihype.org`);
+  expect(second.user.id).not.toBe(first.user.id);
+  // Scratch sign-in uses the same signed cookie the app's login emits. Assert
+  // the new server session before asking the hydrated guide to show itself.
+  const signedIn = await page.request.get('/api/auth/session');
+  expect(signedIn.ok()).toBe(true);
+  expect((await signedIn.json())?.user?.id).toBe(second.user.id);
+  const secondGuideRead = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/me/getting-started');
+  await page.goto('/app/me');
+  expect((await secondGuideRead).ok()).toBe(true);
+  await expect(dialog).toBeVisible();
+  // This proves not just the server cookie but the hydrated provider identity:
+  // the auto popup wrote the SECOND user's marker without losing the first.
+  expect(await page.evaluate(({ firstId, secondId }) => ({
+    first: sessionStorage.getItem(`ihype:getting-started:seen:${firstId}`),
+    second: sessionStorage.getItem(`ihype:getting-started:seen:${secondId}`),
+  }), { firstId: first.user.id, secondId: second.user.id })).toEqual({ first: '1', second: '1' });
+  await dialog.getByLabel("Don't show this again").check();
+  await dialog.getByRole('button', { name: 'Got it' }).click();
+  await expect(dialog).toBeHidden();
+  expect(await page.evaluate((id) => localStorage.getItem(`ihype:getting-started:hidden:${id}`), second.user.id)).toBe('1');
+  expect(await page.evaluate((id) => localStorage.getItem(`ihype:getting-started:hidden:${id}`), first.user.id)).toBeNull();
+  await page.goto('/app/me?guide=1');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel("Don't show this again")).toBeChecked();
 });

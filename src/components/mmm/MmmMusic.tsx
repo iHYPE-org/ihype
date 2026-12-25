@@ -1,11 +1,10 @@
 'use client';
 
 import { formatNumber } from '@/lib/format-locale';
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useMediaPlayer, useMediaPlayerClock } from '@/components/GlobalMediaPlayer';
 import { useRouter } from 'next/navigation';
-import { MmmSearch } from './MmmSearch';
 import { useRegisterPlayIntent, useRegisterQueue } from '@/components/mmm/MmmPlayIntent';
 import { ReleasePlayButton } from '@/components/profile/ReleasePlayButton';
 import { toQueue, type PlayableRow } from '@/lib/mmm-play';
@@ -16,6 +15,8 @@ import { MmmFreeUseCrate } from '@/components/mmm/MmmFreeUseCrate';
 import { useI18n } from '@/components/I18nProvider';
 import type { Translate } from '@/lib/mmm-shell-labels';
 import { discoverSeedsUrl } from '@/lib/mmm-music-reads';
+import './music-mobile-filters.css';
+import './music-mobile-playlists.css';
 
 export type MusicTabId = 'discover' | 'radio' | 'charts' | 'recommended' | 'playlists';
 
@@ -117,6 +118,15 @@ function chartLabel(t: Translate, label: string): string {
   }
 }
 
+/** Familiar filter glyph; adjacent localized native control names carry the meaning. */
+function MusicFilterGlyph() {
+  return (
+    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+      <path d="M4 5h16l-6 7v5l-4 2v-7z" />
+    </svg>
+  );
+}
+
 const RADIO_FILTERS: Array<{ id: string; label: string; kinds: string[] }> = [
   { id: 'genre', label: 'Genre', kinds: ['genre'] },
   { id: 'new', label: 'New', kinds: ['new'] },
@@ -172,8 +182,6 @@ export function MmmMusic({
   tab,
   genre,
   city,
-  q,
-  focusSearch = false,
   initialPayloads = EMPTY_PAYLOADS,
 }: {
   tab: MusicTabId;
@@ -186,13 +194,7 @@ export function MmmMusic({
 }) {
   return (
     <InitialPayloadsContext.Provider value={initialPayloads}>
-      {/* The tab strip that used to head this pane is gone: the module's
-          destinations are tuned from the dial on the cabinet now, which is
-          where the console direction puts them. Search stays here — it is not
-          a destination, and it never was a tab. */}
-      <div className="mmm-music-controls">
-        <MmmSearch autoFocus={focusSearch} initialQuery={q ?? ''} />
-      </div>
+      {/* Search and the current section share the shell's contextual row. */}
       {tab === 'discover' && <DiscoverTab city={city} genre={genre} />}
       {tab === 'radio' && <RadioTab />}
       {tab === 'charts' && <ChartsTab />}
@@ -754,7 +756,13 @@ function RadioTab() {
 
   return (
     <>
-      <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 14 }}>
+      <label className="mmm-mobile-radio-filters">
+        <MusicFilterGlyph />
+        <select className="mmm-music-filter-select" aria-label={t('mmmMusic.stationCategory', 'Station category')} value={filter} onChange={(event) => setFilter(event.currentTarget.value)}>
+          {RADIO_FILTERS.map(entry => <option key={entry.id} value={entry.id}>{radioFilterLabel(t, entry.label)}</option>)}
+        </select>
+      </label>
+      <div className="mmm-desktop-radio-filters">
         {RADIO_FILTERS.map((entry) => (
           <button
             aria-pressed={entry.id === filter}
@@ -775,7 +783,7 @@ function RadioTab() {
             : `${stationError.title} — ${t('mmmMusic.stationFailed', 'could not be loaded. Try another station.')}`}
         </p>
       )}
-      {/* The filter is named by the pressed chip directly above, so the
+      {/* The filter is named by either the active selector or pressed chip above, so the
           sentence does not interpolate a lowercased English label into itself
           — a construction no translator can follow. */}
       {inFilter.length === 0 && <Empty>{t('mmmMusic.noStationForFilter', 'No station is active yet for this filter.')}</Empty>}
@@ -1007,8 +1015,45 @@ function ChartsTab() {
       : null
     : null;
 
+  // Keep an already selected genre visible during a new genuine chart read.
+  // All other options come from the response (the area/friends read never
+  // fetches the genre catalogue just to display controls the member did not use).
+  const availableGenres = data?.genres ?? [];
+  const genreOptions = genre && !availableGenres.includes(genre) ? [genre, ...availableGenres] : availableGenres;
+  const datasetLabel = chartLabel(t, CHART_DATASETS.find(entry => entry.id === dataset)?.label ?? 'Area');
+  const scopeLabel = chartLabel(t, CHART_SCOPES.find(entry => entry.id === scope)?.label ?? 'Local');
+  const selection = [datasetLabel, dataset === 'area' ? scopeLabel : dataset === 'genre' ? genre : '', scopeDetail].filter(Boolean).join(' · ');
+
   const chips = (
     <>
+      <details className="mmm-mobile-chart-filters">
+        <summary>
+          <MusicFilterGlyph />
+          <span>{t('mmmMusic.filterOptions', 'Filters')} · {selection}</span>
+        </summary>
+        <div className="mmm-mobile-chart-options">
+          <label>
+            <span>{t('mmmMusic.chartType', 'Chart type')}</span>
+            <select className="mmm-music-filter-select" aria-label={t('mmmMusic.chartType', 'Chart type')} value={dataset} onChange={event => setDataset(event.currentTarget.value as ChartDatasetId)}>
+              {CHART_DATASETS.map(entry => <option key={entry.id} value={entry.id}>{chartLabel(t, entry.label)}</option>)}
+            </select>
+          </label>
+          {dataset === 'area' && <label>
+            <span>{t('mmmMusic.areaScope', 'Area scope')}</span>
+            <select className="mmm-music-filter-select" aria-label={t('mmmMusic.areaScope', 'Area scope')} value={scope} onChange={event => setScope(event.currentTarget.value as ChartScopeId)}>
+              {CHART_SCOPES.map(entry => <option key={entry.id} value={entry.id}>{chartLabel(t, entry.label)}</option>)}
+            </select>
+          </label>}
+          {dataset === 'genre' && <label>
+            <span>{t('mmmMusic.filterGenre', 'Genre')}</span>
+            <select className="mmm-music-filter-select" aria-label={t('mmmMusic.filterGenre', 'Genre')} value={genre} onChange={event => setGenre(event.currentTarget.value)} disabled={genreOptions.length === 0}>
+              <option value="">{t('mmmMusic.chartPickGenre', 'Pick a genre.')}</option>
+              {genreOptions.map(entry => <option key={entry} value={entry}>{entry}</option>)}
+            </select>
+          </label>}
+        </div>
+      </details>
+      <div className="mmm-desktop-chart-filters">
       <div className="mmm-chart-chips">
         {CHART_DATASETS.map((entry) => (
           <button
@@ -1056,6 +1101,7 @@ function ChartsTab() {
         </div>
       )}
       {scopeDetail && <p className="mmm-chart-place">{t('mmmMusic.ranking', 'Ranking')} {scopeDetail}</p>}
+      </div>
     </>
   );
 
@@ -1203,15 +1249,41 @@ function LikedProfileRows({ rows, heading, hrefFor }: {
 function OwnPlaylistRow({ list, onRenamed, onDeleted, onVisibility }: {
   list: PlaylistRow; onRenamed: (name: string) => void; onDeleted: () => void; onVisibility: (isPublic: boolean) => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [mode, setMode] = useState<'idle' | 'rename' | 'confirm'>('idle');
+  const [menuOpen, setMenuOpen] = useState(false);
   const [draft, setDraft] = useState(list.name);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const renameAction = useRef<HTMLButtonElement>(null);
+  const visibilityAction = useRef<HTMLButtonElement>(null);
+  const nameField = useRef<HTMLInputElement>(null);
+  const keepAction = useRef<HTMLButtonElement>(null);
+  const controlsId = useId();
+  const expanded = menuOpen || mode !== 'idle';
+
+  const restoreActionFocus = () => requestAnimationFrame(() => {
+    const control = trigger.current?.getClientRects().length ? trigger.current : renameAction.current;
+    control?.focus({ preventScroll: true });
+  });
+  const close = () => {
+    setMode('idle');
+    setMenuOpen(false);
+    setDraft(list.name);
+    setError(null);
+    restoreActionFocus();
+  };
+  useEffect(() => {
+    if (busy) return;
+    if (mode === 'rename') nameField.current?.focus();
+    else if (mode === 'confirm') keepAction.current?.focus();
+  }, [mode, busy]);
 
   const rename = async () => {
+    if (busy) return;
     const name = draft.trim();
-    if (!name || name === list.name) { setMode('idle'); return; }
+    if (!name || name === list.name) { close(); return; }
     setBusy(true); setError(null);
     try {
       const response = await fetch(`/api/fan-playlists/${list.id}`, {
@@ -1221,7 +1293,7 @@ function OwnPlaylistRow({ list, onRenamed, onDeleted, onVisibility }: {
       });
       if (!response.ok) throw new Error(String(response.status));
       onRenamed(name);
-      setMode('idle');
+      close();
     } catch {
       setError(t('mmmMusic.renameFailed', 'That name could not be saved.'));
     } finally {
@@ -1229,11 +1301,10 @@ function OwnPlaylistRow({ list, onRenamed, onDeleted, onVisibility }: {
     }
   };
 
-  /* Public or private, written first and shown only once the server agreed:
-     the share link is the thing at stake, and a switch that lit before the
-     write landed would tell a member their list was private while it was
-     still open to anyone holding the id (row 455's rule). */
+  /* Public or private is shown only when the server has agreed. A share link
+     must never look private while the write has actually failed. */
   const setVisibility = async (isPublic: boolean) => {
+    if (busy) return;
     setBusy(true); setError(null);
     try {
       const response = await fetch(`/api/fan-playlists/${list.id}`, {
@@ -1243,14 +1314,17 @@ function OwnPlaylistRow({ list, onRenamed, onDeleted, onVisibility }: {
       });
       if (!response.ok) throw new Error(String(response.status));
       onVisibility(isPublic);
+      close();
     } catch {
       setError(t('mmmMusic.visibilityFailed', 'That setting could not be saved.'));
+      requestAnimationFrame(() => visibilityAction.current?.focus({ preventScroll: true }));
     } finally {
       setBusy(false);
     }
   };
 
   const remove = async () => {
+    if (busy || mode !== 'confirm') return;
     setBusy(true); setError(null);
     try {
       const response = await fetch(`/api/fan-playlists/${list.id}`, { method: 'DELETE' });
@@ -1259,60 +1333,60 @@ function OwnPlaylistRow({ list, onRenamed, onDeleted, onVisibility }: {
     } catch {
       setError(t('mmmMusic.deleteFailed', 'That playlist could not be deleted.'));
       setBusy(false);
-      setMode('idle');
+      // A failed destructive request stays explicitly confirmed, never
+      // disguised as a successful deletion. Keep is the default focus.
     }
   };
 
-  if (mode === 'rename') {
-    return (
-      <div className="mmm-row" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-        <input
-          aria-label={`${t('mmmMusic.rename', 'Rename')} ${list.name}`}
-          autoFocus
-          className="mmm-row-title"
-          disabled={busy}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => { if (event.key === 'Enter') void rename(); if (event.key === 'Escape') setMode('idle'); }}
-          style={{ flex: 1, minWidth: 0, background: 'transparent', border: 'none', color: 'var(--ink)' }}
-          value={draft}
-        />
-        <button className="mmm-btn-ghost" disabled={busy} onClick={() => void rename()} type="button">{t('mmmMusic.save', 'Save')}</button>
-        <button className="mmm-btn-ghost" disabled={busy} onClick={() => { setDraft(list.name); setMode('idle'); }} type="button">{t('mmmMusic.cancel', 'Cancel')}</button>
-      </div>
-    );
-  }
-
   return (
-    <div style={{ display: 'flex', flexDirection: 'column' }}>
-      <div className="mmm-row" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+    <article className="mmm-own-playlist" onKeyDown={(event) => {
+      if (event.key === 'Escape' && expanded && !busy) {
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      }
+    }}>
+      <div className="mmm-row mmm-own-playlist-line" data-mode={mode} data-open={expanded}>
         <Link className="mmm-row-link" href={`/app/playlists/${list.id}`}>
           <span className="mmm-row-title">{list.name}</span>
-          <span className="mmm-row-sub">{list.count} {list.count === 1 ? t('mmmMusic.trackOne', 'track') : t('mmmMusic.trackMany', 'tracks')}{list.isPublic ? '' : ` · ${t('mmmMusic.privateTag', 'Private')}`}</span>
+          <span className="mmm-row-sub">{formatNumber(locale, list.count)} {list.count === 1 ? t('mmmMusic.trackOne', 'track') : t('mmmMusic.trackMany', 'tracks')}{list.isPublic ? '' : ` · ${t('mmmMusic.privateTag', 'Private')}`}</span>
         </Link>
-        {mode === 'confirm' ? (
-          <>
-            <button className="mmm-btn-ghost" disabled={busy} onClick={() => void remove()} type="button">{t('mmmMusic.delete', 'Delete')}</button>
-            <button className="mmm-btn-ghost" disabled={busy} onClick={() => setMode('idle')} type="button">{t('mmmMusic.keep', 'Keep')}</button>
-          </>
-        ) : (
-          <>
-            <button aria-label={`${t('mmmMusic.rename', 'Rename')} ${list.name}`} className="mmm-btn-ghost" disabled={busy} onClick={() => setMode('rename')} type="button">{t('mmmMusic.rename', 'Rename')}</button>
-            <button
-              aria-label={`${list.isPublic ? t('mmmMusic.makePrivate', 'Make private') : t('mmmMusic.makePublic', 'Make public')} ${list.name}`}
-              aria-pressed={!list.isPublic}
-              className="mmm-btn-ghost"
-              disabled={busy}
-              onClick={() => void setVisibility(!list.isPublic)}
-              type="button"
-            >
-              {list.isPublic ? t('mmmMusic.makePrivate', 'Make private') : t('mmmMusic.makePublic', 'Make public')}
-            </button>
-            <button aria-label={`${t('mmmMusic.delete', 'Delete')} ${list.name}`} className="mmm-btn-ghost" disabled={busy} onClick={() => setMode('confirm')} type="button">{t('mmmMusic.delete', 'Delete')}</button>
-          </>
-        )}
+        <button ref={trigger} type="button" className="mmm-playlist-actions-trigger" aria-expanded={expanded}
+          aria-controls={controlsId} aria-label={t('mmmMusic.playlistActions', 'Actions for {name}').replace('{name}', list.name)}
+          disabled={busy} onClick={() => { if (expanded) close(); else { setError(null); setMenuOpen(true); } }}>
+          <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></svg>
+        </button>
+        <div id={controlsId} className="mmm-own-playlist-controls" data-mode={mode}>
+          {mode === 'rename' ? (
+            <>
+              <input ref={nameField} aria-label={`${t('mmmMusic.rename', 'Rename')} ${list.name}`} className="mmm-row-title"
+                disabled={busy} onChange={event => setDraft(event.target.value)}
+                onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void rename(); } }} value={draft} />
+              <button className="mmm-btn-ghost" disabled={busy} onClick={() => void rename()} type="button">{t('mmmMusic.save', 'Save')}</button>
+              <button className="mmm-btn-ghost" disabled={busy} onClick={close} type="button">{t('mmmMusic.cancel', 'Cancel')}</button>
+            </>
+          ) : mode === 'confirm' ? (
+            <>
+              <p className="mmm-playlist-confirm-copy">{t('mmmMusic.confirmDeletePlaylist', 'Delete this playlist? This cannot be undone.')}</p>
+              <button ref={keepAction} className="mmm-btn-ghost" disabled={busy} onClick={close} type="button">{t('mmmMusic.keep', 'Keep')}</button>
+              <button className="mmm-btn-ghost" disabled={busy} onClick={() => void remove()} type="button">{t('mmmMusic.delete', 'Delete')}</button>
+            </>
+          ) : (
+            <>
+              <button ref={renameAction} aria-label={`${t('mmmMusic.rename', 'Rename')} ${list.name}`} className="mmm-btn-ghost" disabled={busy}
+                onClick={() => { setDraft(list.name); setError(null); setMode('rename'); }} type="button">{t('mmmMusic.rename', 'Rename')}</button>
+              <button ref={visibilityAction} aria-label={`${list.isPublic ? t('mmmMusic.makePrivate', 'Make private') : t('mmmMusic.makePublic', 'Make public')} ${list.name}`}
+                aria-pressed={!list.isPublic} className="mmm-btn-ghost" disabled={busy} onClick={() => void setVisibility(!list.isPublic)} type="button">
+                {list.isPublic ? t('mmmMusic.makePrivate', 'Make private') : t('mmmMusic.makePublic', 'Make public')}
+              </button>
+              <button aria-label={`${t('mmmMusic.delete', 'Delete')} ${list.name}`} className="mmm-btn-ghost" disabled={busy}
+                onClick={() => { setError(null); setMode('confirm'); }} type="button">{t('mmmMusic.delete', 'Delete')}</button>
+            </>
+          )}
+        </div>
       </div>
-      {error && <p className="mmm-eyebrow" role="status" style={{ color: 'var(--danger-text)', padding: '0 2px 8px' }}>{error}</p>}
-    </div>
+      {error && <p className="mmm-playlist-error" role="status">{error}</p>}
+    </article>
   );
 }
 
@@ -1333,7 +1407,7 @@ function OwnPlaylistRow({ list, onRenamed, onDeleted, onVisibility }: {
  *   Liked artists / venues  — links to their pages
  */
 function PlaylistsTab() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { playTrack, currentTrack, isPlaying, togglePlayback } = useMediaPlayer();
   const favorites = useJson<FavoriteRow[]>('/api/fan-favorites', (payload) =>
     ((payload as { favorites?: FavoriteRow[] }).favorites ?? []));
@@ -1356,6 +1430,10 @@ function PlaylistsTab() {
      a change shows immediately without refetching four endpoints, and seeded
      from the fetch rather than duplicating it. */
   const [lists, setLists] = useState<PlaylistRow[] | null>(null);
+  const musicList = useRef<HTMLDivElement>(null);
+  const stationRequest = useRef(false);
+  const [pendingStation, setPendingStation] = useState<string | null>(null);
+  const [stationError, setStationError] = useState<{ slug: string; title: string; reason: 'empty' | 'failed' } | null>(null);
   useEffect(() => { if (owned.data) setLists(owned.data); }, [owned.data]);
 
   const tracks = favorites.data ?? [];
@@ -1388,14 +1466,37 @@ function PlaylistsTab() {
   /* A station resolves on demand: there is no station-to-track join table, so
      its tracks only exist as the answer to a request. Nothing is registered for
      the joystick from here — tapping the row IS the request. */
-  const playStation = async (slug: string) => {
+  const playStation = async (station: StationRow) => {
+    if (stationRequest.current) return;
+    stationRequest.current = true;
+    setPendingStation(station.slug);
+    setStationError(null);
     try {
-      const response = await fetch(`/api/stations/${slug}/tracks?limit=40`, { cache: 'no-store' });
-      if (!response.ok) return;
+      const response = await fetch(`/api/stations/${encodeURIComponent(station.slug)}/tracks?limit=40`, { cache: 'no-store' });
+      if (!response.ok) throw new Error(String(response.status));
       const payload = await response.json() as { tracks?: StationTrackRow[] };
       const queue = toQueue(payload.tracks ?? []);
       if (queue.length > 0) playTrack(queue[0], queue);
-    } catch { /* a station that cannot be read simply does not start */ }
+      else setStationError({ slug: station.slug, title: station.title, reason: 'empty' });
+    } catch {
+      setStationError({ slug: station.slug, title: station.title, reason: 'failed' });
+    } finally {
+      stationRequest.current = false;
+      setPendingStation(null);
+    }
+  };
+  const stationErrorText = stationError && `${stationError.title} — ${stationError.reason === 'empty'
+    ? t('mmmMusic.stationEmpty', 'no playable tracks yet.')
+    : t('mmmMusic.stationFailed', 'could not be loaded. Try another station.')}`;
+  const deletePlaylist = (id: string) => {
+    const index = (lists ?? []).findIndex(list => list.id === id);
+    setLists(current => (current ?? []).filter(list => list.id !== id));
+    requestAnimationFrame(() => {
+      // Give keyboard and switch users a stable target after their row is gone.
+      const remaining = musicList.current?.querySelectorAll<HTMLElement>('.mmm-own-playlist .mmm-row-link');
+      const next = remaining?.[Math.min(index, remaining.length - 1)] ?? musicList.current;
+      next?.focus({ preventScroll: true });
+    });
   };
 
   if (favorites.status === 'loading' && likes.status === 'loading' && owned.status === 'loading') {
@@ -1429,7 +1530,7 @@ function PlaylistsTab() {
      that claim must never be made on top of a read that did not land. */
   if (nothing && unreadable) {
     return (
-      <div className="mmm-music-list">
+      <div ref={musicList} className="mmm-music-list" tabIndex={-1}>
         <Empty>
           {t('mmmMusic.libraryUnreadable', 'Your library could not be read just now. Nothing has been lost — try again in a moment.')}
         </Empty>
@@ -1444,7 +1545,7 @@ function PlaylistsTab() {
        before they do. It renders nothing of its own when the crate is empty,
        so this cannot become an empty state followed by a second empty state. */
     return (
-      <div className="mmm-music-list">
+      <div ref={musicList} className="mmm-music-list" tabIndex={-1}>
         <Empty>
           {t('mmmMusic.nothingSaved', 'Nothing saved yet. The heart on the player saves a track here; the hearts on artist and venue pages save them here too — everything stays until you unlike it.')}
         </Empty>
@@ -1454,7 +1555,7 @@ function PlaylistsTab() {
   }
 
   return (
-    <div className="mmm-music-list">
+    <div ref={musicList} className="mmm-music-list" tabIndex={-1}>
       {/* Above the list, not below it: a member scanning for a playlist that is
           missing needs to know the list may be short BEFORE they conclude it is
           gone. */}
@@ -1485,7 +1586,7 @@ function PlaylistsTab() {
             <OwnPlaylistRow
               key={list.id}
               list={list}
-              onDeleted={() => setLists((current) => (current ?? []).filter((entry) => entry.id !== list.id))}
+              onDeleted={() => deletePlaylist(list.id)}
               onRenamed={(name) => setLists((current) => (current ?? []).map((entry) => (entry.id === list.id ? { ...entry, name } : entry)))}
               onVisibility={(isPublic) => setLists((current) => (current ?? []).map((entry) => (entry.id === list.id ? { ...entry, isPublic } : entry)))}
             />
@@ -1498,37 +1599,41 @@ function PlaylistsTab() {
           be on screen before the thing you add. */}
       <MmmFreeUseCrate playlists={ownLists.map((list) => ({ id: list.id, name: list.name }))} />
 
-      {/* The computed stations, as a shelf. A station is a collection and this
-          is not the surface that browses them — the RADIO tab is, and it stays
-          a vertical list there, where every station's subtitle and count has
-          room and where the whole set is the content. Here it is one of five
-          things in a library, so it gets one row.
-
-          `subtitle` survives as the tile's second line. The track COUNT does
-          not fit a 104px tile and is dropped rather than truncated — the Radio
-          tab still shows it, and a null there has always meant "could not be
-          read", never zero. */}
-      {/* `MmmShelf` renders nothing on zero tiles, which is right for a shelf
-          with no collections and wrong for one that could not be read — the
-          shelf would simply not be there, with no way to tell the two apart.
-          The stations are the one section here the member did not build, so
-          "you have none" is never the honest reading of their absence. */}
+      {/* Automatic stations stay a horizontal shelf on desktop, but the phone
+          shows the same real rows with readable titles and subtitles, not
+          giant placeholder initials. A read failure is never an empty claim. */}
       {stations.status === 'error' ? (
         <Empty>{t('mmmMusic.stationsUnreadable', 'The automatic stations could not be read just now.')}</Empty>
-      ) : (
-      <MmmShelf
-        count={stationRows.length}
-        heading={t('mmmMusic.automaticallyAssembled', 'Automatically assembled')}
-        seeAll="/app/music/radio"
-        seeAllLabel={t('mmmMusic.radio', 'Radio')}
-        tiles={stationRows.map((station) => ({
-          id: station.slug,
-          title: station.title,
-          sub: station.subtitle,
-          actionLabel: t('mmmMusic.play', 'Play'),
-          onSelect: () => void playStation(station.slug),
-        }))}
-      />
+      ) : stationRows.length > 0 && (
+        <>
+          <div className="mmm-auto-stations-desktop">
+            {stationErrorText && <p className="mmm-playlist-error" role="status">{stationErrorText}</p>}
+            <MmmShelf count={stationRows.length} heading={t('mmmMusic.automaticallyAssembled', 'Automatically assembled')}
+              seeAll="/app/music/radio" seeAllLabel={t('mmmMusic.radio', 'Radio')}
+              tiles={stationRows.map(station => ({
+                id: station.slug, title: station.title, sub: station.subtitle,
+                actionLabel: t('mmmMusic.play', 'Play'), onSelect: () => void playStation(station),
+              }))}
+            />
+          </div>
+          <section className="mmm-auto-stations-mobile" aria-label={t('mmmMusic.automaticallyAssembled', 'Automatically assembled')}>
+            <header className="mmm-auto-stations-head">
+              <h3>{t('mmmMusic.autoStations', 'Auto stations')}<span>&nbsp;·&nbsp;{formatNumber(locale, stationRows.length)}</span></h3>
+              <Link className="mmm-auto-stations-radio" href="/app/music/radio">{t('mmmMusic.radio', 'Radio')}</Link>
+            </header>
+            {stationRows.map(station => (
+              <div key={station.slug}>
+                <button className="mmm-auto-station-row" type="button" aria-disabled={pendingStation !== null} aria-busy={pendingStation === station.slug}
+                  onClick={() => void playStation(station)}>
+                  <span className="sr-only">{t('mmmMusic.play', 'Play')}{' '}</span>
+                  <span className="mmm-auto-station-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7Z" /></svg></span>
+                  <span className="mmm-auto-station-main"><strong>{station.title}</strong><span>{station.subtitle}</span></span>
+                </button>
+                {stationError?.slug === station.slug && <p className="mmm-playlist-error" role="status">{stationErrorText}</p>}
+              </div>
+            ))}
+          </section>
+        </>
       )}
 
       <LikedProfileRows

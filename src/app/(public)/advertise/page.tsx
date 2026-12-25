@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import { MmmAdvertiseLanding } from '@/components/mmm/MmmAdvertiseLanding';
-import { PublicLandingShell } from '@/components/PublicLandingShell';
 
 export const metadata: Metadata = {
   title: 'Advertise',
@@ -8,5 +7,5 @@ export const metadata: Metadata = {
 };
 
 export default async function Page() {
-  return <PublicLandingShell active="advertise"><MmmAdvertiseLanding /></PublicLandingShell>;
+  return <MmmAdvertiseLanding />;
 }

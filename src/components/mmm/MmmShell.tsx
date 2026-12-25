@@ -475,7 +475,7 @@ export function MmmShell({
 
         {/* The quick-start guide: once per browser session until the member
             ticks "Don't show this again"; `?guide=1` reopens it. */}
-        <MmmGettingStarted />
+        <MmmGettingStarted suspended={fullOpen && Boolean(dockTrack)} />
 
         {/* Every control the retired pill and mini-player carried — seek,
             the heart, HYPE, the queue and the played list — lives here,

@@ -2,8 +2,10 @@ import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { log } from '@/lib/logger';
-import { findStation, stationWhere, type StationContext } from '@/lib/stations';
+import { findStation, stationTitle, stationWhere, type StationContext } from '@/lib/stations';
 import { isRadioEnabledRuntime } from '@/lib/runtime-flags';
+import { getServerT } from '@/lib/i18n/server';
+import { resolveLocalSceneArea, sceneProfileWhere, localSceneSubtitle, localSceneTitle, type SceneT } from '@/lib/local-scene';
 import { loadRequestSignals } from '@/lib/request-signals';
 import { resolveWeightedAdBreakClips } from '@/lib/ad-clip-selection';
 import { interleaveStationAds, type StationItemLike } from '@/lib/station-breaks';
@@ -68,6 +70,7 @@ function reasonFor(
   city: string | null,
   station: { kind: string; genre: string | null },
   context: StationContext,
+  t: SceneT,
 ): string {
   if (context.followedProfileIds.includes(profileId)) return 'From an artist you follow';
   if (context.hypedProfileIds.includes(profileId)) return 'From an artist you hyped';
@@ -75,7 +78,7 @@ function reasonFor(
   const wanted = context.wantedAtVenue.find((entry) => entry.profileId === profileId);
   if (wanted) return wanted.venueName ? `Fans want them at ${wanted.venueName}` : 'Fans want them at a venue you follow';
   switch (station.kind) {
-    case 'local': return city ? `Playing in ${city}` : 'Near you';
+    case 'local': return city ? t('localScene.artistBased', 'Artist based in {city}').replace('{city}', city) : t('localScene.inStation', 'In this local station');
     case 'new': return 'Uploaded this week';
     case 'genre': return station.genre ? `${station.genre} station` : 'Genre station';
     case 'for_you': return 'Matches what you replay';
@@ -105,8 +108,9 @@ async function withAdBreaks(tracks: StationTrack[], listenerId: string | null): 
     .filter((clip) => clip.clipId.startsWith('mkt_'));
   if (!clips.length) return tracks;
 
-  /* A track with no stored audio keeps its place (the client drops it) but
-     contributes no time, so it cannot pull a break forward. */
+  /* stationWhere has already excluded null/empty storage URLs before
+     pagination. Keep the defensive duration mapping for the nullable schema;
+     placement and the paid-ad receipt contract are unchanged. */
   const items: StationItemLike[] = tracks.map((track) => ({
     hexId: track.hexId,
     title: track.title,
@@ -171,10 +175,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
 
     const session = await auth().catch(() => null);
     const userId = session?.user?.id ?? null;
-    const [hypes, follows, viewerProfile] = await Promise.all([
+    const [hypes, follows, area, t] = await Promise.all([
       userId ? db.profileHypeEvent.findMany({ where: { userId }, select: { profileId: true }, take: 200 }) : Promise.resolve([]),
       userId ? db.follow.findMany({ where: { followerId: userId }, select: { followeeProfileId: true }, take: 200 }) : Promise.resolve([]),
-      userId ? db.profile.findFirst({ where: { ownerId: userId, city: { not: null } }, select: { city: true } }) : Promise.resolve(null),
+      resolveLocalSceneArea(station.kind === 'local' ? userId : null),
+      station.kind === 'local' ? getServerT() : Promise.resolve((_key: string, fallback: string) => fallback),
     ]);
 
     const followedProfileIds = follows.map((follow) => follow.followeeProfileId);
@@ -189,7 +194,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
       followedProfileIds,
       requestedProfileIds: requests.requestedArtistIds,
       wantedAtVenue: requests.wantedAt.map((entry) => ({ profileId: entry.artistProfileId, venueName: entry.venueName })),
-      viewerCity: viewerProfile?.city ?? null,
+      viewerCity: area.label,
+      localProfileWhere: sceneProfileWhere(area, 'ARTIST'),
       now: new Date(),
     };
 
@@ -224,7 +230,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
       loudnessLufs: row.loudnessLufs,
       truePeakDbtp: row.truePeakDbtp,
       durationSecs: row.durationSecs,
-      reason: reasonFor(row.profileId, row.profile.city, station, context),
+      reason: reasonFor(row.profileId, row.profile.city, station, context, t),
     }));
 
     /* The cursor is the last MUSIC row, resolved before any ad is mixed in:
@@ -235,7 +241,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
 
     return NextResponse.json(
       {
-        station: { slug: station.slug, kind: station.kind, title: station.title, subtitle: station.subtitle },
+        station: { slug: station.slug, kind: station.kind, title: station.kind === 'local' ? localSceneTitle(area, t) : stationTitle(station, area.label), subtitle: station.kind === 'local' ? localSceneSubtitle(area, t) : station.subtitle },
         tracks,
         nextCursor,
       },

@@ -165,6 +165,7 @@ jobs:
         # serving, which is the half that would have caught that outage.
         continue-on-error: true
         run: |
+          node --test scripts/check-basemap.test.mjs
           npm run check:basemap
           npm run check:basemap -- --base=https://ihype.org
 

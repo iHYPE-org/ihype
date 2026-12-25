@@ -1,5 +1,5 @@
 import { showTrailLabel, ticketPriceLabel } from '@/lib/i18n-enum-labels';
-import { formatNumber } from '@/lib/format-locale';
+import { formatNumber, formatDoorTime } from '@/lib/format-locale';
 import Link from 'next/link';
 import { NewsletterSignup } from '@/components/NewsletterSignup';
 import { redirect } from 'next/navigation';
@@ -11,6 +11,7 @@ import { ReportButton } from '@/components/ReportButton';
 import { MmmMissing } from '@/components/mmm/MmmMissing';
 import { getDemoCreatorExclusion, isDemoUser, shouldHideDemoContent } from '@/lib/runtime-flags';
 import { upcomingShowWhere } from '@/lib/profile-detail';
+import { ProfileQuickActions } from '@/components/profile/ProfileQuickActions';
 import { ProfileTabs } from '@/components/profile/ProfileTabs';
 import { VENUE_TABS, resolveTab } from '@/lib/profile-tabs';
 import { getServerI18n } from '@/lib/i18n/server';
@@ -186,9 +187,6 @@ export default async function MmmVenuePage({
             {sub && <div className="mmm-profile-sub">{sub}</div>}
           </div>
 
-          {(profile.headline || profile.bio) && (
-            <p className="mmm-profile-lede">{profile.headline || profile.bio}</p>
-          )}
 
           <div className="mmm-profile-actions">
             <HypeButton
@@ -204,6 +202,18 @@ export default async function MmmVenuePage({
             <MmmLikeButton name={profile.name} targetId={profile.id} targetType="VENUE" />
             {!isOwner && <ReportButton entityLabel="profile" targetId={profile.id} targetType="profile" />}
           </div>
+
+          <ProfileQuickActions
+            shows={upcomingRead === null ? null : upcoming.slice(0, 3).map(show => ({ id: show.id, title: show.title, href: `/app/shows/${show.slug}`, dateTime: show.startsAt.toISOString(), date: formatDoorTime(locale, show.startsAt, show.timeZone, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }))}
+            emptyLabel={t('profilePane.noUpcomingShows', 'No upcoming shows yet.')}
+            unavailableLabel={t('profilePane.unavailable', 'This section could not be loaded just now. Refresh to try again.')}
+            showsLabel={t('venuesSlugCalendarPage.upcomingShowsHeading', 'Upcoming shows')}
+            ownerActions={isOwner ? { editHref: `/app/me/profiles?profile=${profile.id}`, editLabel: t('pagesHome.editPage', 'Edit page'), analyticsHref: `/app/me/venues/${profile.slug}/analytics`, analyticsLabel: t('pageRoleModules.analyticsTitle', 'Analytics') } : undefined}
+          ></ProfileQuickActions>
+
+          {(profile.headline || profile.bio) && (
+            <p className="mmm-profile-lede">{profile.headline || profile.bio}</p>
+          )}
 
           {/* The public stat catalogue's three venue figures. Capacity moved to
               Venue Info, where a coordinator looks for it. */}

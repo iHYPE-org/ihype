@@ -644,9 +644,11 @@ export async function openHypeWindow({ fanUserId, profileSlug }: { fanUserId: st
 export async function seedPlayableStation({
   fanUserId,
   key = 'default',
+  includeNeighbour = false,
 }: {
   fanUserId: string;
   key?: string;
+  includeNeighbour?: boolean;
 }): Promise<{ trackHexId: string; title: string; artistName: string; artistSlug: string; playlistId: string; neighbourTitle: string }> {
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
   try {
@@ -789,6 +791,14 @@ export async function seedPlayableStation({
       },
       select: { title: true },
     });
+    // A two-entry playlist for the retained-player journey, using only the
+    // same checked-in audio fixture. It is opt-in and isolated by fixture key.
+    if (includeNeighbour) {
+      await prisma.fanPlaylistItem.deleteMany({ where: { playlistId: playlist.id, position: { gt: 0 } } });
+      await prisma.fanPlaylistItem.create({
+        data: { playlistId: playlist.id, mediaId: neighbourTrackHex, title: neighbourTrack.title, artistName: neighbour.name, url: STATION_TRACK_URL, position: 1 },
+      });
+    }
     return {
       trackHexId: track.hexId, title: track.title, artistName: profile.name, artistSlug: profile.slug, playlistId: playlist.id,
       neighbourTitle: neighbourTrack.title,

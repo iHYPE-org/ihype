@@ -457,6 +457,14 @@ test.describe('One-page site navigation and privacy', () => {
         await visitor.goto(`/site/${profile.slug}`);
         const site = visitor.locator('.ih-site:visible');
         await expect(site.getByRole('heading', { level: 1, name: profile.name })).toBeVisible();
+        // The first-time guest is still unauthenticated, but must be able to
+        // decline nonessential cookies through the visible consent control.
+        if (profile.type === 'ARTIST') {
+          const consent = visitor.getByRole('dialog', { name: 'Cookie preferences' });
+          await expect(consent).toBeVisible();
+          await consent.getByRole('button', { name: 'Essential only' }).click();
+          await expect(consent).toHaveCount(0);
+        }
         const tour = site.locator('#shows details');
         if (await tour.getAttribute('open') !== null) await tour.locator('summary').click();
         await site.getByRole('navigation', { name: 'Quick actions' }).getByRole('link', { name: 'Shows' }).click();
@@ -482,9 +490,21 @@ test.describe('One-page site navigation and privacy', () => {
           await audio.evaluate(async element => { await (element as HTMLAudioElement).play(); });
           await expect.poll(() => audio.evaluate(element => (element as HTMLAudioElement).currentTime))
             .toBeGreaterThan(0);
+          // The expanded player is an intentional overlay. Close it through
+          // its real control before following the show's public navigation.
+          await player.getByRole('button', { name: /Close/ }).first().click();
+          await expect(expandPlayer).toHaveAttribute('aria-expanded', 'false');
+          await site.getByRole('navigation', { name: 'Quick actions' }).getByRole('link', { name: 'Shows' }).click();
         } else {
           await expect(site.locator('#music')).toHaveCount(0);
         }
+
+        // Follow the real public show link with the cookie-free visitor, not
+        // merely its href; title and route must resolve without signing in.
+        await site.locator('#shows').getByRole('link', { name: new RegExp(showTitle) }).click();
+        await expect(visitor).toHaveURL(new RegExp(`/shows/${showSlug}$`));
+        await expect(visitor.getByRole('heading', { level: 1, name: showTitle })).toBeVisible();
+        await visitor.goto(`/site/${profile.slug}`);
 
         await unpublishWebsite(ownerPage);
         await visitor.reload();

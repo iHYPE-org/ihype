@@ -590,9 +590,12 @@ async function run() {
     );
     const editorCsp = ownerBuilder.headers.get('content-security-policy') ?? '';
     check(
-      'site editor CSP allows signed direct Mux transfer to GCS only in owner editor',
+      'site editor CSP retains signed direct Mux transfer to GCS and the member player frame',
       cspHasSource(editorCsp, 'connect-src', 'https://storage.googleapis.com')
-        && !cspHasSource(editorCsp, 'frame-src', 'https://player.mux.com'),
+        && cspHasSource(editorCsp, 'connect-src', 'https://*.mux.com')
+        && cspHasSource(editorCsp, 'frame-src', 'https://player.mux.com')
+        && !cspHasSource(editorCsp, 'frame-src', 'https://www.youtube-nocookie.com')
+        && !cspHasSource(editorCsp, 'frame-src', 'https://player.vimeo.com'),
       `status=${ownerBuilder.status} CSP scoped=${cspHasSource(editorCsp, 'connect-src', 'https://storage.googleapis.com')}`,
     );
     const otherBuilder = await probe(`/app/me/sites/${FIXTURE.profileId}`, {
@@ -661,11 +664,27 @@ async function run() {
     check('unpublished artist microsite shows only Not Found to a stranger',
       unpublishedNotFound && !unpublishedPage.text.includes('Smoke-only website draft'),
       `status=${unpublishedPage.status} notFound=${unpublishedNotFound}`);
+    const listenerDocument = await probe('/app/music/discover', { headers: { cookie: outsiderCookie } });
+    const listenerCsp = listenerDocument.headers.get('content-security-policy') ?? '';
+    const homeDocument = await probe('/');
+    const homeCsp = homeDocument.headers.get('content-security-policy') ?? '';
     check(
-      'Mux iframe CSP applies only to public microsite routes',
+      'Mux iframe CSP is scoped to public microsites and the member player; upload and other embeds remain isolated',
       cspHasSource(publicCsp, 'frame-src', 'https://player.mux.com')
-        && !cspHasSource(editorCsp, 'frame-src', 'https://player.mux.com'),
-      `public frame allowed=${cspHasSource(publicCsp, 'frame-src', 'https://player.mux.com')}`,
+        && cspHasSource(publicCsp, 'frame-src', 'https://www.youtube-nocookie.com')
+        && cspHasSource(publicCsp, 'frame-src', 'https://player.vimeo.com')
+        && listenerDocument.status === 200
+        && cspHasSource(listenerCsp, 'frame-src', 'https://player.mux.com')
+        && !cspHasSource(listenerCsp, 'frame-src', 'https://*.mux.com')
+        && !cspHasSource(listenerCsp, 'frame-src', 'https://www.youtube-nocookie.com')
+        && !cspHasSource(listenerCsp, 'frame-src', 'https://player.vimeo.com')
+        && !cspHasSource(listenerCsp, 'connect-src', 'https://storage.googleapis.com')
+        && !cspHasSource(listenerCsp, 'connect-src', 'https://*.mux.com')
+        && cspHasSource(listenerCsp, 'frame-ancestors', "'none'")
+        && !cspHasSource(homeCsp, 'frame-src', 'https://player.mux.com')
+        && !cspHasSource(homeCsp, 'connect-src', 'https://storage.googleapis.com')
+        && !cspHasSource(homeCsp, 'connect-src', 'https://*.mux.com'),
+      `public frame allowed=${cspHasSource(publicCsp, 'frame-src', 'https://player.mux.com')} listener=${listenerDocument.status} home=${homeDocument.status}`,
     );
 
     // 12b.1. A genuine approved/discoverable artist can go live and then

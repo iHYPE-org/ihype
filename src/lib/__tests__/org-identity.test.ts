@@ -9,6 +9,7 @@ import {
   ORG_IDENTITY,
   EIN_PATTERN,
   formatAddress,
+  formatOrgPhoneHref,
   isPublicIdentityComplete,
   type OrgIdentity,
 } from '../org-identity';
@@ -48,7 +49,8 @@ describe('organisation identity', () => {
     expect(isPublicIdentityComplete()).toBe(true);
     expect(ORG_IDENTITY.legalName).toBe('iHYPE');
     expect(ORG_IDENTITY.ein).toBe('42-2162562');
-    expect(ORG_IDENTITY.phone).toBe('(207) 805-4161');
+    expect(ORG_IDENTITY.phone).toBe('(207) 200-6430');
+    expect(formatOrgPhoneHref(ORG_IDENTITY.phone)).toBe('tel:+12072006430');
     expect(formatAddress(ORG_IDENTITY.address)).toBe(
       '443 Western Ave., #1176, South Portland, ME 04106, US',
     );
@@ -57,6 +59,12 @@ describe('organisation identity', () => {
     // so a future reader does not "fix" one into the other.
     expect(ORG_IDENTITY.address?.city).toBe('South Portland');
     expect(ORG_IDENTITY.foundedIn).toBe('Portland, Maine');
+  });
+
+  it('builds a US E.164 click-to-call link only for a complete number', () => {
+    expect(formatOrgPhoneHref(null)).toBeNull();
+    expect(formatOrgPhoneHref('207-555-0142')).toBe('tel:+12075550142');
+    expect(formatOrgPhoneHref('555-0142')).toBeNull();
   });
 
   it('formats an address on one line, and says nothing when there is none', () => {
@@ -95,15 +103,16 @@ describe('where the organisation identity is published', () => {
     const panel = read('src/components/info/TransparencyPanel.tsx');
     expect(panel).toContain('OrganizationFacts');
 
-    expect(read('src/app/info/page.tsx')).toContain('TransparencyPanel');
+    expect(read('src/app/(public)/info/page.tsx')).toContain('TransparencyPanel');
     expect(read('src/app/app/me/info/transparency/page.tsx')).toContain('TransparencyPanel');
   });
 
   it('is reachable from the logged-out landing page', () => {
     // The reviewer's path. `/app/me/info/transparency` is behind auth and can
     // never serve this purpose, so the shared public navigation must link it.
-    const landing = read('src/components/FanFirstLanding.tsx');
-    expect(landing).toContain('PublicLandingShell');
+    const page = read('src/app/(public)/page.tsx');
+    expect(page).toContain('FanFirstLanding');
+    expect(read('src/app/(public)/layout.tsx')).toContain('PublicLandingShell');
     expect(read('src/components/PublicLandingShell.tsx')).toContain('/info?tab=transparency');
   });
 
