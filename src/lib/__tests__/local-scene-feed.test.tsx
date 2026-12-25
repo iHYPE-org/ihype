@@ -1,0 +1,106 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { Area } from '@/lib/local-scene-geometry';
+
+const state = vi.hoisted(() => ({
+  area: { label: null, radius: false, cityClauses: [], venueIds: [] } as Area,
+  shows: vi.fn(),
+  releases: vi.fn(),
+  profiles: vi.fn(),
+  resolveArea: vi.fn(),
+}));
+vi.mock('@/lib/auth', () => ({ auth: async () => ({ user: { id: 'scratch-viewer' } }) }));
+vi.mock('@/lib/db', () => ({
+  db: {
+    show: { findMany: state.shows },
+    artistMediaAsset: { findMany: state.releases },
+    profile: { findMany: state.profiles },
+  },
+}));
+vi.mock('@/lib/local-scene', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/local-scene')>(),
+  resolveLocalSceneArea: state.resolveArea,
+}));
+vi.mock('@/lib/runtime-flags', () => ({ getDemoCreatorExclusion: () => ({}), getDemoOwnerExclusion: () => ({}) }));
+vi.mock('@/lib/logger', () => ({ log: { warn: vi.fn() } }));
+vi.mock('@/components/I18nProvider', () => ({ useI18n: () => ({ locale: 'en', t: (_key: string, fallback: string) => fallback }) }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock('@/components/HypeButton', () => ({ HypeButton: () => null }));
+
+import { readLocalScene } from '@/lib/local-scene-feed';
+import { LocalScene } from '@/components/mmm/LocalScene';
+
+const known: Area = {
+  label: 'Scratch City, ME',
+  radius: false,
+  cityClauses: [{ city: 'Scratch City', stateRegion: 'ME', country: 'US' }],
+  venueIds: [],
+};
+
+describe('local scene outcomes', () => {
+  beforeEach(() => {
+    state.resolveArea.mockReset().mockResolvedValue(known);
+    state.shows.mockReset().mockResolvedValue([]);
+    state.releases.mockReset().mockResolvedValue([]);
+    state.profiles.mockReset().mockResolvedValue([]);
+  });
+
+  it('renders deliberate wider choices for a successfully read, genuinely empty area', async () => {
+    const feed = await readLocalScene();
+    expect(feed).toMatchObject({ label: known.label, radius: false, groups: { shows: [], releases: [], artists: [], venues: [] } });
+    expect(state.shows).toHaveBeenCalledTimes(1);
+    expect(state.releases).toHaveBeenCalledTimes(1);
+    expect(state.profiles).toHaveBeenCalledTimes(2);
+    const html = renderToStaticMarkup(<LocalScene feed={feed} />);
+    expect(html).toContain('No eligible public content in this area yet.');
+    expect(html).toContain('Explore wider radio');
+    expect(html).toContain('href="/app/music/radio"');
+    expect(html).toContain('href="/app/map?layer=events"');
+    expect(html).toContain('Invite a band or venue');
+    expect(html).not.toContain('Try again');
+  });
+
+  it('does not query a fake scene for unavailable or incomplete location', async () => {
+    for (const area of [state.area, { ...known, cityClauses: [] }]) {
+      state.resolveArea.mockResolvedValue(area);
+      const feed = await readLocalScene();
+      expect(feed).toMatchObject({ label: null, radius: false });
+      const html = renderToStaticMarkup(<LocalScene feed={feed} />);
+      expect(html).toContain('Local area unavailable');
+      expect(html).not.toContain('No eligible public content');
+      expect(html).toContain('Explore wider radio');
+    }
+    expect(state.shows).not.toHaveBeenCalled();
+    expect(state.releases).not.toHaveBeenCalled();
+    expect(state.profiles).not.toHaveBeenCalled();
+  });
+
+  it('uses a failure rather than an empty result if a genuine feed read rejects', async () => {
+    state.releases.mockRejectedValueOnce(new Error('scratch query rejected'));
+    const feed = await readLocalScene();
+    expect(feed).toBeNull();
+    const html = renderToStaticMarkup(<LocalScene feed={feed} />);
+    expect(html).toContain('The local scene could not be loaded.');
+    expect(html).toContain('role="status"');
+    expect(html).toContain('Try again');
+    expect(html).not.toContain('No eligible public content');
+    expect(html).not.toContain('Invite a band or venue');
+    expect(html).toContain('Find shows on the map');
+  });
+
+  it('keeps actual local content first, the existing map link, and playable release query eligibility', async () => {
+    state.profiles.mockResolvedValueOnce([{
+      id: 'artist', name: 'Nearby act', slug: 'nearby-act', city: 'Scratch City',
+      avatarImage: null, heroImage: null, hypeCount: 2,
+    }]);
+    const feed = await readLocalScene();
+    const html = renderToStaticMarkup(<LocalScene feed={feed} />);
+    expect(html).toContain('Nearby act');
+    expect(html).toContain('href="/app/artists/nearby-act"');
+    expect(html).toContain('href="/app/map"');
+    expect(html).not.toContain('Invite a band or venue');
+    expect(html).not.toContain('Explore wider radio');
+    expect(state.releases.mock.calls[0][0].where.storageUrl).toEqual({ not: null, notIn: [''] });
+    expect(state.profiles.mock.calls[0][0].where).toMatchObject({ type: 'ARTIST', discoverable: true, OR: known.cityClauses });
+  });
+});

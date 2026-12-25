@@ -1,5 +1,7 @@
 import { test, expect, type BrowserContext } from '@playwright/test';
-import { applySessionCookie, canSeedSession } from './fixtures/session';
+import { applySessionCookie, canSeedSession, databaseUrl, seedSessionCookie } from './fixtures/session';
+import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
 
 /**
  * THE CREATION FLOWS — the alpha acceptance list's untested middle.
@@ -444,4 +446,82 @@ test.describe('advertising in a browser', () => {
     await expect(page.locator('.mmm-ad-pricing-table:visible tbody tr')).toHaveCount(4);
     await expect(page.locator('[data-web-only="landing-note"]')).toHaveCount(0);
   });
+});
+
+test('advertiser readiness separates fixed and legacy money, unknown settlements and owned delivery on a phone', async ({ context, page }) => {
+  test.skip(!canSeedSession(), 'AUTH_SECRET and scratch DATABASE_URL required');
+  const now = new Date();
+  const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  const end = new Date(now.getTime() + 29 * 24 * 60 * 60 * 1000);
+  const owner = await applySessionCookie(context, `e2e-ad-readiness-${RUN}@ihype.org`, { advertiser: {
+    companyName: 'Synthetic advertiser reporting',
+    campaigns: [
+      { title: 'Fixed paid spot', status: 'APPROVED', pricingModel: 'SPONSORSHIP', budgetCents: 2500, impressions: 7, createdAt: yesterday, startsAt: yesterday, endsAt: end, authorizedAt: yesterday },
+      { title: 'Unpaid quoted spot', status: 'AWAITING_PAYMENT', pricingModel: 'SPONSORSHIP', budgetCents: 6000, createdAt: now },
+      { title: 'Legacy metered spot', status: 'APPROVED', pricingModel: 'METERED', budgetCents: 1000, spentCents: 18, impressions: 2, createdAt: yesterday, authorizedAt: yesterday },
+      { title: 'Unknown historical settlement', status: 'CANCELLED', pricingModel: 'SPONSORSHIP', budgetCents: 3000, createdAt: yesterday, authorizedAt: yesterday, settledAt: now },
+    ],
+  } });
+  const other = await seedSessionCookie(`e2e-ad-foreign-${RUN}@ihype.org`, { advertiser: {
+    companyName: 'Other synthetic advertiser', campaigns: [{ title: 'Foreign delivery private', status: 'PENDING', pricingModel: 'SPONSORSHIP', budgetCents: 2500, createdAt: now }],
+  } });
+  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+  try {
+    const fixed = await prisma.ad.findFirstOrThrow({ where: { advertiserId: owner.user.id, title: 'Fixed paid spot' } });
+    const foreign = await prisma.ad.findFirstOrThrow({ where: { advertiserId: other.user.id, title: 'Foreign delivery private' } });
+    await prisma.ad.update({ where: { id: fixed.id }, data: { runDays: 30 } });
+    // No media or payment operation: these are synthetic recorded report rows.
+    // Deliberately use distinct owned/foreign counts to prove aggregation scope.
+    const reportDay = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    await prisma.adImpression.createMany({ data: [
+      { adId: fixed.id, createdAt: reportDay }, { adId: fixed.id, createdAt: reportDay },
+      { adId: foreign.id, createdAt: reportDay }, { adId: foreign.id, createdAt: reportDay }, { adId: foreign.id, createdAt: reportDay },
+    ] });
+    await page.setViewportSize({ width: 320, height: 600 });
+    await page.goto('/app/me/advertising');
+    const dashboard = await settled(page, '.mmm-advertiser');
+    await expect(dashboard.locator('.ad-dash-stat-card').filter({ hasText: 'Fixed sponsorship' }).first()).toContainText('$55.00');
+    await expect(dashboard.locator('.ad-dash-stat-card').filter({ hasText: 'Effective CPM' })).toContainText('$90.00');
+    await expect(dashboard.locator('.ad-dash-stat-card').filter({ hasText: 'Lifetime' })).toContainText('9');
+    const quoted = dashboard.locator('.ad-dash-campaign').filter({ hasText: 'Unpaid quoted spot' });
+    await expect(quoted).toContainText('$60.00');
+    await expect(quoted).not.toContainText('Refund if cancelled');
+    await expect(quoted.getByRole('button', { name: /Pay now/ })).toBeVisible();
+    const historical = dashboard.locator('.ad-dash-campaign').filter({ hasText: 'Unknown historical settlement' });
+    await expect(historical).toContainText('Refunded: Unknown');
+    await expect(historical).toContainText('Settled amount retained: Unknown');
+    await expect(dashboard.getByText('Foreign delivery private')).toHaveCount(0);
+    await dashboard.getByRole('link', { name: 'Delivery report' }).click();
+    await dashboard.locator('.ad-readiness-report-data summary').click();
+    await expect(dashboard.locator('.ad-readiness-report-data dl > div').filter({ hasText: reportDay.toISOString().slice(0, 10) }).locator('dd')).toHaveText('2');
+    await expect(dashboard.getByRole('link', { name: 'Delivery report' })).toHaveAttribute('href', '#campaign-delivery-report');
+    for (const width of [320, 393]) {
+      await page.setViewportSize({ width, height: 600 });
+      await expect.poll(() => dashboard.evaluate(el => Math.max(el.scrollWidth - el.clientWidth, ...Array.from(el.querySelectorAll('.ad-dash-campaign,.ad-dash-chart,.ad-dash-stat-card')).map(c => c.scrollWidth - c.clientWidth)))).toBeLessThanOrEqual(1);
+      expect((await quoted.getByRole('button', { name: /Pay now/ }).boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    }
+    await page.evaluate(() => { document.documentElement.style.fontSize = '150%'; });
+    await expect.poll(() => dashboard.evaluate(el => Math.max(el.scrollWidth - el.clientWidth, ...Array.from(el.querySelectorAll('.ad-dash-campaign,.ad-dash-chart,.ad-dash-stat-card')).map(c => c.scrollWidth - c.clientWidth)))).toBeLessThanOrEqual(1);
+    await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+
+    await page.goto('/app/me/advertising/new');
+    const builder = await settled(page, '.adv-compact');
+    await expect(builder.getByRole('button', { name: '1 month', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await builder.getByRole('button', { name: /^Local/ }).click();
+    await expect(builder.getByText('Maximum quoted charge', { exact: false })).toBeVisible();
+    await expect(builder.getByText('Coverage is the rotation tier; city is not a listener-location filter.')).toBeVisible();
+    await expect(builder.getByText('Complete the campaign details and upload audio before submitting.')).toBeVisible();
+    for (const width of [320, 393]) {
+      await page.setViewportSize({ width, height: 600 });
+      await expect.poll(() => builder.evaluate(el => Math.max(el.scrollWidth - el.clientWidth, ...Array.from(el.querySelectorAll('.adbuild-card,.adbuild-cardbody')).map(c => c.scrollWidth - c.clientWidth)))).toBeLessThanOrEqual(1);
+      expect((await builder.getByRole('button', { name: /Submit campaign/ }).boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    }
+    await page.evaluate(() => { document.documentElement.style.fontSize = '150%'; });
+    await expect.poll(() => builder.evaluate(el => Math.max(el.scrollWidth - el.clientWidth, ...Array.from(el.querySelectorAll('.adbuild-card,.adbuild-cardbody')).map(c => c.scrollWidth - c.clientWidth)))).toBeLessThanOrEqual(1);
+    // Never upload, submit, pay, cancel or approve.
+  } finally {
+    await prisma.adImpression.deleteMany({ where: { ad: { advertiserId: { in: [owner.user.id, other.user.id] } } } });
+    await prisma.ad.deleteMany({ where: { advertiserId: { in: [owner.user.id, other.user.id] } } });
+    await prisma.$disconnect();
+  }
 });

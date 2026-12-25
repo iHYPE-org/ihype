@@ -9,6 +9,8 @@ import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { HypeButton } from '@/components/HypeButton';
 import { MusicRecommendAction } from '@/components/MusicRecommendAction';
+import { PublicShareButton } from '@/components/PublicShareButton';
+import { publicSiteSharePath, publicTrackSharePaths } from '@/lib/public-share-targets';
 import { MmmLikeButton } from '@/components/mmm/MmmLikeButton';
 import { FollowButton } from '@/components/FollowButton';
 import { ReportButton } from '@/components/ReportButton';
@@ -83,6 +85,8 @@ export default async function MmmArtistPage({
       stateRegion: true,
       hypeCount: true,
       verificationStatus: true,
+      discoverable: true,
+      siteConfig: true,
       /* The fixed subnav's content. All existing columns — this is a
          presentation change, not a schema one. */
       tourContent: true,
@@ -106,6 +110,8 @@ export default async function MmmArtistPage({
   const priceLabel = (value: string | null) => (value ? ticketPriceLabel(t, value) : null);
 
   const activeTab = resolveTab(ARTIST_TABS, requestedTab);
+  const siteSharePath = publicSiteSharePath(profile);
+  const trackSharePaths = activeTab === 'albums' && siteSharePath ? await publicTrackSharePaths(profile) : new Map<string, string>();
   const isOwner = profile.ownerId === session.user.id;
 
   const now = new Date();
@@ -348,6 +354,7 @@ export default async function MmmArtistPage({
               targetType="profile"
             />
             <FollowButton profileId={profile.id} />
+            <PublicShareButton path={siteSharePath} title={profile.name} />
             {/* The third act: remember this artist. One like per account,
                 held until unliked — /api/likes holds the rule. */}
             <MmmLikeButton name={profile.name} targetId={profile.id} targetType="ARTIST" />
@@ -427,7 +434,7 @@ export default async function MmmArtistPage({
                   : <span aria-hidden="true" className="profile-release-art" />}
                 <span className="profile-release-body">
                   <span className="profile-release-title">{album.title}</span>
-                  <MusicRecommendAction kind="album" id={album.id} title={album.title} sharePath={`/app/artists/${profile.slug}?tab=albums`} />
+                  <MusicRecommendAction kind="album" id={album.id} title={album.title} sharePath={null} />
                   <span className="profile-release-meta">
                     {[
                       album.releasedOn ? album.releasedOn.getUTCFullYear() : null,
@@ -456,7 +463,7 @@ export default async function MmmArtistPage({
                       </span>
                     </Link>
                     <ReleasePlayButton label={release.title} rows={playableRows} track={playableById.get(release.hexId)!} />
-                    <MusicRecommendAction kind="track" id={release.id} title={release.title} sharePath={`/app/tracks/${release.hexId}`} />
+                    <MusicRecommendAction kind="track" id={release.id} title={release.title} sharePath={trackSharePaths.get(release.hexId) ?? null} />
                   </li>
                 ))}
               </ul>
@@ -491,7 +498,7 @@ export default async function MmmArtistPage({
                       </span>
                     </Link>
                     <ReleasePlayButton label={release.title} rows={playableRows} track={playableById.get(release.hexId)!} />
-                    <MusicRecommendAction kind="track" id={release.id} title={release.title} sharePath={`/app/tracks/${release.hexId}`} />
+                    <MusicRecommendAction kind="track" id={release.id} title={release.title} sharePath={trackSharePaths.get(release.hexId) ?? null} />
                   </li>
                 ))}
               </ul>

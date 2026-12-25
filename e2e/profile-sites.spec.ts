@@ -1,4 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { newProfileSite } from '../src/lib/profile-site';
 import { expect, test } from '@playwright/test';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -624,4 +627,213 @@ test('My Pages is a single scrolling visual canvas and preserves the profile dra
   const save = canvas.getByRole('button', { name: 'Save changes', exact: true });
   const bounds = await save.boundingBox();
   expect(bounds?.height).toBeGreaterThanOrEqual(44);
+});
+
+
+test('public sharing opens the real published site, exact released track and approved show without leaking drafts', async ({ page, context, browser }) => {
+  test.setTimeout(90_000);
+  const base = new URL(process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:8787');
+  const scratch = new URL(databaseUrl());
+  expect(['localhost', '127.0.0.1', '[::1]']).toContain(base.hostname);
+  expect(['localhost', '127.0.0.1', '[::1]']).toContain(scratch.hostname);
+  const owner = await applySessionCookie(context, 'e2e-public-share-' + RUN + '@example.test', {
+    profiles: [{ type: 'ARTIST', name: 'Share QA Artist', verified: true }, { type: 'VENUE', name: 'Share QA Venue', verified: true }],
+  });
+  const artist = owner.profiles.find(p => p.type === 'ARTIST')!;
+  const venue = owner.profiles.find(p => p.type === 'VENUE')!;
+  const trackHex = '0x' + createHash('sha256').update('share-track-' + RUN).digest('hex').slice(0, 32);
+  const futureHex = '0x' + createHash('sha256').update('share-future-' + RUN).digest('hex').slice(0, 32);
+  const hiddenHex = '0x' + createHash('sha256').update('share-hidden-' + RUN).digest('hex').slice(0, 32);
+  const showSlug = 'share-qa-show-' + RUN;
+  const draftSlug = 'share-qa-draft-' + RUN;
+  const privateTitle = 'PRIVATE draft ' + RUN;
+  const heldSlug = 'share-qa-held-' + RUN;
+  const heldTitle = 'Moderation hold ' + RUN;
+  const trackTitle = 'Share QA chime';
+  const bytes = readFileSync('public/audio/samples/signal-chime.wav');
+  const storageUrl = new URL('/audio/samples/signal-chime.wav', base).href;
+  const artistSite = { ...newProfileSite('ARTIST'), published: true, stickyAudio: true, shareTitle: 'Share QA Artist Website', shareDescription: 'Approved fixture artist public preview' };
+  const venueSite = { ...newProfileSite('VENUE'), published: true, shareTitle: 'Share QA Venue Website', shareDescription: 'Approved fixture venue public preview' };
+  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+  const guest = await browser.newContext({ viewport: { width: 393, height: 852 } });
+  try {
+    await db.profile.update({ where: { id: artist.id }, data: { discoverable: true, siteConfig: artistSite, heroImage: new URL('/icons/icon-512.png', base).href } });
+    await db.profile.update({ where: { id: venue.id }, data: { discoverable: true, siteConfig: venueSite } });
+    await db.artistMediaAsset.createMany({ data: [
+      { hexId: trackHex, profileId: artist.id, title: trackTitle, originalFileName: 'signal-chime.wav', mimeType: 'audio/wav', fileSizeBytes: bytes.length, fileDataBase64: bytes.toString('base64'), storageUrl, isPublished: true },
+      { hexId: futureHex, profileId: artist.id, title: 'Unreleased private fixture', originalFileName: 'signal-chime.wav', mimeType: 'audio/wav', fileSizeBytes: bytes.length, storageUrl, isPublished: true, publishAt: new Date(Date.now() + 7 * 86_400_000) },
+      { hexId: hiddenHex, profileId: artist.id, title: 'Unpublished private fixture', originalFileName: 'signal-chime.wav', mimeType: 'audio/wav', fileSizeBytes: bytes.length, storageUrl, isPublished: false },
+    ] });
+    await db.show.createMany({ data: [
+      { slug: showSlug, title: 'Share QA Show', startsAt: new Date(Date.now() + 86_400_000), timeZone: 'America/New_York', creatorId: owner.user.id, venueProfileId: venue.id, headlinerProfileId: artist.id, status: 'SCHEDULED', moderationStatus: 'APPROVED', isTicketed: false, tags: [] },
+      { slug: draftSlug, title: privateTitle, startsAt: new Date(Date.now() + 86_400_000), timeZone: 'America/New_York', creatorId: owner.user.id, status: 'DRAFT', moderationStatus: 'APPROVED', isTicketed: false, tags: [] },
+      { slug: heldSlug, title: heldTitle, startsAt: new Date(Date.now() + 86_400_000), timeZone: 'America/New_York', creatorId: owner.user.id, status: 'SCHEDULED', moderationStatus: 'PENDING', isTicketed: false, tags: [] },
+    ] });
+
+    await context.addInitScript(() => {
+      localStorage.setItem('ihype_cookie_consent', 'accepted');
+      // Exercise the real on-click path without sending a message or touching
+      // the operator's clipboard. Chromium does not have a real native sheet.
+      Object.defineProperty(navigator, 'share', { configurable: true, value: async (data: ShareData) => { Reflect.set(window, '__qaPublicShared', data); } });
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (value: string) => { Reflect.set(window, '__qaPublicCopied', value); } } });
+    });
+    await guest.addInitScript(() => localStorage.setItem('ihype_cookie_consent', 'accepted'));
+    await page.setViewportSize({ width: 393, height: 852 });
+    const visitor = await guest.newPage();
+
+    await page.goto('/app/artists/' + artist.slug);
+    const shareArtist = page.locator('.mmm-profile-actions').getByRole('button', { name: 'Share', exact: true });
+    await expect(shareArtist).toBeVisible();
+    const box = await shareArtist.boundingBox();
+    expect(box?.width).toBeGreaterThanOrEqual(44);
+    expect(box?.height).toBeGreaterThanOrEqual(44);
+    await shareArtist.click();
+    const artistUrl = new URL('/site/' + artist.slug, base).href;
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, '__qaPublicShared'))).toEqual({ title: artist.name, url: artistUrl });
+    await visitor.goto(artistUrl);
+    await expect(visitor.locator('.ih-site:visible').getByRole('heading', { name: artist.name, level: 1 })).toBeVisible();
+    await expect(visitor.locator('meta[property="og:title"]')).toHaveAttribute('content', artistSite.shareTitle);
+    await expect(visitor.locator('meta[property="og:description"]')).toHaveAttribute('content', artistSite.shareDescription);
+    await expect(visitor.locator('meta[property="og:image"]')).toHaveAttribute('content', new URL('/icons/icon-512.png', base).href);
+    await expect(visitor.locator('link[rel="canonical"]')).toHaveAttribute('href', artistUrl);
+    await visitor.goto(artistUrl + '?preview=draft');
+    await expect(visitor.locator('.ih-site:visible')).toHaveCount(0);
+    await expect(visitor.locator('.public-share-button:visible')).toHaveCount(0);
+    expect(await visitor.content()).not.toContain(artistSite.shareTitle);
+
+    await page.goto('/app/venues/' + venue.slug);
+    await page.evaluate(() => Object.defineProperty(navigator, 'share', { configurable: true, value: undefined }));
+    await page.locator('.mmm-profile-actions').getByRole('button', { name: 'Share', exact: true }).click();
+    const venueUrl = new URL('/site/' + venue.slug, base).href;
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, '__qaPublicCopied'))).toBe(venueUrl);
+    await visitor.goto(venueUrl);
+    await expect(visitor.locator('.ih-site:visible').getByRole('heading', { name: venue.name, level: 1 })).toBeVisible();
+    await expect(visitor.locator('meta[property="og:title"]')).toHaveAttribute('content', venueSite.shareTitle);
+
+    await page.goto('/app/tracks/' + trackHex);
+    await page.locator('.mmm-profile-actions').getByRole('button', { name: 'Share', exact: true }).click();
+    const trackUrl = artistUrl + '#track-' + trackHex;
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, '__qaPublicShared'))).toEqual({ title: trackTitle, url: trackUrl });
+    await visitor.goto(trackUrl);
+    await expect(visitor).toHaveURL(trackUrl);
+    const fragment = 'track-' + trackHex;
+    // The exact #1247 Workerd traces show Next can consume the incoming
+    // fragment before the streamed page mounts, leaving a duplicate in
+    // BODY > DIV#S:1[hidden]. The published site's real mount handler must
+    // land on the visible, eligible anchor and focus it without starting audio.
+    // The URL and document's ID lookup must still resolve the one visible main
+    // anchor; other matching IDs are permitted only in hidden streaming staging.
+    await expect.poll(() => visitor.evaluate(id => {
+      const nodes = Array.from(document.querySelectorAll('[id]')).filter(node => node.id === id);
+      const visible = nodes.filter(node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden'
+        && !node.closest('[hidden]'));
+      const anchor = visible.length === 1 ? visible[0] : null;
+      return {
+        visibleCount: visible.length,
+        inMain: Boolean(anchor?.closest('#main-content #music')),
+        onlyHiddenStaging: nodes.every(node => node === anchor || Boolean(node.closest('div[hidden][id^="S:"]'))),
+        exactHash: location.hash === '#' + id,
+        documentTarget: Boolean(anchor && document.getElementById(id) === anchor),
+        focusedTarget: Boolean(anchor && document.activeElement === anchor),
+      };
+    }, fragment)).toEqual({ visibleCount: 1, inMain: true, onlyHiddenStaging: true, exactHash: true, documentTarget: true, focusedTarget: true });
+    const track = visitor.locator('#main-content #' + fragment);
+    await expect(track).toHaveCount(1);
+    await expect(track).toBeVisible();
+    // No scrollIntoView/click before this assertion: the shared URL itself
+    // must naturally bring the intended track into the viewport.
+    await expect(track).toBeInViewport();
+    await expect(track).toHaveAccessibleName('Play ' + trackTitle);
+    const music = visitor.locator('#main-content #music');
+    const audio = music.locator('audio');
+    await expect(audio).toHaveCount(1);
+    expect(await audio.evaluate(node => (node as HTMLAudioElement).paused)).toBe(true);
+    await track.click();
+    await expect.poll(() => audio.evaluate(node => (node as HTMLAudioElement).currentTime)).toBeGreaterThan(0);
+    await expect(music).not.toContainText('Unreleased private fixture');
+    await expect(music).not.toContainText('Unpublished private fixture');
+
+    // The same already-published eligible track is the featured release.
+    // A fresh document (via the venue) proves #release also lands without
+    // autoplay or test-driven scrolling, not just a same-page hash change.
+    await visitor.goto(venueUrl);
+    const releaseUrl = artistUrl + '#release';
+    await visitor.goto(releaseUrl);
+    await expect(visitor).toHaveURL(releaseUrl);
+    const release = visitor.locator('#main-content #release');
+    await expect.poll(() => visitor.evaluate(() => {
+      const nodes = Array.from(document.querySelectorAll('[id="release"]'));
+      const visible = nodes.filter(node => node.getClientRects().length > 0 &&
+        getComputedStyle(node).visibility !== 'hidden' && !node.closest('[hidden]'));
+      const anchor = visible.length === 1 ? visible[0] : null;
+      return {
+        visibleCount: visible.length,
+        inMain: Boolean(anchor?.closest('#main-content')),
+        onlyHiddenStaging: nodes.every(node => node === anchor || Boolean(node.closest('div[hidden][id^="S:"]'))),
+        exactHash: location.hash === '#release',
+        documentTarget: Boolean(anchor && document.getElementById('release') === anchor),
+        focusedTarget: Boolean(anchor && document.activeElement === anchor),
+      };
+    })).toEqual({ visibleCount: 1, inMain: true, onlyHiddenStaging: true, exactHash: true, documentTarget: true, focusedTarget: true });
+    await expect(release).toHaveCount(1);
+    await expect(release).toBeInViewport();
+    await expect(release).toContainText(trackTitle);
+    const releaseAudio = release.locator('audio');
+    await expect(releaseAudio).toHaveCount(1);
+    await expect(releaseAudio).toHaveAttribute('src', '/api/public-media/' + trackHex);
+    expect(await releaseAudio.evaluate(node => (node as HTMLAudioElement).paused)).toBe(true);
+    expect(await visitor.locator('#main-content #music audio').evaluate(node => (node as HTMLAudioElement).paused)).toBe(true);
+
+    await page.goto('/app/shows/' + showSlug);
+    await page.locator('.public-share-button:visible').click();
+    const showUrl = new URL('/shows/' + showSlug, base).href;
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, '__qaPublicShared'))).toEqual({ title: 'Share QA Show', url: showUrl });
+    await visitor.goto(showUrl);
+    await expect(visitor.getByRole('heading', { name: 'Share QA Show', level: 1 })).toBeVisible();
+    await expect(visitor.locator('meta[property="og:title"]')).toHaveAttribute('content', /Share QA Show/);
+    await expect(visitor.locator('link[rel="canonical"]')).toHaveAttribute('href', showUrl);
+    const publicImage = await guest.request.get('/shows/' + showSlug + '/opengraph-image');
+    expect(publicImage.status()).toBe(200);
+    expect(publicImage.headers()['content-type']).toContain('image/png');
+
+    await page.goto('/app/shows/' + draftSlug);
+    await expect(page.getByRole('heading', { name: privateTitle, level: 1 })).toBeVisible();
+    await expect(page.locator('.public-share-button:visible')).toHaveCount(0);
+    await visitor.goto('/shows/' + draftSlug);
+    await expect(visitor.locator('body')).not.toContainText(privateTitle);
+    expect(await visitor.content()).not.toContain(privateTitle);
+    const draftImage = await guest.request.get('/shows/' + draftSlug + '/opengraph-image');
+    expect(draftImage.status()).toBe(404);
+    const heldImage = await guest.request.get('/shows/' + heldSlug + '/opengraph-image');
+    expect(heldImage.status()).toBe(404);
+    await visitor.goto('/shows/' + heldSlug);
+    await expect(visitor.locator('meta[property="og:title"]')).not.toHaveAttribute('content', new RegExp(heldTitle));
+    await expect(visitor.locator('.public-share-button:visible')).toHaveCount(0);
+
+    await page.goto('/app/tracks/' + futureHex);
+    await expect(page.locator('.public-share-button:visible')).toHaveCount(0);
+    await expect(page.locator('body')).not.toContainText('Unreleased private fixture');
+    await page.goto('/app/tracks/' + hiddenHex);
+    await expect(page.locator('.public-share-button:visible')).toHaveCount(0);
+
+    // Owner hides the music section (track link no longer offered), then the
+    // whole site. Direct public URL enforcement remains on the existing route.
+    await db.profile.update({ where: { id: artist.id }, data: { siteConfig: { ...artistSite, sections: { ...artistSite.sections, music: false, release: false } } } });
+    await page.goto('/app/tracks/' + trackHex);
+    await expect(page.locator('.public-share-button:visible')).toHaveCount(0);
+    await db.profile.update({ where: { id: artist.id }, data: { siteConfig: { ...artistSite, published: false } } });
+    await page.goto('/app/artists/' + artist.slug);
+    await expect(page.locator('.public-share-button:visible')).toHaveCount(0);
+    await visitor.goto(artistUrl);
+    await expect(visitor.locator('.ih-site:visible')).toHaveCount(0);
+    await db.profile.update({ where: { id: artist.id }, data: { siteConfig: artistSite, discoverable: false } });
+    await page.goto('/app/artists/' + artist.slug);
+    await expect(page.locator('.public-share-button:visible')).toHaveCount(0);
+    await visitor.goto(artistUrl);
+    await expect(visitor.locator('.ih-site:visible')).toHaveCount(0);
+    await expect(visitor.locator('body')).not.toContainText(artistSite.shareTitle);
+  } finally {
+    await guest.close();
+    await db.$disconnect();
+  }
 });

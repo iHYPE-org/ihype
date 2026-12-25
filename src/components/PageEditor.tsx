@@ -19,6 +19,7 @@ import { MUSIC_GENRES } from '@/lib/genres';
 import { useI18n } from '@/components/I18nProvider';
 import { LoudnessMeasureButton } from '@/components/LoudnessMeasureButton';
 import { TrackUploadPanel } from '@/components/TrackUploadPanel';
+import { CreatorReadiness } from '@/components/CreatorReadiness';
 import './profile-editor-canvas.css';
 import { editorSectionLabel, statBoardHint, statBoardLabel, statOptionLabel } from '@/lib/i18n-enum-labels';
 
@@ -656,6 +657,7 @@ export function PageEditor({ profileId, initialSection, onDirtyChange }: { profi
     ? section
     : visibleSections[0].id;
 
+  const previewAvatar = isVenue ? data.logoImage || data.avatarImage : data.avatarImage || data.logoImage;
   const preset = getProfileDesignPreset(data.themePreset);
   const accentTone = getProfileAccentTone(data.themeAccentTone);
   const backdropTone = getProfileBackdropTone(data.themeBackdropTone);
@@ -688,8 +690,8 @@ export function PageEditor({ profileId, initialSection, onDirtyChange }: { profi
             <span>{t('pageEditor.editArtwork', 'Edit artwork')}</span>
           </button>
           <div className="profile-editor-identity">
-            <button type="button" className="profile-editor-avatar" aria-label={t('pageStudio.avatar', 'Square avatar (1:1 recommended)')} onClick={() => openPanel('appearance')} style={{ background: data.avatarImage ? `url(${JSON.stringify(data.avatarImage)}) center/cover` : preset.panel }}>
-              {!data.avatarImage && data.name.slice(0, 1)}
+            <button type="button" className="profile-editor-avatar" aria-label={isVenue ? t('pageStudio.logo', 'Logo (transparent PNG or WebP recommended)') : t('pageStudio.avatar', 'Square avatar (1:1 recommended)')} onClick={() => openPanel('appearance')} style={{ background: previewAvatar ? `url(${JSON.stringify(previewAvatar)}) center/cover` : preset.panel }}>
+              {!previewAvatar && data.name.slice(0, 1)}
             </button>
             <button type="button" className="profile-editor-identity-copy" onClick={() => openPanel('about')}>
               <strong style={{ color: accentTone.accent ?? preset.accent }}>{data.name}</strong>
@@ -706,6 +708,8 @@ export function PageEditor({ profileId, initialSection, onDirtyChange }: { profi
           <p className="profile-editor-preview-note">{t('pageEditor.draftPreviewNote', 'Draft preview of your artwork and identity. Save changes, then View as visitor to see the complete published page.')}</p>
         </div>
       )}
+
+      {(isArtistOrDj || isVenue) && <CreatorReadiness draft={data} tracks={tracks} mediaFailed={mediaLoadFailed} dirty={dirty} onEdit={openPanel} />}
 
       {visibleSections.some(item => item.id === 'about') && (
         <details className="profile-editor-panel" data-editor-panel="about" open={activeSection === 'about'}>

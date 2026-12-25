@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ShowStatus } from '@prisma/client';
 import {
   canViewShow,
+  canPublicShareShow,
   formatShowWhere,
   isTicketingOpen,
 } from '@/lib/show-detail';
@@ -33,6 +34,15 @@ describe('canViewShow', () => {
   it('does not treat a draft with no creator as everyone’s', () => {
     expect(canViewShow({ status: 'DRAFT', creatorId: null }, { userId: 'anyone', isAdmin: false })).toBe(false);
     expect(canViewShow({ status: 'DRAFT', creatorId: null }, { userId: null, isAdmin: false })).toBe(false);
+  });
+});
+
+describe('canPublicShareShow', () => {
+  it('permits approved, genuinely public shows and no private preview', () => {
+    expect(canPublicShareShow({ ...scheduled, moderationStatus: 'APPROVED' })).toBe(true);
+    expect(canPublicShareShow({ ...draft, moderationStatus: 'APPROVED' })).toBe(false);
+    expect(canPublicShareShow({ ...scheduled, moderationStatus: 'PENDING' })).toBe(false);
+    expect(canPublicShareShow({ ...scheduled, moderationStatus: 'REJECTED' })).toBe(false);
   });
 });
 

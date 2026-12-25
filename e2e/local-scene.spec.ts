@@ -23,6 +23,10 @@ test('nearby public city anchors expand Local, without disclosing coordinates', 
   const feed = page.getByRole('region', { name: 'Your local scene' });
   await expect(feed.getByText(/approximate 40-mile area/)).toBeVisible();
   await expect(feed.getByRole('link', { name: /E2E Neighbor Venue/ })).toBeVisible();
+  await expect(feed.getByRole('link', { name: /E2E Station Artist/ }).first()).toBeVisible();
+  await expect(feed.getByRole('link', { name: 'Explore the map' })).toHaveAttribute('href', '/app/map');
+  await expect(feed.getByRole('link', { name: 'Explore wider radio' })).toHaveCount(0);
+  await expect(feed.getByRole('button', { name: 'Invite a band or venue' })).toHaveCount(0);
   const hype = feed.getByRole('button', { name: /Hype this E2E Neighbor Venue/i });
   await expect(hype).toBeVisible();
   const box = await hype.boundingBox();
@@ -42,6 +46,10 @@ test('nearby public city anchors expand Local, without disclosing coordinates', 
   await page.setExtraHTTPHeaders({});
   await page.goto('/app/music/discover');
   await expect(feed.getByText(/Local area unavailable/)).toBeVisible();
+  await expect(feed.getByText('No eligible public content in this area yet.')).toHaveCount(0);
+  await expect(feed.getByRole('link', { name: 'Explore wider radio' })).toHaveAttribute('href', '/app/music/radio');
+  await expect(feed.getByRole('link', { name: 'Find shows on the map' })).toHaveAttribute('href', '/app/map?layer=events');
+  await expect(feed.getByRole('button', { name: 'Invite a band or venue' })).toBeVisible();
 });
 
 test('station summaries and paginated music exclude released null and empty storage URLs', async ({ context }) => {
@@ -254,4 +262,87 @@ test('charts and recommendations omit metadata-only tracks while saved membershi
   } finally {
     await prisma.$disconnect();
   }
+});
+
+test('an empty known scene offers deliberate wider listening and a public invitation without interrupting playback', async ({ context, page }) => {
+  const stamp = Date.now().toString(36);
+  const seedFan = await applySessionCookie(context, `e2e-empty-scene-seed-${stamp}@ihype.test`);
+  await seedPlayableStation({ fanUserId: seedFan.user.id, key: `empty-scene-${stamp}` });
+  await applySessionCookie(context, `e2e-empty-scene-fan-${stamp}@ihype.test`, { profiles: [] });
+  await context.addInitScript(() => {
+    localStorage.setItem('ihype_cookie_consent', 'accepted');
+    localStorage.setItem('ihype-accessibility-settings', JSON.stringify({ textScale: 1.4 }));
+    localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+    // Capture only the OS boundary: no external recipient, message, or
+    // clipboard write is made by this test.
+    Object.defineProperty(navigator, 'share', {
+      configurable: true,
+      value: async (value: ShareData) => { (window as Window & { sceneShare?: ShareData }).sceneShare = value; },
+    });
+  });
+  const city = `Scratch Empty ${stamp}`;
+  // A genuine city-only area with no eligible public fixture in that city.
+  // No GPS or geocoding is requested or provided.
+  await page.setExtraHTTPHeaders({ 'cf-ipcity': city, 'cf-region-code': 'ME', 'cf-ipcountry': 'US' });
+  await page.setViewportSize({ width: 320, height: 600 });
+  const requests: string[] = [];
+  page.on('request', req => {
+    const path = new URL(req.url()).pathname;
+    if (/^\/api\/stations\/[^/]+\/tracks$/.test(path) || path === '/api/referral') requests.push(path);
+  });
+  await page.goto('/app/music/discover');
+  const scene = page.getByRole('region', { name: 'Your local scene' });
+  await expect(scene.getByText(`Around ${city}, ME · city only, wider location unavailable.`)).toBeVisible();
+  await expect(scene.getByText('No eligible public content in this area yet.')).toBeVisible();
+  await expect(scene.locator('.local-scene-card')).toHaveCount(0);
+  await expect(scene.getByText(/Local area unavailable|could not be loaded/)).toHaveCount(0);
+  const radio = scene.getByRole('link', { name: 'Explore wider radio' });
+  const shows = scene.getByRole('link', { name: 'Find shows on the map' });
+  const invite = scene.getByRole('button', { name: 'Invite a band or venue' });
+  for (const target of [radio, shows, invite]) {
+    await target.scrollIntoViewIfNeeded();
+    const rect = await target.boundingBox();
+    expect(rect!.width).toBeGreaterThanOrEqual(44);
+    expect(rect!.height).toBeGreaterThanOrEqual(44);
+    expect(rect!.x).toBeGreaterThanOrEqual(0);
+    expect(rect!.x + rect!.width).toBeLessThanOrEqual(320);
+    const fit = await target.evaluate(element => ({ x: element.scrollWidth - element.clientWidth, y: element.scrollHeight - element.clientHeight }));
+    expect(fit.x).toBeLessThanOrEqual(1);
+    expect(fit.y).toBeLessThanOrEqual(1);
+  }
+  await expect(page.locator('.mmm-mini:visible')).toHaveCount(0);
+  expect(requests).toEqual([]);
+  await invite.click();
+  await expect.poll(() => page.evaluate(() => (window as Window & { sceneShare?: ShareData }).sceneShare)).toEqual({
+    title: 'Join iHYPE and grow your local music scene', url: 'https://ihype.org/register',
+  });
+  expect(requests).toEqual([]);
+  await expect(page).toHaveURL(/\/app\/music\/discover$/);
+  await radio.click();
+  await expect(page).toHaveURL(/\/app\/music\/radio$/);
+  expect(requests).toEqual([]);
+  await expect(page.locator('.mmm-mini:visible')).toHaveCount(0);
+  const category = page.getByRole('combobox', { name: 'Station category' });
+  await category.selectOption('new');
+  const read = page.waitForResponse(result => new URL(result.url()).pathname === '/api/stations/new/tracks');
+  await page.locator('.mmm-station:visible').getByText('New this week', { exact: true }).click();
+  expect((await read).ok()).toBe(true);
+  const mini = page.locator('.mmm-mini:visible');
+  await expect(mini).toHaveCount(1);
+  const audio = page.locator('audio').first();
+  await expect.poll(() => audio.evaluate(el => !(el as HTMLAudioElement).paused && (el as HTMLAudioElement).readyState >= 2)).toBe(true);
+  await audio.evaluate(el => { (el as HTMLAudioElement).dataset.emptySceneProbe = 'same-audio'; });
+  const playingTitle = await mini.locator('.mmm-mini-title').innerText();
+  const section = page.getByRole('button', { name: /Sections in MUSIC:/i });
+  await section.click();
+  await page.getByRole('tab', { name: 'Discover', exact: true }).click();
+  await expect(scene.getByText('No eligible public content in this area yet.')).toBeVisible();
+  await expect(mini.locator('.mmm-mini-title')).toHaveText(playingTitle);
+  await expect(audio).toHaveAttribute('data-empty-scene-probe', 'same-audio');
+  await shows.click();
+  await expect(page).toHaveURL(/\/app\/map\?layer=events$/);
+  await expect(mini.locator('.mmm-mini-title')).toHaveText(playingTitle);
+  await expect(audio).toHaveAttribute('data-empty-scene-probe', 'same-audio');
+  await expect.poll(() => audio.evaluate(el => !(el as HTMLAudioElement).paused && (el as HTMLAudioElement).readyState >= 2)).toBe(true);
+  expect(requests).toEqual(['/api/stations/new/tracks']);
 });

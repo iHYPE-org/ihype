@@ -10,3 +10,17 @@
 .local-scene-card .hype-cta button { min-height: 44px; min-width: 44px; white-space: normal; overflow-wrap: anywhere; }
 .local-scene-map { display: inline-flex; align-items: center; min-height: 44px; justify-self: start; color: var(--accent-text); }
 .local-scene-card-link:focus-visible, .local-scene-map:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Empty scene: one compact inline set of deliberate next actions. No new
+   screens, location requests or automatic wider radio reads. */
+.local-scene-actions { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.local-scene-action {
+  appearance: none; box-sizing: border-box;
+  flex: 1 1 10.5rem; min-width: min(100%, 48px); min-height: 48px;
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 8px 12px; border: 1px solid var(--hair-100); border-radius: 10px;
+  background: transparent; color: var(--accent-text); font: inherit;
+  text-align: center; line-height: 1.35; white-space: normal; overflow-wrap: anywhere;
+  text-decoration: none; cursor: pointer;
+}
+.local-scene-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.local-scene-action:disabled { color: var(--ink-2); cursor: wait; }

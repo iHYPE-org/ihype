@@ -20,6 +20,9 @@ import { db } from '@/lib/db';
 import { siteHeroImage, siteHeroPosition, siteGraphicKey, siteVideoEmbed, activeSiteFeatures, readProfileSiteConfig, readSiteWorkspace, isSafeSiteContactUrl, isSafeSiteUrl, parseHousePlaylistUrl, isPublicSiteEligible, orderedSiteSections, resolveSitePrimaryAction, profileSiteShareCard, siteSectionLabels, type SiteSectionId } from '@/lib/profile-site';
 import { shouldHideDemoContent, isDemoUser } from '@/lib/runtime-flags';
 import { SiteMusicPlayer } from '@/components/SiteMusicPlayer';
+import { SitePublicFragment } from '@/components/SitePublicFragment';
+import { PublicShareButton } from '@/components/PublicShareButton';
+import { publicTrackAnchor } from '@/lib/public-share';
 import { SiteVideoPlayer } from './SiteVideoPlayer';
 import './site.css';
 
@@ -76,6 +79,7 @@ export async function generateMetadata({ params, searchParams }: SitePageProps):
     openGraph: {
       title: share.title,
       description: share.description,
+      url: `/site/${page.profile.slug}`,
       images: share.image ? [{ url: share.image }] : undefined,
     },
     twitter: {
@@ -162,7 +166,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
   return (
     <main className={`ih-site ih-site--${site.theme}`} data-custom-accent={site.accentColor || undefined} data-site-background={site.pageBackground}
       data-typography={site.typography} data-align={site.textAlign} data-spacing={site.spacing} style={{ ...micrositeThemeVars(site.theme), '--site-custom-accent': site.accentColor || undefined } as CSSProperties}>
-      {!preview && <SiteVisitTracker profileId={profile.id} viaShareCard={query?.via === 'share-card'} />}
+      {!preview && <><SiteVisitTracker profileId={profile.id} viaShareCard={query?.via === 'share-card'} /><SitePublicFragment /></>}
       <SiteBackgroundArt site={site} profile={profile} target="page" />
       <div className="ih-site-inner">
         <nav className="ih-site-nav" aria-label="Website navigation">
@@ -183,11 +187,12 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
             <span className="ih-site-eyebrow">{profile.type === 'VENUE' ? 'Live music venue' : 'Independent artist'}{location ? ` · ${location}` : ''}</span>
             <h1>{name}</h1>
             {tagline && <p>{tagline}</p>}
-            {primary && (
+            {(primary || !preview) && (
               <div className="ih-site-hero-actions">
-                <SitePrimaryLink destination={primary} profileId={preview ? undefined : profile.id} className="ih-site-button" href={primaryLinks[primary].href}
+                {primary && <SitePrimaryLink destination={primary} profileId={preview ? undefined : profile.id} className="ih-site-button" href={primaryLinks[primary].href}
                   target={primary === 'merch' || (preview && primary === 'contact') ? '_blank' : undefined}
-                  rel="noopener noreferrer">{primaryLinks[primary].label}</SitePrimaryLink>
+                  rel="noopener noreferrer">{primaryLinks[primary].label}</SitePrimaryLink>}
+                {!preview && <PublicShareButton path={`/site/${profile.slug}`} title={name} />}
               </div>
             )}
           </div>
@@ -203,7 +208,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
         )}
         {order.map((id) => {
           return (
-            <section key={id} id={id} data-site-background={site.moduleBackgrounds[id] ?? 'theme'} className={id === 'merch' || id === 'contact' ? 'ih-site-section ih-site-contact' : 'ih-site-section'}>
+            <section key={id} id={id} tabIndex={id === 'release' ? -1 : undefined} data-site-background={site.moduleBackgrounds[id] ?? 'theme'} className={id === 'merch' || id === 'contact' ? 'ih-site-section ih-site-contact' : 'ih-site-section'}>
               <SiteBackgroundArt site={site} profile={profile} target={id} />
               {id === 'about' && (<>
                   <h2>About {profile.name}</h2>
@@ -250,7 +255,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
                   <h2>Music</h2>
                   {audio ? <SiteMusicPlayer tracks={tracks} quickActions={{ hype: visible.hype, shows: visible.shows, tickets: events.some(event => event.kind === 'show' && event.isTicketed), contact: visible.contact }} /> : <div className="ih-site-track-list">
                     {tracks.map(track => (
-                      <div key={track.hexId} className="ih-site-track">
+                      <div key={track.hexId} id={publicTrackAnchor(track.hexId) ?? undefined} tabIndex={-1} className="ih-site-track">
                         <div className="ih-site-track-heading">
                           {track.artworkUrl ? <img src={track.artworkUrl} alt="" loading="lazy" /> : <span className="ih-site-track-placeholder" aria-hidden="true">♫</span>}
                           <strong>{track.title}</strong>

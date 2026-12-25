@@ -12,6 +12,8 @@ import { MmmMissing } from '@/components/mmm/MmmMissing';
 import { getDemoCreatorExclusion, isDemoUser, shouldHideDemoContent } from '@/lib/runtime-flags';
 import { upcomingShowWhere } from '@/lib/profile-detail';
 import { ProfileQuickActions } from '@/components/profile/ProfileQuickActions';
+import { PublicShareButton } from '@/components/PublicShareButton';
+import { publicSiteSharePath } from '@/lib/public-share-targets';
 import { ProfileTabs } from '@/components/profile/ProfileTabs';
 import { VENUE_TABS, resolveTab } from '@/lib/profile-tabs';
 import { getServerI18n } from '@/lib/i18n/server';
@@ -67,6 +69,8 @@ export default async function MmmVenuePage({
       capacity: true,
       hypeCount: true,
       verificationStatus: true,
+      discoverable: true,
+      siteConfig: true,
       /* The fixed subnav's content — all existing columns. `requestContent`
          backs Rules & FAQs; see the note in @/lib/profile-tabs about why that
          is a borrowed field and what it would take to give it its own. */
@@ -197,6 +201,7 @@ export default async function MmmVenuePage({
               targetType="profile"
             />
             <FollowButton profileId={profile.id} />
+            <PublicShareButton path={publicSiteSharePath(profile)} title={profile.name} />
             {/* Remember this room. `/api/likes` has accepted VENUE since the
                 model was written; the pane never offered it. */}
             <MmmLikeButton name={profile.name} targetId={profile.id} targetType="VENUE" />

@@ -50,14 +50,15 @@ type SubmitState =
 function CoverageBuilder() {
   const { locale, t } = useI18n();
   const [scope, setScope] = useState<AdScope>('REGIONAL');
-  const [months, setMonths] = useState<SponsorshipTermMonths>(3);
+  const [months, setMonths] = useState<SponsorshipTermMonths>(1);
   const [title, setTitle] = useState('');
   const [clickUrl, setClickUrl] = useState('');
   const [city, setCity] = useState('');
   const [submit, setSubmit] = useState<SubmitState>({ phase: 'idle' });
   const [audio, setAudio] = useState<{ phase: 'idle' | 'uploading' | 'done' | 'error'; url?: string; durationSecs?: number | null; fileName?: string; error?: string }>({ phase: 'idle' });
   const draft = useMemo(() => ({ scope, months, title, clickUrl, city, audio }), [audio, city, clickUrl, months, scope, title]);
-  const draftDirty = Boolean(title.trim() || clickUrl.trim() || city.trim() || audio.phase === 'done' || scope !== 'REGIONAL' || months !== 3);
+  const submitted = submit.phase === 'redirecting' || (submit.phase === 'done' && submit.status !== 'REJECTED');
+  const draftDirty = !submitted && Boolean(title.trim() || clickUrl.trim() || city.trim() || audio.phase === 'done' || scope !== 'REGIONAL' || months !== 1);
   const clearDraft = useFormDraft({
     dirty: draftDirty,
     key: 'ihype-draft-ad-campaign',
@@ -140,9 +141,16 @@ function CoverageBuilder() {
       if (result.vetting.status === 'AWAITING_PAYMENT' && result.checkoutUrl) {
         clearDraft();
         setSubmit({ phase: 'redirecting' });
-        await openExternalUrl(result.checkoutUrl);
+        try {
+          await openExternalUrl(result.checkoutUrl);
+        } catch {
+          // The submission already exists. Return to its web dashboard to
+          // retry checkout, rather than inviting a second campaign submission.
+          setSubmit({ phase: 'done', ...result.vetting, message: t('advertiseDashboardPage.awaitingPayment', 'AWAITING PAYMENT') });
+        }
         return;
       }
+      if (result.vetting.status !== 'REJECTED') clearDraft();
       setSubmit({ phase: 'done', ...result.vetting });
     } catch (err) {
       setSubmit({ phase: 'error', error: err instanceof Error ? err.message : t('advertisePage.errSubmitFailed', 'Could not submit campaign. Are you logged in?') });
@@ -163,9 +171,10 @@ function CoverageBuilder() {
             <div className="adbuild-eyebrow">
               <span className="adbuild-accent">A.</span> {t('advertisePage.coverageArea', 'Coverage area')}
             </div>
+            <p className="meta ad-builder-note">{t('adReadiness.coverageLimit', 'Coverage is the rotation tier; city is not a listener-location filter.')}</p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
               {AD_SCOPES.map(s => (
-                <button key={s} onClick={() => setScope(s)} style={{
+                <button key={s} type="button" aria-pressed={s === scope} onClick={() => setScope(s)} style={{
                   display: 'flex', alignItems: 'center', gap: 14, padding: '14px 15px', borderRadius: 11,
                   border: `1px solid ${s === scope ? 'var(--accent)' : 'var(--hair-70)'}`,
                   background: s === scope ? 'rgba(var(--accent-rgb),.07)' : 'var(--bg-3)',
@@ -197,7 +206,7 @@ function CoverageBuilder() {
             </div>
             <div className="adv-term-row">
               {SPONSORSHIP_TERMS_MONTHS.map(m => (
-                <button key={m} onClick={() => setMonths(m)} style={{
+                <button key={m} type="button" aria-pressed={months === m} onClick={() => setMonths(m)} style={{
                   padding: '11px 8px', borderRadius: 9,
                   border: `1px solid ${months === m ? 'var(--accent)' : 'var(--hair-70)'}`,
                   background: months === m ? 'rgba(var(--accent-rgb),.07)' : 'var(--bg-3)',
@@ -219,6 +228,7 @@ function CoverageBuilder() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <input
                 style={TEXT_INPUT_S}
+                aria-label={t('advertisePage.titlePlaceholder', 'Campaign title / ad copy — e.g. "Nocturnal — North American tour 2026"')}
                 placeholder={t('advertisePage.titlePlaceholder', 'Campaign title / ad copy — e.g. "Nocturnal — North American tour 2026"')}
                 value={title}
                 onChange={e => setTitle(e.target.value)}
@@ -226,6 +236,7 @@ function CoverageBuilder() {
               />
               <input
                 style={TEXT_INPUT_S}
+                aria-label={t('advertisePage.clickUrlPlaceholder', 'Destination link (optional)')}
                 placeholder={t('advertisePage.clickUrlPlaceholder', 'Destination link (optional)')}
                 value={clickUrl}
                 onChange={e => setClickUrl(e.target.value)}
@@ -246,7 +257,7 @@ function CoverageBuilder() {
               <div>
                 <label className="adv-btn-ghost adv-btn-sm" style={{ display: 'inline-flex', cursor: 'pointer' }}>
                   {audio.phase === 'uploading' ? t('advertisePage.uploading', 'Uploading…') : audio.phase === 'done' ? t('advertisePage.replaceAudio', 'Replace ad audio') : t('advertisePage.uploadAudio', 'Upload ad audio (required)')}
-                  <input accept="audio/*" onChange={handleAudioChange} style={{ display: 'none' }} type="file" />
+                  <input accept="audio/*" onChange={handleAudioChange} className="ad-builder-file" type="file" />
                 </label>
                 {audio.phase === 'done' && (
                   <div style={{ fontFamily: 'var(--f-m,monospace)', fontSize: '0.9375rem', color: 'var(--role-venue)', marginTop: 8 }}>
@@ -321,15 +332,20 @@ function CoverageBuilder() {
               </div>
             ))}
             <div className="adv-receipt-total" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 16, marginTop: 12, paddingTop: 14, borderTop: '1px solid var(--hair-70)' }}>
-              <span style={{ fontFamily: 'var(--f-m,monospace)', fontSize: '0.6875rem', letterSpacing: '.14em', textTransform: 'uppercase', color: 'var(--ink-a65)' }}>{t('advertisePage.total', 'Total')}</span>
+              <span style={{ fontFamily: 'var(--f-m,monospace)', fontSize: '0.9375rem', color: 'var(--ink-a65)' }}>{t('advertisePage.total', 'Total')} · {t('adReadiness.quoteCap', 'Maximum quoted charge')}</span>
               <span className="adv-receipt-figure" style={{ fontFamily: "var(--f-d,'Bricolage Grotesque',sans-serif)", fontWeight: 800, fontSize: '2.125rem', letterSpacing: '-.03em', color: 'var(--accent-text)' }}>
                 {money(total, locale)}<small style={{ fontFamily: 'var(--f-m,monospace)', fontSize: '0.9375rem', color: 'var(--ink-2)', letterSpacing: '.04em', fontWeight: 400 }}>{money(monthly, locale)}{t('advertisePage.slashMonth', '/month')}</small>
               </span>
             </div>
 
+            <p className="ad-builder-note" role="status">
+              {title.trim() && (scope !== 'LOCAL' || city.trim()) && audio.phase === 'done' ? t('adReadiness.readyToSubmit', 'Ready to submit for screening.') : t('adReadiness.needsDetails', 'Complete the campaign details and upload audio before submitting.')}
+              {' '}{t('adReadiness.checkoutNote', 'Pay once at web checkout after screening; sponsorship delivery is not billed per play.')}
+            </p>
             <button
+              type="button"
               onClick={handleSubmit}
-              disabled={submit.phase === 'submitting' || submit.phase === 'redirecting'}
+              disabled={submit.phase === 'submitting' || submit.phase === 'redirecting' || (submit.phase === 'done' && submit.status !== 'REJECTED')}
               className="adv-btn-solid"
               style={{ width: '100%', marginTop: 16, opacity: submit.phase === 'submitting' || submit.phase === 'redirecting' ? .6 : 1 }}
             >
@@ -377,6 +393,16 @@ export function MmmCampaignBuilderPage() {
     <div className="adv-compact adv-shell">
       <style>{`
         .adv-btn-solid { background:var(--accent); color:var(--bg); display:inline-flex; align-items:center; justify-content:center; gap:8px; font-family:var(--f-m,monospace); font-weight:600; font-size: 0.9375rem; letter-spacing:.06em; padding:13px 22px; border-radius:9px; cursor:pointer; transition:filter .15s; text-decoration:none; border:none; white-space:nowrap }
+        .adv-builder button { min-height:48px; white-space:normal; min-width:0; overflow-wrap:anywhere; }
+        .adv-builder .adv-scope-label, .adv-builder .adbuild-cardbody, .adv-builder .adbuild-cardhead { min-width:0; overflow-wrap:anywhere; }
+        .adv-builder .adbuild-cardhead { flex-wrap:wrap; }
+        .adv-builder .adv-receipt-figure { min-width:0; overflow-wrap:anywhere; }
+        .adv-builder .adv-receipt-figure small { white-space:normal; }
+        .adv-builder input:not([type=file]) { min-height:48px; box-sizing:border-box; }
+        .adv-builder .adv-btn-ghost { min-height:48px; white-space:normal; position:relative; }
+        .ad-builder-file { position:absolute; inline-size:1px; block-size:1px; opacity:0; }
+        .adv-builder .adv-btn-ghost:focus-within { outline:2px solid var(--accent); outline-offset:2px; }
+        .ad-builder-note { overflow-wrap:anywhere; margin-block:8px; }
         .adv-btn-solid:hover { filter:brightness(1.08) }
         /* NOT a restoration -- a FIX. These four classes are worn by markup the
            BUILDER renders (the audio-file label is adv-btn-ghost adv-btn-sm,

@@ -11,8 +11,11 @@ export async function readLocalScene(): Promise<SceneFeed | null> {
   try {
     const session = await auth();
     const area = await resolveLocalSceneArea(session?.user?.id ?? null);
-    const blank = { label: area.label, radius: area.radius, groups: { shows: [], releases: [], artists: [], venues: [] } };
-    if (!area.label) return blank;
+    // A partial/blank city fallback can have a display label but no usable
+    // city predicate. That is unknown location, not an empty known scene.
+    const hasArea = Boolean(area.label && (area.radius || area.cityClauses.length));
+    const blank = { label: hasArea ? area.label : null, radius: hasArea && area.radius, groups: { shows: [], releases: [], artists: [], venues: [] } };
+    if (!hasArea) return blank;
     const artists = sceneProfileWhere(area, 'ARTIST');
     const venues = sceneProfileWhere(area, 'VENUE');
     const profileSelect = { id: true, name: true, slug: true, city: true, avatarImage: true, heroImage: true, hypeCount: true } as const;
@@ -20,7 +23,7 @@ export async function readLocalScene(): Promise<SceneFeed | null> {
     const [showRows, releases, artistRows, venueRows] = await Promise.all([
       db.show.findMany({ where: { status: 'SCHEDULED', moderationStatus: 'APPROVED', startsAt: { gte: now }, venueProfile: { is: venues }, ...getDemoCreatorExclusion() }, orderBy: [{ startsAt: 'asc' }, { id: 'asc' }], take: 3,
         select: { id: true, title: true, slug: true, posterImage: true, startsAt: true, timeZone: true, hypeCount: true, venueProfile: { select: { name: true, city: true } } } }),
-      db.artistMediaAsset.findMany({ where: { ...releasedMediaWhere(now), storageUrl: { not: null }, profile: artists,
+      db.artistMediaAsset.findMany({ where: { ...releasedMediaWhere(now), storageUrl: { not: null, notIn: [''] }, profile: artists,
         createdAt: { gte: new Date(now.getTime() - 7 * 86400000) } }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: 3,
         select: { id: true, hexId: true, title: true, artworkUrl: true, album: { select: { artworkUrl: true } }, profile: { select: profileSelect } } }),
       db.profile.findMany({ where: artists, orderBy: [{ hypeCount: 'desc' }, { id: 'asc' }], take: 3, select: profileSelect }),
