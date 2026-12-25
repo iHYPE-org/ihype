@@ -974,6 +974,7 @@ html:has(.mmm-frame) {
   scroll-snap-type: x proximity;
 }
 .mmm-shelf-rail::-webkit-scrollbar { display: none; }
+.mmm-shelf-rail:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
 /* Only when it really overflows — the same rule as the section strip. A fade on
    a shelf that fits says "truncated" about a complete collection. */
 .mmm-shelf-rail[data-overflow='true'] {

@@ -113,7 +113,14 @@ export function MmmShelf({
         </h3>
         {seeAll && <Link className="mmm-shelf-more" href={seeAll} prefetch={dataSaving === false ? undefined : false}>{seeAllLabel}</Link>}
       </div>
-      <div className="mmm-shelf-rail" data-overflow={overflowing} ref={railRef}>
+      <div className="mmm-shelf-rail" data-overflow={overflowing} ref={railRef}
+        role={overflowing ? 'group' : undefined} aria-label={overflowing ? heading : undefined}
+        tabIndex={overflowing ? 0 : undefined}
+        onKeyDown={event => {
+          // A rail with only disabled tiles still needs native keyboard scroll.
+          // Keep the shelf's own scroll keys away from the global audio shortcuts.
+          if (event.target === event.currentTarget && ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', ' '].includes(event.key)) event.stopPropagation();
+        }}>
         {tiles.map((tile) => {
           const art = (
             <>
