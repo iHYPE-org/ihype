@@ -1,3 +1,4 @@
+import { geometryStyle } from '@/lib/site-geometry';
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { cache, type CSSProperties } from 'react';
@@ -208,7 +209,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
         )}
         {order.map((id) => {
           return (
-            <section key={id} id={id} tabIndex={id === 'release' ? -1 : undefined} data-site-background={site.moduleBackgrounds[id] ?? 'theme'} className={id === 'merch' || id === 'contact' ? 'ih-site-section ih-site-contact' : 'ih-site-section'}>
+            <section key={id} id={id} style={geometryStyle(site.sectionGeometry[id])} tabIndex={id === 'release' ? -1 : undefined} data-site-background={site.moduleBackgrounds[id] ?? 'theme'} className={id === 'merch' || id === 'contact' ? 'ih-site-section ih-site-contact' : 'ih-site-section'}>
               <SiteBackgroundArt site={site} profile={profile} target={id} />
               {id === 'about' && (<>
                   <h2>About {profile.name}</h2>
