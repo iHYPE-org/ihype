@@ -149,8 +149,10 @@ test('venue owner grants and revokes only one event scanner; disconnected staff 
     expect((await staffContext.request.get(`${api}/door-manifest`, bound)).status()).toBe(403);
     await page.goto(scanner);
     await page.getByRole('link', { name: 'Manage scanner access' }).click();
+    await expect(page.getByLabel('Staff username')).toBeEnabled();
     await page.getByLabel('Staff username').fill(member.username);
-    await page.getByRole('button', { name: 'Grant access' }).click();
+    await expect(page.getByRole('button', { name: 'Grant access' })).toBeEnabled();
+    await page.getByRole('button', { name: 'Grant access' }).click({ timeout: 10_000 });
     await expect(page.getByText(member.username, { exact: true })).toBeVisible();
     await staffPage.goto(scanner);
     await expect(staffPage.getByRole('heading', { name: seeded.title })).toBeVisible();
@@ -175,8 +177,10 @@ test('venue owner grants and revokes only one event scanner; disconnected staff 
     await expect(staffPage.locator('.mmm-door-log-row[data-sync="refused"]')).toHaveCount(1, { timeout: 45_000 });
     expect((await prisma.ticket.findUniqueOrThrow({ where: { serializedId: seeded.serializedId } })).status).toBe('VALID');
     expect((await staffContext.request.get(`${api}/door-manifest`, bound)).status()).toBe(403);
+    await expect(page.getByLabel('Staff username')).toBeEnabled();
     await page.getByLabel('Staff username').fill(member.username);
-    await page.getByRole('button', { name: 'Grant access' }).click();
+    await expect(page.getByRole('button', { name: 'Grant access' })).toBeEnabled();
+    await page.getByRole('button', { name: 'Grant access' }).click({ timeout: 10_000 });
     await expect(page.getByText(member.username, { exact: true })).toBeVisible();
     const origin = new URL(page.url()).origin;
     const scan = () => staffContext.request.post(`${api}/scan`, { headers: { Origin: origin, 'x-ihype-door-viewer': staff.user.id }, data: { ticketId: seeded.serializedId } });

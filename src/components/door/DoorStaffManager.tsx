@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useI18n } from '@/components/I18nProvider';
 
 export function DoorStaffManager({ showId, slug, title, grants }: {
@@ -10,11 +10,14 @@ export function DoorStaffManager({ showId, slug, title, grants }: {
 }) {
   const { t } = useI18n();
   const router = useRouter();
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
   const [username, setUsername] = useState('');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const scanner = `/app/me/shows/${encodeURIComponent(slug)}/scan`;
   async function change(body: { action: 'grant'; username: string } | { action: 'revoke'; grantId: string }) {
+    if (!ready || busy) return;
     setBusy(true); setNote('');
     try {
       const res = await fetch(`/api/shows/${encodeURIComponent(showId)}/door-staff`, {
@@ -32,24 +35,24 @@ export function DoorStaffManager({ showId, slug, title, grants }: {
     <p>{t('doorStaff.scope', 'Grant an existing verified member scanner access for this event only. Share the scanner link with them; they must sign in and download on their own phone.')}</p>
     <div className="door-staff-actions">
       <Link className="mmm-btn-primary" href={scanner}>{t('doorStaff.open', 'Open event scanner')}</Link>
-      <button className="mmm-btn-ghost" type="button" onClick={async () => {
+      <button className="mmm-btn-ghost" type="button" disabled={!ready} onClick={async () => {
         try { await navigator.clipboard.writeText(new URL(scanner, location.origin).href); setNote(t('doorStaff.copied', 'Scanner link copied.')); }
         catch { setNote(t('doorStaff.failed', 'Could not update access. Check the exact verified username or reconnect.')); }
       }}>{t('doorStaff.copy', 'Copy scanner link')}</button>
     </div>
-    <form onSubmit={e => { e.preventDefault(); if (username.trim()) void change({ action: 'grant', username: username.trim() }); }}>
+    <form aria-busy={!ready || busy} onSubmit={e => { e.preventDefault(); if (ready && !busy && username.trim()) void change({ action: 'grant', username: username.trim() }); }}>
       <label htmlFor="door-staff-username">{t('doorStaff.username', 'Staff username')}</label>
       <div className="door-staff-actions">
-        <input id="door-staff-username" className="input" value={username} maxLength={80} autoCapitalize="none" autoComplete="off" onChange={e => setUsername(e.target.value)} required />
-        <button className="mmm-btn-primary" type="submit" disabled={busy || !username.trim()}>{t('doorStaff.grant', 'Grant access')}</button>
+        <input id="door-staff-username" className="input" disabled={!ready || busy} value={username} maxLength={80} autoCapitalize="none" autoComplete="off" onChange={e => setUsername(e.target.value)} required />
+        <button className="mmm-btn-primary" type="submit" disabled={!ready || busy || !username.trim()}>{t('doorStaff.grant', 'Grant access')}</button>
       </div>
     </form>
-    <p role="status">{note}</p>
+    <p role="status">{!ready ? t('doorScanner.checking', 'Checking…') : note}</p>
     <p>{t('doorStaff.revokeNote', 'Revocation takes effect online immediately. A disconnected phone may continue provisional validation until it reconnects or its download expires.')}</p>
     {grants.length === 0 && <p>{t('doorStaff.none', 'No delegated staff for this event.')}</p>}
     <ul>{grants.map(grant => <li key={grant.id} className="door-staff-actions">
       <span>{grant.user.username}</span>
-      <button className="mmm-btn-ghost" type="button" disabled={busy} onClick={() => void change({ action: 'revoke', grantId: grant.id })}>{t('doorStaff.revoke', 'Revoke access')}</button>
+      <button className="mmm-btn-ghost" type="button" disabled={!ready || busy} onClick={() => void change({ action: 'revoke', grantId: grant.id })}>{t('doorStaff.revoke', 'Revoke access')}</button>
     </li>)}</ul>
     <style>{`
       .door-staff-manager { overflow-wrap:anywhere; }

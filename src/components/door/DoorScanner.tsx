@@ -708,6 +708,7 @@ export function DoorScanner({ show, viewerId, canManageStaff }: { show: Show; vi
         <div className="mmm-door-manual-row">
           <input
             id="door-code"
+            disabled={!identityReady}
             className="mmm-search-input mmm-door-input"
             autoCapitalize="none"
             autoComplete="off"
