@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
   releases: vi.fn(),
   profiles: vi.fn(),
   resolveArea: vi.fn(),
+  currentTrack: null as { id: string } | null,
 }));
 vi.mock('@/lib/auth', () => ({ auth: async () => ({ user: { id: 'scratch-viewer' } }) }));
 vi.mock('@/lib/db', () => ({
@@ -25,6 +26,7 @@ vi.mock('@/lib/runtime-flags', () => ({ getDemoCreatorExclusion: () => ({}), get
 vi.mock('@/lib/logger', () => ({ log: { warn: vi.fn() } }));
 vi.mock('@/components/I18nProvider', () => ({ useI18n: () => ({ locale: 'en', t: (_key: string, fallback: string) => fallback }) }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock('@/components/GlobalMediaPlayer', () => ({ useMediaPlayer: () => ({ currentTrack: state.currentTrack, playTrack: vi.fn() }) }));
 vi.mock('@/components/HypeButton', () => ({ HypeButton: () => null }));
 
 import { readLocalScene } from '@/lib/local-scene-feed';
@@ -39,6 +41,7 @@ const known: Area = {
 
 describe('local scene outcomes', () => {
   beforeEach(() => {
+    state.currentTrack = null;
     state.resolveArea.mockReset().mockResolvedValue(known);
     state.shows.mockReset().mockResolvedValue([]);
     state.releases.mockReset().mockResolvedValue([]);
@@ -53,6 +56,7 @@ describe('local scene outcomes', () => {
     expect(state.profiles).toHaveBeenCalledTimes(2);
     const html = renderToStaticMarkup(<LocalScene feed={feed} />);
     expect(html).toContain('No eligible public content in this area yet.');
+    expect(html).toContain('Play local music');
     expect(html).toContain('Explore wider radio');
     expect(html).toContain('href="/app/music/radio"');
     expect(html).toContain('href="/app/map?layer=events"');
@@ -67,6 +71,7 @@ describe('local scene outcomes', () => {
       expect(feed).toMatchObject({ label: null, radius: false });
       const html = renderToStaticMarkup(<LocalScene feed={feed} />);
       expect(html).toContain('Local area unavailable');
+      expect(html).not.toContain('Play local music');
       expect(html).not.toContain('No eligible public content');
       expect(html).toContain('Explore wider radio');
     }
@@ -81,6 +86,7 @@ describe('local scene outcomes', () => {
     expect(feed).toBeNull();
     const html = renderToStaticMarkup(<LocalScene feed={feed} />);
     expect(html).toContain('The local scene could not be loaded.');
+    expect(html).not.toContain('Play local music');
     expect(html).toContain('role="status"');
     expect(html).toContain('Try again');
     expect(html).not.toContain('No eligible public content');
@@ -96,6 +102,9 @@ describe('local scene outcomes', () => {
     const feed = await readLocalScene();
     const html = renderToStaticMarkup(<LocalScene feed={feed} />);
     expect(html).toContain('Nearby act');
+    expect(html.indexOf('Play local music')).toBeLessThan(html.indexOf('Nearby act'));
+    state.currentTrack = { id: 'existing' };
+    expect(renderToStaticMarkup(<LocalScene feed={feed} />)).not.toContain('Play local music');
     expect(html).toContain('href="/app/artists/nearby-act"');
     expect(html).toContain('href="/app/map"');
     expect(html).not.toContain('Invite a band or venue');

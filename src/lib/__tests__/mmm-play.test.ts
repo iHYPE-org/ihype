@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultStationSlug, firstFilterStationSlug, firstPlayableRows, resolveDefaultStation, toQueue } from '@/lib/mmm-play';
+import { defaultStationSlug, firstFilterStationSlug, firstPlayableRows, localStationQueue, resolveDefaultStation, toQueue } from '@/lib/mmm-play';
 
 describe('toQueue', () => {
   it('drops a row with no stored audio rather than queueing a dead entry', () => {
@@ -223,5 +223,23 @@ describe('toQueue and advertising breaks', () => {
     // A break the player cannot decode is a stall, not a skip — the same reason
     // the filter exists for tracks.
     expect(toQueue([{ hexId: 'mkt_ad1', title: 'Spot', adClipId: 'mkt_ad1', mediaUrl: null }])).toHaveLength(0);
+  });
+});
+
+describe('localStationQueue', () => {
+  it('keeps the server rotation, removes unavailable rows, and preserves paid receipts', () => {
+    const queue = localStationQueue({ tracks: [
+      { hexId: 'first', mediaUrl: '/signal.wav' },
+      { hexId: 'missing', mediaUrl: null },
+      { hexId: 'ad', mediaUrl: '/spot.wav', adClipId: 'mkt_fixture', adPlayToken: 'receipt' },
+      { hexId: 'next', mediaUrl: '/signal.wav' },
+    ] });
+    expect(queue.map(track => track.id)).toEqual(['first', 'ad', 'next']);
+    expect(queue[1]).toMatchObject({ mediaId: null, adClipId: 'mkt_fixture', adPlayToken: 'receipt' });
+  });
+  it('distinguishes empty from malformed or leading-break responses', () => {
+    expect(localStationQueue({ tracks: [] })).toEqual([]);
+    expect(() => localStationQueue({ error: 'unavailable' })).toThrow();
+    expect(() => localStationQueue({ tracks: [{ hexId: 'ad', mediaUrl: '/spot.wav', adClipId: 'mkt_fixture' }] })).toThrow();
   });
 });

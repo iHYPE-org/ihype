@@ -178,3 +178,13 @@ export async function resolveDefaultStation(
   }
   return { status: unreadable ? 'unavailable' : 'empty' };
 }
+
+/** Validate the actual station response. A paid break must never be first. */
+export function localStationQueue(payload: unknown): MediaTrack[] {
+  if (!payload || typeof payload !== 'object' || !('tracks' in payload) || !Array.isArray(payload.tracks)) {
+    throw new Error('Invalid local station response');
+  }
+  const queue = toQueue(payload.tracks);
+  if (queue[0]?.adClipId) throw new Error('Invalid leading station break');
+  return queue;
+}

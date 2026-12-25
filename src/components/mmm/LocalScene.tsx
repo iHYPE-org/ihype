@@ -2,13 +2,70 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useTransition } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useTransition } from 'react';
+import { useMediaPlayer } from '@/components/GlobalMediaPlayer';
+import { localStationQueue } from '@/lib/mmm-play';
 import { useI18n } from '@/components/I18nProvider';
 import { formatDoorTime } from '@/lib/format-locale';
 import { HypeButton } from '@/components/HypeButton';
 import { ShareButton } from '@/components/ShareButton';
 import type { SceneFeed } from '@/lib/local-scene-feed';
 import './local-scene.css';
+
+/** One deliberate tap starts the real Local station, without replacing a
+ * queue already loaded by the listener. The player owns continuous advance
+ * and the existing autoplay/repeat preferences. Never guess a wider station. */
+function LocalListen({ hasSceneContent }: { hasSceneContent: boolean }) {
+  const { t } = useI18n();
+  const { currentTrack, playTrack } = useMediaPlayer();
+  const [status, setStatus] = useState<'idle' | 'loading' | 'empty' | 'failed'>('idle');
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => { request.current?.abort(); request.current = null; }, []);
+  useLayoutEffect(() => {
+    if (currentTrack && request.current) {
+      request.current.abort();
+      request.current = null;
+      setStatus('idle');
+    }
+  }, [currentTrack]);
+  const start = async () => {
+    if (currentTrack || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    const timer = setTimeout(() => controller.abort(), 15_000);
+    setStatus('loading');
+    try {
+      const response = await fetch('/api/stations/local/tracks', { cache: 'no-store', signal: controller.signal });
+      if (!response.ok) throw new Error('Local station unavailable');
+      const queue = localStationQueue(await response.json());
+      if (request.current !== controller) return;
+      if (controller.signal.aborted) throw new Error('Local station timed out');
+      if (!queue.length) setStatus('empty');
+      else {
+        setStatus('idle');
+        playTrack(queue[0], queue);
+      }
+    } catch {
+      if (request.current === controller) setStatus('failed');
+    } finally {
+      clearTimeout(timer);
+      if (request.current === controller) request.current = null;
+    }
+  };
+  if (currentTrack) return null;
+  return <>
+    <button className="local-scene-action local-scene-listen" type="button"
+      disabled={status === 'loading'} aria-busy={status === 'loading'} onClick={() => void start()}>
+      <span aria-hidden="true">▶︎</span>
+      {status === 'loading' ? t('mmmMusic.loading', 'Loading…') : t('localScene.listen', 'Play local music')}
+    </button>
+    {status === 'empty' && <p role="status">{t('localScene.listenEmpty', 'No playable local tracks yet.')}</p>}
+    {status === 'failed' && <p role="status">{t('localScene.listenFailed', 'Local radio could not be loaded. Try again.')}</p>}
+    {hasSceneContent && (status === 'empty' || status === 'failed') && <Link className="local-scene-map" href="/app/music/radio" prefetch={false}>
+      {t('localScene.exploreRadio', 'Explore wider radio')}
+    </Link>}
+  </>;
+}
 
 export function LocalScene({ feed }: { feed: SceneFeed | null }) {
   const { t, locale } = useI18n();
@@ -28,6 +85,7 @@ export function LocalScene({ feed }: { feed: SceneFeed | null }) {
         : !feed.label ? <p>{t('localScene.noLocation', 'Local area unavailable. Browse the map to find a scene.')}</p>
           : <p>{feed.radius ? t('localScene.radius', 'Around {place} · approximate 40-mile area, using public venue locations.').replace('{place}', feed.label)
             : t('localScene.city', 'Around {place} · city only, wider location unavailable.').replace('{place}', feed.label)}</p>}
+      {feed?.label && <LocalListen hasSceneContent={Boolean(available)} />}
       {feed?.label && !available && <p>{t('localScene.empty', 'No eligible public content in this area yet.')}</p>}
       {feed && sections.map(([key, heading]) => feed.groups[key].length ? (
         <section key={key} aria-label={heading}>

@@ -46,6 +46,7 @@ test('nearby public city anchors expand Local, without disclosing coordinates', 
   await page.setExtraHTTPHeaders({});
   await page.goto('/app/music/discover');
   await expect(feed.getByText(/Local area unavailable/)).toBeVisible();
+  await expect(feed.getByRole('button', { name: 'Play local music' })).toHaveCount(0);
   await expect(feed.getByText('No eligible public content in this area yet.')).toHaveCount(0);
   await expect(feed.getByRole('link', { name: 'Explore wider radio' })).toHaveAttribute('href', '/app/music/radio');
   await expect(feed.getByRole('link', { name: 'Find shows on the map' })).toHaveAttribute('href', '/app/map?layer=events');
@@ -318,9 +319,13 @@ test('an empty known scene offers deliberate wider listening and a public invita
   });
   expect(requests).toEqual([]);
   await expect(page).toHaveURL(/\/app\/music\/discover$/);
+  await scene.getByRole('button', { name: 'Play local music' }).click();
+  await expect(scene.getByText('No playable local tracks yet.')).toBeVisible();
+  await expect(page.locator('.mmm-mini:visible')).toHaveCount(0);
+  expect(requests).toEqual(['/api/stations/local/tracks']);
   await radio.click();
   await expect(page).toHaveURL(/\/app\/music\/radio$/);
-  expect(requests).toEqual([]);
+  expect(requests).toEqual(['/api/stations/local/tracks']);
   await expect(page.locator('.mmm-mini:visible')).toHaveCount(0);
   const category = page.getByRole('combobox', { name: 'Station category' });
   await category.selectOption('new');
@@ -344,5 +349,65 @@ test('an empty known scene offers deliberate wider listening and a public invita
   await expect(mini.locator('.mmm-mini-title')).toHaveText(playingTitle);
   await expect(audio).toHaveAttribute('data-empty-scene-probe', 'same-audio');
   await expect.poll(() => audio.evaluate(el => !(el as HTMLAudioElement).paused && (el as HTMLAudioElement).readyState >= 2)).toBe(true);
-  expect(requests).toEqual(['/api/stations/new/tracks']);
+  expect(requests).toEqual(['/api/stations/local/tracks', '/api/stations/new/tracks']);
+});
+
+// One tap directly at the first unfiltered Listen entry, using actual local
+// records and the existing checked-in signal chime, not a mocked station.
+test('instant local listening plays the actual queue and leaves existing playback alone', async ({ context, page }) => {
+  const stamp = Date.now().toString(36);
+  const viewer = await applySessionCookie(context, `e2e-instant-local-${stamp}@ihype.test`);
+  const seeded = await seedPlayableStation({ fanUserId: viewer.user.id, key: `instant-${stamp}`, includeNeighbour: true });
+  const city = `Scratch Local ${stamp}`;
+  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+  const titles = [`Instant first ${stamp}`, `Instant next ${stamp}`];
+  try {
+    const artists = await prisma.profile.findMany({ where: { slug: { in: [seeded.artistSlug, seeded.artistSlug.replace(/-artist$/, '-neighbour')] } }, select: { id: true, slug: true } });
+    expect(artists).toHaveLength(2);
+    for (const artist of artists) {
+      const first = artist.slug === seeded.artistSlug;
+      await prisma.profile.update({ where: { id: artist.id }, data: { city, hypeCount: first ? 20 : 10 } });
+      await prisma.artistMediaAsset.updateMany({ where: { profileId: artist.id }, data: { title: titles[first ? 0 : 1] } });
+    }
+    await prisma.profile.updateMany({ where: { ownerId: viewer.user.id, type: 'LISTENER' }, data: { city } });
+  } finally { await prisma.$disconnect(); }
+  await context.addInitScript(() => {
+    localStorage.setItem('ihype_cookie_consent', 'accepted');
+    localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'off', isAutoplay: false }));
+  });
+  await page.setViewportSize({ width: 320, height: 600 });
+  const requests: string[] = [];
+  page.on('request', req => { const path = new URL(req.url()).pathname; if (/^\/api\/stations\/[^/]+\/tracks$/.test(path)) requests.push(path); });
+  await page.goto('/app/music/discover');
+  const scene = page.getByRole('region', { name: 'Your local scene' });
+  const play = scene.getByRole('button', { name: 'Play local music' });
+  await expect(play).toBeVisible();
+  const box = await play.boundingBox();
+  expect(box!.height).toBeGreaterThanOrEqual(44);
+  expect(box!.width).toBeGreaterThanOrEqual(44);
+  await expect(page.locator('.mmm-mini:visible')).toHaveCount(0);
+  expect(requests).toEqual([]);
+  // A fault does not silently broaden the search or claim an empty station.
+  await page.route('**/api/stations/local/tracks', route => route.fulfill({ status: 503, body: '{}' }));
+  await play.click();
+  await expect(scene.getByText('Local radio could not be loaded. Try again.')).toBeVisible();
+  await expect(page.locator('.mmm-mini:visible')).toHaveCount(0);
+  await page.unroute('**/api/stations/local/tracks');
+  const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/stations/local/tracks');
+  await play.click();
+  const actual = await response;
+  expect(actual.ok()).toBe(true);
+  const tracks = (await actual.json()).tracks.filter((row: { adClipId?: string }) => !row.adClipId);
+  expect(tracks.map((row: { title: string }) => row.title)).toEqual(titles);
+  const mini = page.locator('.mmm-mini:visible');
+  await expect(mini.locator('.mmm-mini-title')).toHaveText(titles[0]);
+  const audio = page.locator('audio').first();
+  await expect.poll(() => audio.evaluate(el => !(el as HTMLAudioElement).paused && (el as HTMLAudioElement).readyState >= 2)).toBe(true);
+  await expect(play).toHaveCount(0);
+  // The real HTML audio reaches ended and the existing queue advances. No
+  // synthetic event, no other station lookup, no setting change.
+  await audio.evaluate(el => { const a = el as HTMLAudioElement; a.currentTime = Math.max(0, a.duration - 0.15); });
+  await expect(mini.locator('.mmm-mini-title')).toHaveText(titles[1]);
+  await expect.poll(() => audio.evaluate(el => !(el as HTMLAudioElement).paused && (el as HTMLAudioElement).readyState >= 2)).toBe(true);
+  expect(requests).toEqual(['/api/stations/local/tracks', '/api/stations/local/tracks']);
 });
