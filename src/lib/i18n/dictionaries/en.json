@@ -619,5 +619,18 @@
   "doorStaff.purgeLegacy": "Remove previous check-in evidence",
   "doorStaff.copyEvidence": "Copy fingerprint evidence",
   "doorStaff.copiedEvidence": "Fingerprint evidence copied.",
-  "doorStaff.signoutWarning": "Offline check-ins are waiting to sync. Reconnect before signing out, or continue and preserve fingerprint evidence only for venue-owner reconciliation."
+  "doorStaff.signoutWarning": "Offline check-ins are waiting to sync. Reconnect before signing out, or continue and preserve fingerprint evidence only for venue-owner reconciliation.",
+  "nightOut.saved": "Saved",
+  "nightOut.save": "Save show",
+  "nightOut.view": "View saved shows",
+  "nightOut.failed": "Could not update saved shows.",
+  "nightOut.retry": "Try again",
+  "nightOut.title": "Plan a night out",
+  "nightOut.private": "Private plans, not RSVPs or purchased tickets. Only upcoming public shows appear.",
+  "nightOut.loading": "Loading saved shows…",
+  "nightOut.empty": "Save a show on the map to start your plans.",
+  "nightOut.map": "Open map",
+  "nightOut.calendar": "Calendar file",
+  "nightOut.remove": "Remove",
+  "nightOut.calendarHelp": "Open the calendar file on your phone to add the event. Check the show for changes before leaving."
 }

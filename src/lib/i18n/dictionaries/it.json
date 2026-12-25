@@ -3071,5 +3071,18 @@
   "doorStaff.purgeLegacy": "Rimuovi prove precedenti",
   "doorStaff.copyEvidence": "Copia impronte",
   "doorStaff.copiedEvidence": "Prove copiate.",
-  "doorStaff.signoutWarning": "Ingressi offline in attesa di sincronizzazione. Riconnettiti prima di uscire o continua conservando solo le impronte per la riconciliazione del titolare."
+  "doorStaff.signoutWarning": "Ingressi offline in attesa di sincronizzazione. Riconnettiti prima di uscire o continua conservando solo le impronte per la riconciliazione del titolare.",
+  "nightOut.saved": "Salvato",
+  "nightOut.save": "Salva concerto",
+  "nightOut.view": "Vedi concerti salvati",
+  "nightOut.failed": "Impossibile aggiornare i concerti salvati.",
+  "nightOut.retry": "Riprova",
+  "nightOut.title": "Organizza una serata",
+  "nightOut.private": "Piani privati, non RSVP o biglietti acquistati. Appaiono solo i prossimi concerti pubblici.",
+  "nightOut.loading": "Caricamento concerti salvati…",
+  "nightOut.empty": "Salva un concerto sulla mappa per iniziare.",
+  "nightOut.map": "Apri mappa",
+  "nightOut.calendar": "File calendario",
+  "nightOut.remove": "Rimuovi",
+  "nightOut.calendarHelp": "Apri il file calendario sul telefono per aggiungere il concerto. Controlla eventuali modifiche prima di partire."
 }

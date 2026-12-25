@@ -4,6 +4,7 @@ import type { Locale } from '@/lib/i18n/locales';
 import { formatDoorTime, formatNumber } from '@/lib/format-locale';
 import { useEffect, useRef } from 'react';
 import Link from 'next/link';
+import { NightOutSave } from '@/components/mmm/NightOut';
 import { MmmLikeButton } from '@/components/mmm/MmmLikeButton';
 import { useI18n } from '@/components/I18nProvider';
 import type { MapSheetTarget } from '@/components/mmm/MmmMap';
@@ -128,6 +129,7 @@ export function MmmSheet({ onClose, target }: { onClose: () => void; target: Map
           {t('mmmSheet.splitLineAgreement', 'Venue sells · acts paid under signed splits · $0 iHYPE fee')}
         </div>
 
+        {target.kind === 'event' && <NightOutSave key={target.data.id} showId={target.data.id} />}
         <div className="mmm-sheet-actions">
           {content.primary && (
             <Link className="mmm-sheet-cta" href={content.primary.href} style={{ display: 'block' }}>

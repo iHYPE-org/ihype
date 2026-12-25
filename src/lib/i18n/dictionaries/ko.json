@@ -3071,5 +3071,18 @@
   "doorStaff.purgeLegacy": "이전 입장 증거 제거",
   "doorStaff.copyEvidence": "지문 증거 복사",
   "doorStaff.copiedEvidence": "증거가 복사되었습니다.",
-  "doorStaff.signoutWarning": "오프라인 입장이 동기화 대기 중입니다. 로그아웃 전에 다시 연결하거나 공연장 소유자의 대조를 위한 지문 증거만 보존하고 계속하세요."
+  "doorStaff.signoutWarning": "오프라인 입장이 동기화 대기 중입니다. 로그아웃 전에 다시 연결하거나 공연장 소유자의 대조를 위한 지문 증거만 보존하고 계속하세요.",
+  "nightOut.saved": "저장됨",
+  "nightOut.save": "공연 저장",
+  "nightOut.view": "저장한 공연 보기",
+  "nightOut.failed": "저장한 공연을 업데이트하지 못했습니다.",
+  "nightOut.retry": "다시 시도",
+  "nightOut.title": "외출 계획 세우기",
+  "nightOut.private": "비공개 계획이며 참석 신청이나 구매 티켓이 아닙니다. 예정된 공개 공연만 표시됩니다.",
+  "nightOut.loading": "저장한 공연 불러오는 중…",
+  "nightOut.empty": "지도에서 공연을 저장해 계획을 시작하세요.",
+  "nightOut.map": "지도 열기",
+  "nightOut.calendar": "캘린더 파일",
+  "nightOut.remove": "삭제",
+  "nightOut.calendarHelp": "휴대폰에서 캘린더 파일을 열어 공연을 추가하세요. 출발 전에 변경 사항을 확인하세요."
 }

@@ -135,6 +135,7 @@ model User {
   passkeyBootstrapTokens  PasskeyBootstrapToken[]
   showComments            ShowComment[]
   showRsvps               ShowRsvp[]
+  savedShows              SavedShow[]
   notificationPreference  NotificationPreference?
   follows                 Follow[]                 @relation("FollowerUser")
   notifications           Notification[]
@@ -742,6 +743,7 @@ model Show {
   settlementStatement     ShowSettlementStatement?
   comments                ShowComment[]
   rsvps                   ShowRsvp[]
+  savedBy                 SavedShow[]
   attendees               ShowAttendee[]
   setlistVotes            SetlistVote[]
   moderationStatus        String                   @default("APPROVED")
@@ -1761,4 +1763,16 @@ model DoorScannerGrant {
   @@unique([showId, userId])
   @@index([userId])
   @@index([venueOwnerId])
+}
+
+// Private planning, not a public RSVP or proof of ticket ownership.
+model SavedShow {
+  userId String
+  showId String
+  createdAt DateTime @default(now())
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  show Show @relation(fields: [showId], references: [id], onDelete: Cascade)
+
+  @@id([userId, showId])
+  @@index([showId])
 }

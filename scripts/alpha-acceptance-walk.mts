@@ -820,7 +820,29 @@ async function main() {
     assert(stored.status === 'SCHEDULED' && stored.ticketingOpensAt, `the last signature did not schedule the show and open sales (${stored.status})`);
     const agreement = await prisma.showSplitAgreement.findFirst({ where: { showId, supersededAt: null } });
     assert(agreement?.textHash === offer.hash, 'no signed agreement row carries the hash both parties signed');
-    return `show ${showSlug} · agreement ${agreement!.textHash.slice(0, 12)} signed by both · ${stored.ticketPriceCents}c`;
+    // Private night-out planning uses the same real approved-show read as the
+    // map; never changes RSVP/attendance counts or purchases a ticket.
+    const venueBefore = await prisma.profile.findUniqueOrThrow({ where: { id: venueProfile.id }, select: { latitude: true, longitude: true, discoverable: true } });
+    const savedHeaders = { 'content-type': 'application/json', Origin: new URL(BASE).origin };
+    try {
+      await prisma.profile.update({ where: { id: venueProfile.id }, data: { latitude: 43.65, longitude: -70.25, discoverable: true } });
+      await prisma.show.update({ where: { id: showId }, data: { moderationStatus: 'APPROVED' } });
+      const save = await api('/api/saved-shows', { method: 'PUT', cookie: fan.cookie, headers: savedHeaders, body: JSON.stringify({ showId, saved: true }) });
+      assert(save.status === 200 && save.body.saved, 'private approved show could not be saved');
+      const list = await api('/api/saved-shows', { cookie: fan.cookie });
+      assert(list.status === 200 && list.body.shows.some((row: { id: string }) => row.id === showId), 'saved show missing');
+      const calendar = await api('/api/saved-shows?calendar=' + showId, { cookie: fan.cookie });
+      assert(calendar.status === 200 && calendar.text.includes('BEGIN:VCALENDAR') && calendar.text.includes('DTSTART:'), 'calendar export missing');
+      assert((await api('/api/saved-shows?calendar=' + showId, { cookie: creator.cookie })).status === 404, 'another account could export private plan');
+      assert(await prisma.showRsvp.count({ where: { showId, userId: fan.user.id } }) === 0, 'save created a public RSVP');
+      const remove = await api('/api/saved-shows', { method: 'PUT', cookie: fan.cookie, headers: savedHeaders, body: JSON.stringify({ showId, saved: false }) });
+      assert(remove.status === 200 && remove.body.saved === false, 'private plan could not be removed');
+    } finally {
+      await prisma.savedShow.deleteMany({ where: { showId, userId: fan.user.id } });
+      await prisma.profile.update({ where: { id: venueProfile.id }, data: venueBefore });
+      await prisma.show.update({ where: { id: showId }, data: { moderationStatus: stored.moderationStatus } });
+    }
+    return `show ${showSlug} · agreement ${agreement!.textHash.slice(0, 12)} signed by both · ${stored.ticketPriceCents}c · private saved show and calendar verified`;
   });
 
   /** Envelopes already delivered, by confirmation code, so they can be resent. */

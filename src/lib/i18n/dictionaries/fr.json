@@ -3071,5 +3071,18 @@
   "doorStaff.purgeLegacy": "Supprimer les preuves précédentes",
   "doorStaff.copyEvidence": "Copier les empreintes",
   "doorStaff.copiedEvidence": "Empreintes copiées.",
-  "doorStaff.signoutWarning": "Des entrées hors ligne attendent la synchronisation. Reconnectez-vous avant de vous déconnecter, ou continuez en conservant uniquement les empreintes pour rapprochement par le propriétaire."
+  "doorStaff.signoutWarning": "Des entrées hors ligne attendent la synchronisation. Reconnectez-vous avant de vous déconnecter, ou continuez en conservant uniquement les empreintes pour rapprochement par le propriétaire.",
+  "nightOut.saved": "Enregistré",
+  "nightOut.save": "Enregistrer le concert",
+  "nightOut.view": "Voir les concerts enregistrés",
+  "nightOut.failed": "Impossible de mettre à jour les concerts enregistrés.",
+  "nightOut.retry": "Réessayer",
+  "nightOut.title": "Préparer une sortie",
+  "nightOut.private": "Projets privés, ni RSVP ni billets achetés. Seuls les prochains concerts publics apparaissent.",
+  "nightOut.loading": "Chargement des concerts enregistrés…",
+  "nightOut.empty": "Enregistrez un concert sur la carte pour commencer.",
+  "nightOut.map": "Ouvrir la carte",
+  "nightOut.calendar": "Fichier calendrier",
+  "nightOut.remove": "Retirer",
+  "nightOut.calendarHelp": "Ouvrez le fichier calendrier sur votre téléphone pour ajouter le concert. Vérifiez les changements avant de partir."
 }
