@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { applySessionCookie, canSeedSession, databaseUrl } from './fixtures/session';
@@ -114,10 +114,46 @@ test('My Pages draws, moves and resizes persisted mobile geometry before explici
     await guest.addInitScript(() => localStorage.setItem('ihype-accessibility-settings', JSON.stringify({ textScale: 1.4 })));
     const visitor = await guest.newPage();
     await visitor.goto(`/site/${artist.slug}`);
-    await expect(visitor.locator('.ih-site:visible')).toHaveCount(0);
+    await expect(visitor.locator('.ih-site')).toHaveCount(0);
+    await expect(visitor.locator('#about')).toHaveCount(0);
+    expect(await visitor.content()).not.toContain(bio.trim());
     await page.getByRole('button', { name: 'Preview', exact: true }).click();
     const preview = page.frameLocator('iframe[title="Visitor preview"]');
-    await expect(preview.locator('#about')).toHaveCSS('min-height', '320px');
+    // Workerd / Next streaming may leave a second copy temporarily inside
+    // a hidden S: staging div. Assert the real document section, while
+    // requiring every extra whole-document ID match to be hidden staging.
+    async function assertRenderedGeometry(about: Locator, viewportWidth?: number) {
+      await expect(about).toHaveCount(1);
+      await expect(about).toBeVisible();
+      await expect(about).toContainText(bio.trim());
+      await expect(about).toHaveCSS('min-height', '320px');
+      await expect(about).toHaveCSS('margin-top', '32px');
+      const dimensions = await about.evaluate(el => {
+        const parent = el.parentElement!;
+        const css = getComputedStyle(parent);
+        const available = parent.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
+        const expectedWidth = Math.min(available, Math.max(260, available * .8));
+        const nodes = [...document.querySelectorAll('#about')];
+        return {
+          box: el.getBoundingClientRect().toJSON(), expectedWidth, expectedOffset: Math.min(available * .1, available - expectedWidth),
+          offset: parseFloat(getComputedStyle(el).marginLeft), scroll: el.scrollWidth - el.clientWidth,
+          doc: document.documentElement.scrollWidth, viewport: window.innerWidth,
+          textScale: getComputedStyle(document.documentElement).getPropertyValue('--ihype-text-scale').trim(),
+          onlyHiddenStaging: nodes.every(node => node === el || Boolean(node.closest('div[hidden][id^="S:"]'))),
+          visibleNodes: nodes.filter(node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden').length,
+        };
+      });
+      expect(dimensions.onlyHiddenStaging).toBe(true);
+      expect(dimensions.visibleNodes).toBe(1);
+      expect(dimensions.textScale).toBe('1.4');
+      expect(Math.abs(dimensions.box.width - dimensions.expectedWidth)).toBeLessThanOrEqual(1);
+      expect(Math.abs(dimensions.offset - dimensions.expectedOffset)).toBeLessThanOrEqual(1);
+      expect(dimensions.box.x).toBeGreaterThanOrEqual(0);
+      expect(dimensions.box.right).toBeLessThanOrEqual(viewportWidth ?? dimensions.viewport);
+      expect(dimensions.scroll).toBeLessThanOrEqual(0);
+      expect(dimensions.doc).toBeLessThanOrEqual(viewportWidth ?? dimensions.viewport);
+    }
+    await assertRenderedGeometry(preview.locator('#main-content #about:visible'));
     await page.getByRole('button', { name: 'Close preview' }).click();
     await page.getByRole('button', { name: 'Publish changes', exact: true }).click();
     await page.getByRole('region', { name: 'Pre-publish check' }).getByRole('button', { name: /^Publish (website|anyway)$/ }).click();
@@ -125,25 +161,8 @@ test('My Pages draws, moves and resizes persisted mobile geometry before explici
     for (const width of [320, 393]) {
       await visitor.setViewportSize({ width, height: 600 });
       await visitor.goto(`/site/${artist.slug}`);
-      const about = visitor.locator('#about');
-      await expect(about).toContainText(bio.trim());
-      await expect(about).toHaveCSS('min-height', '320px');
-      await expect(about).toHaveCSS('margin-top', '32px');
       await expect.poll(() => visitor.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ihype-text-scale').trim())).toBe('1.4');
-      const dimensions = await about.evaluate(el => {
-        const parent = el.parentElement!;
-        const css = getComputedStyle(parent);
-        const available = parent.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
-        const expectedWidth = Math.min(available, Math.max(260, available * .8));
-        return { box: el.getBoundingClientRect().toJSON(), expectedWidth, expectedOffset: Math.min(available * .1, available - expectedWidth),
-          offset: parseFloat(getComputedStyle(el).marginLeft), scroll: el.scrollWidth - el.clientWidth, doc: document.documentElement.scrollWidth };
-      });
-      expect(Math.abs(dimensions.box.width - dimensions.expectedWidth)).toBeLessThanOrEqual(1);
-      expect(Math.abs(dimensions.offset - dimensions.expectedOffset)).toBeLessThanOrEqual(1);
-      expect(dimensions.box.x).toBeGreaterThanOrEqual(0);
-      expect(dimensions.box.right).toBeLessThanOrEqual(width);
-      expect(dimensions.scroll).toBeLessThanOrEqual(0);
-      expect(dimensions.doc).toBeLessThanOrEqual(width);
+      await assertRenderedGeometry(visitor.locator('#main-content #about:visible'), width);
     }
   } finally { await guest.close(); }
 });
