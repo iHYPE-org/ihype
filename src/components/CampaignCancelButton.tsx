@@ -32,7 +32,7 @@ export function CampaignCancelButton({
   refundableCents = 0,
   pricingModel = 'METERED',
   nativeApp = false,
-}: { campaignId: string; status: string; charged?: boolean; refundableCents?: number; pricingModel?: string; nativeApp?: boolean }) {
+}: { campaignId: string; status: string; charged?: boolean; refundableCents?: number | null; pricingModel?: string; nativeApp?: boolean }) {
   const { t } = useI18n();
   const router = useRouter();
   /* Inside the iOS or Android app a campaign is paid for on the web, never
@@ -44,9 +44,11 @@ export function CampaignCancelButton({
   const [notice, setNotice] = useState<string | null>(null);
 
   const sponsorship = pricingModel !== 'METERED';
-  const amount = `$${(refundableCents / 100).toFixed(2)}`;
+  const amount = `$${((refundableCents ?? 0) / 100).toFixed(2)}`;
   const refundLine = charged
-    ? refundableCents > 0
+    ? refundableCents === null
+      ? ` ${t('adReadiness.unknownRefund', 'The exact refund is unknown until settlement.')}`
+      : refundableCents > 0
       ? sponsorship
         /* New keys, not reworded old ones: eleven dictionaries hold
            translations of the metered sentence, and reusing the key would

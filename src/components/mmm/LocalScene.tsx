@@ -1,14 +1,19 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useTransition } from 'react';
 import { useI18n } from '@/components/I18nProvider';
 import { formatDoorTime } from '@/lib/format-locale';
 import { HypeButton } from '@/components/HypeButton';
+import { ShareButton } from '@/components/ShareButton';
 import type { SceneFeed } from '@/lib/local-scene-feed';
 import './local-scene.css';
 
 export function LocalScene({ feed }: { feed: SceneFeed | null }) {
   const { t, locale } = useI18n();
+  const router = useRouter();
+  const [retrying, retry] = useTransition();
   const sections = [
     ['shows', t('localScene.shows', 'Upcoming shows')],
     ['releases', t('localScene.releases', 'New releases')],
@@ -42,7 +47,37 @@ export function LocalScene({ feed }: { feed: SceneFeed | null }) {
           </div>
         </section>
       ) : null)}
-      <Link className="local-scene-map" href="/app/map">{t('localScene.map', 'Explore the map')}</Link>
+      {available ? (
+        <Link className="local-scene-map" href="/app/map" prefetch={false}>{t('localScene.map', 'Explore the map')}</Link>
+      ) : (
+        <div className="local-scene-actions">
+          {!feed && (
+            <button className="local-scene-action" type="button" disabled={retrying} aria-busy={retrying}
+              onClick={() => retry(() => router.refresh())}>
+              {retrying ? t('mmmMusic.loading', 'Loading…') : t('localScene.retry', 'Try again')}
+            </button>
+          )}
+          {/* These are deliberate wider choices, never substitute local results.
+              A share is an ordinary public registration link, not a forwarded
+              location or a referral-code lookup. The member picks the recipient
+              in their OS share sheet (or copies the link). */}
+          <Link className="local-scene-action" href="/app/music/radio" prefetch={false}>
+            {t('localScene.exploreRadio', 'Explore wider radio')}
+          </Link>
+          <Link className="local-scene-action" href="/app/map?layer=events" prefetch={false}>
+            {t('localScene.findShows', 'Find shows on the map')}
+          </Link>
+          {feed && (
+            <ShareButton
+              className="local-scene-action"
+              path="https://ihype.org/register"
+              title={t('localScene.inviteLocalTitle', 'Join iHYPE and grow your local music scene')}
+              label={t('localScene.inviteLocal', 'Invite a band or venue')}
+              includeReferral={false}
+            />
+          )}
+        </div>
+      )}
     </section>
   );
 }

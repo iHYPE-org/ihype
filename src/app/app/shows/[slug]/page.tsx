@@ -10,10 +10,11 @@ import { formatCurrencyFromCents } from '@/lib/ticketing';
 import { formatShowTime } from '@/lib/utils';
 import { isPaymentProcessingConfigured } from '@/lib/payments';
 import { isAdminSession } from '@/lib/permissions';
-import { canViewShow, formatShowWhere, isTicketingOpen } from '@/lib/show-detail';
+import { canViewShow, canPublicShareShow, formatShowWhere, isTicketingOpen } from '@/lib/show-detail';
 import { readAgreementReadiness } from '@/lib/split-agreement-data';
 import { TicketSaleCard } from '@/components/TicketSaleCard';
 import { HypeButton } from '@/components/HypeButton';
+import { PublicShareButton } from '@/components/PublicShareButton';
 
 export const dynamic = 'force-dynamic';
 
@@ -80,6 +81,7 @@ export default async function MmmShowPage({
         // created it. Without this column that rule cannot be applied here,
         // which is exactly why it was not.
         creatorId: true,
+        moderationStatus: true,
         startsAt: true,
         timeZone: true,
         isTicketed: true,
@@ -253,6 +255,7 @@ export default async function MmmShowPage({
             targetId={show.id}
             targetType="show"
           />
+          {canPublicShareShow(show) && <PublicShareButton path={`/shows/${show.slug}`} title={show.title} />}
         </div>
       )}
 

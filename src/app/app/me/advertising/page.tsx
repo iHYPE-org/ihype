@@ -8,7 +8,8 @@ import { NewCampaignAction } from '@/components/advertise/NewCampaignAction';
 import { SponsorshipPricing } from '@/components/advertise/SponsorshipPricing';
 import { isNativeAppRequest } from '@/lib/native-app-server';
 import { getServerI18n } from '@/lib/i18n/server';
-import { REFUND_WINDOW_BUSINESS_DAYS, sponsorshipRefundableCents } from '@/lib/ad-settlement-plan';
+import { REFUND_WINDOW_BUSINESS_DAYS } from '@/lib/ad-settlement-plan';
+import { projectedCancellationRefund, summarizeAdCampaigns } from '@/lib/ad-campaign-summary';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,68 +36,33 @@ export default async function AdvertiserDashboard() {
     }),
   ]);
 
-  /* The same sum settlement will pay, from the same function, so the figure
-     a sponsor reads before cancelling is the one they get after. */
   const now = new Date();
-  const refundableNow = (c: { pricingModel: string; budgetCents: number; spentCents: number; runDays: number | null; endsAt: Date | null }) =>
-    c.pricingModel === 'METERED'
-      ? c.budgetCents - Math.min(c.spentCents, c.budgetCents)
-      : sponsorshipRefundableCents({ paidCents: c.budgetCents, runDays: c.runDays, endsAt: c.endsAt, now });
-
-  const totalImpressions = campaigns.reduce((s, c) => s + c.impressions, 0);
-  const totalSpentCents = campaigns.reduce((s, c) => s + c.spentCents, 0);
-  /* THE SUMMARY TILES ARE METERED TOO, AND THAT WAS MISSED (2026-09-11).
-     The per-campaign rows below were gated on `pricingModel` when advertising
-     moved to monthly sponsorship; these four, on the same page and a hundred
-     lines above them, were not. `spentCents` is never incremented for a
-     SPONSORSHIP (`/api/ads/impression`), so a sponsor who had paid $300 and
-     was on air read "Spend $0.00", "Effective CPM $0.00" — a rate in the one
-     unit this product stopped selling in — and "$300.00 budget remaining" on
-     the last day of a twelve-month term.
-
-     So every metered tile is shown only when a metered campaign exists.
-     Nothing is invented for a sponsor: what they paid is what they paid, and
-     what they would get back is the same `sponsorshipRefundableCents` the
-     settlement will actually pay. */
-  const hasMetered = campaigns.some((c) => c.pricingModel === 'METERED');
-  const totalPaidCents = campaigns.reduce((s, c) => s + (c.authorizedAt ? c.budgetCents : 0), 0);
-  const totalRefundableCents = campaigns.reduce((s, c) => s + (c.settledAt ? 0 : refundableNow(c)), 0);
-  // Effective CPM — real cost-per-1000-impressions derived from actual spend,
-  // not a fabricated rate. Undefined (rendered as "—") until there's at least
-  // one impression to divide by. Metered only: a sponsorship spends nothing,
-  // so its "CPM" is always $0.00, which is a fabricated rate by any other name.
-  const effectiveCpmCents = totalImpressions > 0 ? (totalSpentCents / totalImpressions) * 1000 : null;
-  const activeCampaigns = campaigns.filter((c) => c.status === 'APPROVED').length;
-  // Money the advertiser has actually been sent back, from the settlement
-  // record — never inferred from budget − spent, which is a projection.
-  const totalRefundedCents = campaigns.reduce((s, c) => s + (c.refundedCents ?? 0), 0);
+  const summary = summarizeAdCampaigns(campaigns, now);
+  const refundableNow = (c: typeof campaigns[number]) => projectedCancellationRefund(c, now);
+  const hasMetered = summary.meteredCount > 0;
+  const hasSponsorship = summary.sponsorshipCount > 0;
+  // Older metered authorizations may be holds, not completed charges.
+  const upfrontCutover = new Date('2026-09-02T00:00:00Z');
+  const hasUpfrontMetered = campaigns.some(c => c.pricingModel === 'METERED' && c.authorizedAt && c.authorizedAt >= upfrontCutover);
   const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`;
   const day = (d: Date) => formatDate(locale, d, { year: 'numeric', month: 'numeric', day: 'numeric' });
 
-  // Day-by-day breakdown, last 14 days, aggregated across all the
-  // advertiser's campaigns. AdImpression rows have no per-day rollup
-  // column, and Prisma can't truncate a timestamp to a date in a groupBy
-  // without raw SQL, so this fetches the raw rows for the window and
-  // buckets them in JS — fine at this volume (a self-serve advertiser's
-  // own campaigns, 14 days).
+  // Aggregate only the current owner's recorded impressions in the database;
+  // never pull every individual report or expose listener identities.
   const DAYS = 14;
-  const since = new Date(Date.now() - DAYS * 24 * 60 * 60 * 1000);
-  const dailyImpressions = campaigns.length
-    ? await db.adImpression.findMany({
-        where: { adId: { in: campaigns.map((c) => c.id) }, createdAt: { gte: since } },
-        select: { createdAt: true },
-      })
-    : [];
-
+  const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const since = new Date(dayStart.getTime() - (DAYS - 1) * 24 * 60 * 60 * 1000);
+  const dailyImpressions = campaigns.length ? await db.$queryRaw<{ day: string; count: bigint }[]>`
+    SELECT to_char(date_trunc('day', i."createdAt"), 'YYYY-MM-DD') AS day, COUNT(*)::bigint AS count
+    FROM "AdImpression" i JOIN "Ad" a ON a.id = i."adId"
+    WHERE a."advertiserId" = ${session.user.id} AND i."createdAt" >= ${since} AND i."createdAt" <= ${now}
+    GROUP BY 1 ORDER BY 1
+  ` : [];
   const dayBuckets = new Map<string, number>();
-  for (let i = DAYS - 1; i >= 0; i--) {
-    const d = new Date(Date.now() - i * 24 * 60 * 60 * 1000);
-    dayBuckets.set(d.toISOString().slice(0, 10), 0);
+  for (let i = 0; i < DAYS; i++) {
+    dayBuckets.set(new Date(since.getTime() + i * 24 * 60 * 60 * 1000).toISOString().slice(0, 10), 0);
   }
-  for (const row of dailyImpressions) {
-    const key = row.createdAt.toISOString().slice(0, 10);
-    if (dayBuckets.has(key)) dayBuckets.set(key, (dayBuckets.get(key) ?? 0) + 1);
-  }
+  for (const row of dailyImpressions) if (dayBuckets.has(row.day)) dayBuckets.set(row.day, Number(row.count));
   const dailyRows = Array.from(dayBuckets.entries());
   const maxDaily = Math.max(1, ...dailyRows.map(([, n]) => n));
 
@@ -166,41 +132,43 @@ export default async function AdvertiserDashboard() {
       </div>
 
       {campaigns.length > 0 && (
-        <div className="ad-dash-stats">
-          <div className="ad-dash-stat-card">
-            <div className="ad-dash-stat-label">{hasMetered ? t('advertiseDashboardPage.spend', 'Spend') : t('advertiseDashboardPage.paidTotal', 'Paid')}</div>
-            <div className="ad-dash-stat-val accent">${((hasMetered ? totalSpentCents : totalPaidCents) / 100).toFixed(2)}</div>
-            <div className="ad-dash-stat-sub">{t('advertiseDashboardPage.acrossCampaigns', 'Across')} {campaigns.length} {campaigns.length === 1 ? t('advertiseDashboardPage.campaignSingular', 'campaign') : t('advertiseDashboardPage.campaignPlural', 'campaigns')}</div>
-          </div>
-          <div className="ad-dash-stat-card">
-            <div className="ad-dash-stat-label">{t('advertiseDashboardPage.impressions', 'Impressions')}</div>
-            <div className="ad-dash-stat-val">{formatNumber(locale, totalImpressions)}</div>
-            <div className="ad-dash-stat-sub">{t('advertiseDashboardPage.lifetime', 'Lifetime')}</div>
-          </div>
-          {hasMetered && (
+        <>
+          <nav className="ad-readiness-context" aria-label={t('adReadiness.campaignOverview', 'Campaign overview')}>
+            <a href="#campaign-list">{summary.reviewCount} {t('adminAdsClient.statusPending', 'Pending review')}</a>
+            <a href="#campaign-list">{summary.awaitingPaymentCount} {t('advertiseDashboardPage.awaitingPayment', 'AWAITING PAYMENT')}</a>
+            <a href="#campaign-delivery-report">{t('adReadiness.deliveryReport', 'Delivery report')}</a>
+          </nav>
+          <div className="ad-dash-stats">
+            {hasSponsorship && <div className="ad-dash-stat-card">
+              <div className="ad-dash-stat-label">{t('advertiseDashboardPage.paidTotal', 'Paid')} · {t('adReadiness.fixedSponsorship', 'Fixed sponsorship')}</div>
+              <div className="ad-dash-stat-val accent">{dollars(summary.sponsorshipPaidCents)}</div>
+              <div className="ad-dash-stat-sub">{t('advertiseDashboardPage.acrossCampaigns', 'Across')} {summary.sponsorshipCount} {summary.sponsorshipCount === 1 ? t('advertiseDashboardPage.campaignSingular', 'campaign') : t('advertiseDashboardPage.campaignPlural', 'campaigns')}</div>
+            </div>}
+            {hasMetered && <div className="ad-dash-stat-card">
+              <div className="ad-dash-stat-label">{t('advertiseDashboardPage.spend', 'Spend')} · {t('adReadiness.legacyMetered', 'Legacy metered')}</div>
+              <div className="ad-dash-stat-val">{dollars(summary.meteredSpendCents)}</div>
+              {/* retired-claim-exempt: historical metered delivery only, never a sponsorship estimate. */}
+              <div className="ad-dash-stat-sub">{t('advertiseDashboardPage.effectiveCpm', 'Effective CPM')}: {summary.meteredCpmCents === null ? '—' : dollars(summary.meteredCpmCents)} · {t('advertiseDashboardPage.effectiveCpmSub', 'Real spend ÷ impressions')}</div>
+            </div>}
             <div className="ad-dash-stat-card">
-              {/* retired-claim-exempt: CPM is retired as a SALES unit, not as a
-                  fact about campaigns sold before 2026-09-10. This whole card
-                  is behind `hasMetered`, so only an advertiser who really has
-                  a metered campaign ever sees it. */}
-              <div className="ad-dash-stat-label">{t('advertiseDashboardPage.effectiveCpm', 'Effective CPM')}</div>
-              <div className="ad-dash-stat-val">{effectiveCpmCents !== null ? `$${(effectiveCpmCents / 100).toFixed(2)}` : '—'}</div>
-              <div className="ad-dash-stat-sub">{t('advertiseDashboardPage.effectiveCpmSub', 'Real spend ÷ impressions')}</div>
+              <div className="ad-dash-stat-label">{t('advertiseDashboardPage.impressions', 'Impressions')}</div>
+              <div className="ad-dash-stat-val">{formatNumber(locale, summary.reportedImpressions)}</div>
+              <div className="ad-dash-stat-sub">{t('advertiseDashboardPage.lifetime', 'Lifetime')} · {t('adReadiness.reportNote', 'Recorded delivery, not unique listeners or a bill.')}</div>
             </div>
-          )}
-          <div className="ad-dash-stat-card">
-            <div className="ad-dash-stat-label">{t('advertiseDashboardPage.activeCampaigns', 'Active Campaigns')}</div>
-            <div className="ad-dash-stat-val">{activeCampaigns}</div>
-            <div className="ad-dash-stat-sub">${(totalRefundableCents / 100).toFixed(2)} {hasMetered ? t('advertiseDashboardPage.budgetRemaining', 'budget remaining') : t('advertiseDashboardPage.refundableNow', 'refunded if you cancel now')}</div>
-          </div>
-          {totalRefundedCents > 0 && (
             <div className="ad-dash-stat-card">
+              <div className="ad-dash-stat-label">{t('advertiseDashboardPage.activeCampaigns', 'Active Campaigns')}</div>
+              <div className="ad-dash-stat-val">{summary.eligibleCount}</div>
+              <div className="ad-dash-stat-sub">{t('adReadiness.rotationEligible', 'Eligible for rotation; delivery is not guaranteed.')}</div>
+              {summary.meteredRunningCount > 0 && <div className="ad-dash-stat-sub">{t('adReadiness.legacyMetered', 'Legacy metered')}: {summary.meteredRefundableCents === null ? t('adReadiness.unknown', 'Unknown') : dollars(summary.meteredRefundableCents)} {t('advertiseDashboardPage.budgetRemaining', 'budget remaining')}</div>}
+              {summary.sponsorshipRunningCount > 0 && <div className="ad-dash-stat-sub">{t('adReadiness.fixedSponsorship', 'Fixed sponsorship')}: {summary.sponsorshipRefundableCents === null ? t('adReadiness.unknown', 'Unknown') : dollars(summary.sponsorshipRefundableCents)} {t('advertiseDashboardPage.refundableNow', 'refunded if you cancel now')}</div>}
+            </div>
+            {summary.settledCount > 0 && <div className="ad-dash-stat-card">
               <div className="ad-dash-stat-label">{t('advertiseDashboardPage.refunded', 'Refunded')}</div>
-              <div className="ad-dash-stat-val">{dollars(totalRefundedCents)}</div>
+              <div className="ad-dash-stat-val">{summary.refundedCents === null ? t('adReadiness.unknown', 'Unknown') : dollars(summary.refundedCents)}</div>
               <div className="ad-dash-stat-sub">{t('advertiseDashboardPage.refundedSubAny', 'Sent back to the card you paid with')}</div>
-            </div>
-          )}
-        </div>
+            </div>}
+          </div>
+        </>
       )}
 
       {/* The standing billing paragraph was metered too: "whatever was not
@@ -209,17 +177,17 @@ export default async function AdvertiserDashboard() {
           term, since nothing is ever spent. A new key, not a reworded one —
           eleven dictionaries hold the metered sentence. */}
       {campaigns.length > 0 && (
-        <p className="meta ad-dash-refund-policy">
-          {hasMetered
-            ? t(
+        <details className="meta ad-dash-refund-policy">
+          <summary>{t('advertisePage.screeningAndBilling', 'Screening, eligibility and billing')}</summary>
+          {hasMetered && <p>{t('adReadiness.legacySettlementNote', 'Legacy authorizations may be holds, not charges. The settlement record confirms retained and refunded amounts.')}</p>}
+          {hasUpfrontMetered && t(
                 'advertiseDashboardPage.refundPolicy',
                 `How billing works: a campaign is charged in full when you pay at checkout. When its run ends, or you cancel it, whatever was not spent is refunded to the card you paid with — usually on your statement within ${REFUND_WINDOW_BUSINESS_DAYS} business days — and the amount and Stripe refund reference appear on the campaign below. iHYPE absorbs the card-processing fee; nothing is deducted from the refund.`,
-              )
-            : t(
+              )}{hasUpfrontMetered && hasSponsorship && <br />}{hasSponsorship && t(
                 'advertiseDashboardPage.refundPolicySponsorship',
                 `How billing works: a sponsorship is charged in full when you pay at checkout, and it buys a term rather than a number of plays — it never goes dark part-way for running out. Cancel early and the days you have not used are refunded to the card you paid with, usually on your statement within ${REFUND_WINDOW_BUSINESS_DAYS} business days, with the amount and Stripe refund reference shown on the campaign below. iHYPE absorbs the card-processing fee; nothing is deducted from the refund.`,
               )}
-        </p>
+        </details>
       )}
 
       {campaigns.length === 0 && (
@@ -239,9 +207,9 @@ export default async function AdvertiserDashboard() {
       )}
 
       {campaigns.length > 0 && (
-        <div className="panel ad-dash-chart">
+        <div className="panel ad-dash-chart" id="campaign-delivery-report">
           <div className="ad-dash-chart-caption">{t('advertiseDashboardPage.impressionsLastDays', 'Impressions, last')} {DAYS} {t('advertiseDashboardPage.days', 'days')}</div>
-          <div className="ad-dash-bars">
+          <div className="ad-dash-bars" aria-hidden="true">
             {dailyRows.map(([day, count]) => (
               <div key={day} className="ad-dash-bar-col" title={`${day}: ${count} impressions`}>
                 {/* The one live value on this page: a bar's height is computed per
@@ -255,10 +223,15 @@ export default async function AdvertiserDashboard() {
             <span className="meta">{dailyRows[0]?.[0]}</span>
             <span className="meta">{dailyRows[dailyRows.length - 1]?.[0]}</span>
           </div>
+          <details className="ad-readiness-report-data">
+            <summary>{t('adReadiness.deliveryReport', 'Delivery report')}</summary>
+            <p className="meta">{t('adReadiness.reportNote', 'Recorded delivery, not unique listeners or a bill.')}</p>
+            <dl>{dailyRows.map(([date, count]) => <div key={date}><dt>{date}</dt><dd>{formatNumber(locale, count)}</dd></div>)}</dl>
+          </details>
         </div>
       )}
 
-      <div className="ad-dash-list">
+      <div className="ad-dash-list" id="campaign-list">
         {campaigns.map(campaign => (
           <div key={campaign.id} className="panel ad-dash-campaign">
             <div className="ad-dash-campaign-top">
@@ -279,7 +252,7 @@ export default async function AdvertiserDashboard() {
               <div><div className="ad-dash-figure-val">{formatNumber(locale, campaign.impressions)}</div><div className="meta">{t('advertiseDashboardPage.impressions', 'Impressions')}</div></div>
               <div>
                 <div className="ad-dash-figure-val">{dollars(campaign.budgetCents)}</div>
-                <div className="meta">{campaign.authorizedAt ? t('advertiseDashboardPage.paid', 'Paid') : t('advertiseDashboardPage.quoted', 'Quoted')}</div>
+                <div className="meta">{campaign.pricingModel === 'METERED' ? t('adReadiness.quoteCap', 'Maximum quoted charge') : campaign.authorizedAt ? t('advertiseDashboardPage.paid', 'Paid') : t('advertiseDashboardPage.quoted', 'Quoted')}</div>
               </div>
               {/* "Spent" and "Budget remaining" are METERED words. A
                   sponsorship has no meter — spentCents stays 0 — so those two
@@ -295,15 +268,15 @@ export default async function AdvertiserDashboard() {
               )}
               {campaign.settledAt ? (
                 <div>
-                  <div className="ad-dash-figure-val">{campaign.refundedCents === null ? '—' : dollars(campaign.refundedCents)}</div>
+                  <div className="ad-dash-figure-val">{campaign.refundedCents === null ? t('adReadiness.unknown', 'Unknown') : dollars(campaign.refundedCents)}</div>
                   <div className="meta">{t('advertiseDashboardPage.refunded', 'Refunded')}</div>
                 </div>
-              ) : (
+              ) : campaign.authorizedAt && ['APPROVED', 'PAUSED'].includes(campaign.status) ? (
                 <div>
-                  <div className="ad-dash-figure-val">{dollars(refundableNow(campaign))}</div>
+                  <div className="ad-dash-figure-val">{refundableNow(campaign) === null ? t('adReadiness.unknown', 'Unknown') : dollars(refundableNow(campaign)!)}</div>
                   <div className="meta">{campaign.pricingModel === 'METERED' ? t('advertiseDashboardPage.budgetRemainingLabel', 'Budget remaining') : t('advertiseDashboardPage.refundIfCancelled', 'Refund if cancelled')}</div>
                 </div>
-              )}
+              ) : null}
             </div>
             {/* The money line: what was charged, what came back, and when. A
                 settled campaign reads from the settlement record; a live one
@@ -311,19 +284,19 @@ export default async function AdvertiserDashboard() {
             <div className="meta ad-dash-money">
               {campaign.settledAt ? (
                 campaign.refundedCents === null ? (
-                  <>{t('advertiseDashboardPage.settledOn', 'Settled')} {day(campaign.settledAt)}.</>
+                  <>{t('advertiseDashboardPage.settledOn', 'Settled')} {day(campaign.settledAt)} · {t('advertiseDashboardPage.refunded', 'Refunded')}: {t('adReadiness.unknown', 'Unknown')} · {t('adReadiness.settledRetained', 'Settled amount retained')}: {campaign.settledChargedCents === null ? t('adReadiness.unknown', 'Unknown') : dollars(campaign.settledChargedCents)}</>
                 ) : campaign.refundedCents > 0 ? (
                   <>
                     {t('advertiseDashboardPage.settledOn', 'Settled')} {day(campaign.settledAt)} · {dollars(campaign.refundedCents)} {t('advertiseDashboardPage.refundedToCard', 'refunded to the card you paid with, usually on your statement within')} {REFUND_WINDOW_BUSINESS_DAYS} {t('advertiseDashboardPage.businessDays', 'business days')}
-                    {campaign.settledChargedCents !== null && campaign.settledChargedCents > 0 && <> · {dollars(campaign.settledChargedCents)} {t('advertiseDashboardPage.keptForDelivery', 'kept for delivered spend')}</>}
+                    <> · {t('adReadiness.settledRetained', 'Settled amount retained')}: {campaign.settledChargedCents === null ? t('adReadiness.unknown', 'Unknown') : dollars(campaign.settledChargedCents)} {campaign.pricingModel === 'METERED' && campaign.settledChargedCents !== null ? t('advertiseDashboardPage.keptForDelivery', 'kept for delivered spend') : ''}</>
                     {campaign.stripeRefundId && <> · {t('advertiseDashboardPage.refundRef', 'Stripe refund ref')} <code>{campaign.stripeRefundId}</code></>}
                   </>
                 ) : (
-                  <>{t('advertiseDashboardPage.settledOn', 'Settled')} {day(campaign.settledAt)} · {t('advertiseDashboardPage.nothingToRefund', 'the full budget was delivered, so there was nothing to refund')}</>
+                  <>{t('advertiseDashboardPage.settledOn', 'Settled')} {day(campaign.settledAt)} · {t('adReadiness.settledRetained', 'Settled amount retained')}: {campaign.settledChargedCents === null ? t('adReadiness.unknown', 'Unknown') : dollars(campaign.settledChargedCents)}{campaign.pricingModel === 'METERED' && campaign.settledChargedCents === campaign.budgetCents && <> · {t('advertiseDashboardPage.nothingToRefund', 'the full budget was delivered, so there was nothing to refund')}</>}</>
                 )
               ) : campaign.authorizedAt ? (
                 <>
-                  {t('advertiseDashboardPage.chargedOn', 'Charged')} {dollars(campaign.budgetCents)} {t('advertiseDashboardPage.on', 'on')} {day(campaign.authorizedAt)} · {campaign.pricingModel === 'METERED' ? t('advertiseDashboardPage.unspentPromise', 'unspent budget is refunded to that card when the run ends or if you cancel') : t('advertiseDashboardPage.unusedPromise', 'cancel part-way and the days you have not used are refunded to that card')}
+                  {campaign.pricingModel === 'METERED' ? t('adReadiness.quoteCap', 'Maximum quoted charge') : t('advertiseDashboardPage.chargedOn', 'Charged')} {dollars(campaign.budgetCents)} {t('advertiseDashboardPage.on', 'on')} {day(campaign.authorizedAt)} · {campaign.pricingModel === 'METERED' ? (campaign.authorizedAt >= upfrontCutover ? t('advertiseDashboardPage.unspentPromise', 'unspent budget is refunded to that card when the run ends or if you cancel') : t('adReadiness.legacySettlementNote', 'Legacy authorizations may be holds, not charges. The settlement record confirms retained and refunded amounts.')) : t('advertiseDashboardPage.unusedPromise', 'cancel part-way and the days you have not used are refunded to that card')}
                 </>
               ) : campaign.status === 'AWAITING_PAYMENT' ? (
                 <>{t('advertiseDashboardPage.notChargedYetTerm', 'Nothing charged yet — paying starts the term, and cancelling part-way refunds the days you have not used.')}</>
@@ -344,7 +317,7 @@ export default async function AdvertiserDashboard() {
                   campaignId={campaign.id}
                   status={campaign.status}
                   charged={Boolean(campaign.authorizedAt) && !campaign.settledAt}
-                  refundableCents={refundableNow(campaign)}
+                  refundableCents={campaign.pricingModel === 'METERED' ? null : refundableNow(campaign)}
                   pricingModel={campaign.pricingModel}
                   nativeApp={nativeApp}
                 />
@@ -355,13 +328,24 @@ export default async function AdvertiserDashboard() {
       </div>
 
       <style>{`
-        .ad-dash-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px; margin-bottom: 24px; }
+        .ad-dash-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); gap: 16px; margin-bottom: 24px; }
         .ad-dash-stat-card { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--bg2); padding: 16px 18px; }
         .ad-dash-stat-label { font-family: var(--font-mono); font-size: 0.6875rem; text-transform: uppercase; letter-spacing: .14em; color: var(--ink-a65); margin-bottom: 6px; }
         .ad-dash-stat-val { font-family: var(--font-display); font-weight: 800; font-size: 1.375rem; color: var(--ink); }
         .ad-dash-stat-sub { font-size: 0.9375rem; color: var(--ink-a65); margin-top: 2px; }
         .ad-dash-refund-policy { margin: -8px 0 24px; max-width: 72ch; }
+        .ad-dash-refund-policy summary { min-height: 48px; padding-block: 12px; cursor: pointer; }
         .ad-dash-money { margin-top: 8px; overflow-wrap: anywhere; }
+        .ad-readiness-context { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+        .ad-readiness-context a { flex: 1 1 120px; min-height: 48px; display: flex; align-items: center; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: var(--radius-md); overflow-wrap: anywhere; }
+        .ad-dash-campaign-top { flex-wrap: wrap; gap: 8px; }
+        .ad-dash-campaign-top > div, .ad-dash-stat-card, .ad-dash-figures > div, .ad-dash-campaign .badge, .mmm-advertiser .mmm-profile-sub { min-width: 0; overflow-wrap: anywhere; }
+        .ad-dash-axis { flex-wrap: wrap; gap: 4px; }
+        .mmm-advertiser h1, .mmm-advertiser .mmm-profile-lede, .ad-dash-figure-val { overflow-wrap:anywhere; }
+        .ad-campaign-actions { flex-wrap: wrap; }
+        .ad-readiness-report-data summary { min-height: 48px; padding-block: 12px; cursor: pointer; }
+        .ad-readiness-report-data dl > div { display:flex; justify-content:space-between; gap:8px; }
+        .ad-campaign-actions button { min-height: 48px; }
         .ad-dash-money code { font-family: var(--font-mono); }
       `}</style>
     </div>

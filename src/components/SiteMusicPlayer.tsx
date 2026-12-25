@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useI18n } from '@/components/I18nProvider';
 import { TrackLyrics } from '@/components/TrackLyrics';
 import { SiteQuickDock } from '@/components/SiteQuickDock';
+import { publicTrackAnchor } from '@/lib/public-share';
 
 type Track = { hexId: string; title: string; artworkUrl: string | null };
 
@@ -36,7 +37,7 @@ export function SiteMusicPlayer({ tracks, quickActions }: { tracks: Track[]; qui
   }
   return <>
     <div className="ih-site-track-list">
-      {tracks.map((item, i) => <button className="ih-site-music-card" type="button" key={item.hexId}
+      {tracks.map((item, i) => <button className="ih-site-music-card" id={publicTrackAnchor(item.hexId) ?? undefined} type="button" key={item.hexId}
         aria-label={`${t('globalMediaPlayer.play', 'Play')} ${item.title}`} onClick={() => select(i)}>
         {item.artworkUrl ? <img src={item.artworkUrl} alt="" loading="lazy" /> : <span className="ih-site-music-placeholder" aria-hidden="true">♪</span>}
         <span><strong>{item.title}</strong><small>{i === index && playing ? t('siteMusicPlayer.nowPlaying', 'Now playing') : t('siteMusicPlayer.playTrack', 'Play track')} ▶︎</small></span>

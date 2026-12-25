@@ -37,3 +37,21 @@
   .profile-editor-identity { padding: 12px; }
   .profile-editor-identity-copy strong { font-size: 1.125rem; }
 }
+
+/* Optional readiness guide, using the same single-pane scroll as the editor. */
+.creator-readiness { background: var(--hair-30); }
+.creator-readiness-body { padding: 12px; border-top: 1px solid var(--hair-100); min-width: 0; overflow-wrap: anywhere; }
+.creator-readiness-body p { margin: 0 0 12px; font-size: .9375rem; color: var(--ink-2); }
+.creator-readiness-list { display: grid; gap: 0; list-style: none; padding: 0; margin: 0; }
+.creator-readiness-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--hair-100); }
+.creator-readiness-mark { color: var(--ink-3); font-size: 1.25rem; }
+.creator-readiness-row[data-complete=true] .creator-readiness-mark { color: var(--accent-text); }
+.creator-readiness-copy { display: grid; min-width: 0; gap: 4px; font-size: .9375rem; }
+.creator-readiness-copy > span { color: var(--ink-2); line-height: 1.4; }
+.creator-readiness-action { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; min-width: 48px; max-width: 100%; box-sizing: border-box; padding: 6px 12px; border: 1px solid var(--hair-100); border-radius: 8px; background: transparent; color: var(--accent-text); font-size: .9375rem; text-decoration: none; white-space: normal; overflow-wrap: anywhere; cursor: pointer; }
+.creator-readiness-action:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.creator-readiness-preview, .creator-readiness-body > button { margin-top: 12px; width: 100%; }
+@media (max-width: 600px) {
+  .creator-readiness-row { grid-template-columns: auto minmax(0, 1fr); }
+  .creator-readiness-row > .creator-readiness-action { grid-column: 2; justify-self: stretch; }
+}

@@ -55,6 +55,13 @@ export function canViewShow(show: ShowVisibility, viewer: ShowViewer): boolean {
   return Boolean(viewer.userId && show.creatorId && viewer.userId === show.creatorId);
 }
 
+/** A share card is a signed-out read, even if its requester owns the draft.
+ * Only approved public content can be advertised by a generic share link.
+ * Existing cancelled-show access for affected members remains unchanged. */
+export function canPublicShareShow(show: ShowVisibility & { moderationStatus: string }): boolean {
+  return show.moderationStatus === 'APPROVED' && canViewShow(show, { userId: null, isAdmin: false });
+}
+
 export type ShowTicketing = {
   status: ShowStatus;
   ticketingOpensAt: Date | null;

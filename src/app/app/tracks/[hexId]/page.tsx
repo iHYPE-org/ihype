@@ -8,6 +8,9 @@ import { ReportButton } from '@/components/ReportButton';
 import { MmmMissing } from '@/components/mmm/MmmMissing';
 import { MmmPlayHere } from '@/components/mmm/MmmPlayHere';
 import { ReleasePlayButton } from '@/components/profile/ReleasePlayButton';
+import { PublicShareButton } from '@/components/PublicShareButton';
+import { publicTrackSharePaths } from '@/lib/public-share-targets';
+import { releasedMediaWhere } from '@/lib/media-release';
 import { copyrightTone, resolveCopyrightState } from '@/lib/track-detail';
 import { getServerI18n, getServerT } from '@/lib/i18n/server';
 
@@ -40,7 +43,7 @@ export default async function MmmTrackPage({ params }: { params: Promise<{ hexId
   if (!session?.user?.id) redirect(`/login?callbackUrl=/app/tracks/${hexId}`);
 
   const asset = await db.artistMediaAsset.findFirst({
-    where: { hexId, isPublished: true },
+    where: { hexId, ...releasedMediaWhere() },
     select: {
       hexId: true,
       title: true,
@@ -57,14 +60,18 @@ export default async function MmmTrackPage({ params }: { params: Promise<{ hexId
       loudnessLufs: true,
       truePeakDbtp: true,
       artworkUrl: true,
-      profile: { select: { id: true, slug: true, name: true, genre: true, genres: true, hypeCount: true } },
+      profile: { select: {
+        id: true, slug: true, name: true, genre: true, genres: true, hypeCount: true,
+        type: true, verificationStatus: true, discoverable: true, siteConfig: true,
+        owner: { select: { email: true, username: true } },
+      } },
     },
   });
 
   // Returned, not thrown — see `MmmMissing`.
   if (!asset) return <MmmMissing kind="track" />;
 
-  const [playCount, latestReport, hypedByMe] = await Promise.all([
+  const [playCount, latestReport, hypedByMe, trackSharePaths] = await Promise.all([
     db.mediaListen.count({ where: { mediaId: hexId } }).catch(() => null),
     db.contentReport
       .findFirst({
@@ -79,6 +86,7 @@ export default async function MmmTrackPage({ params }: { params: Promise<{ hexId
         select: { createdAt: true },
       })
       .catch(() => null),
+    publicTrackSharePaths(asset.profile),
   ]);
 
   /* The STATE is `@/lib/track-detail`'s. A track reaching this page is always
@@ -151,6 +159,7 @@ export default async function MmmTrackPage({ params }: { params: Promise<{ hexId
             press over silence (row 435). A track with no stored audio gets no
             key rather than a dead one. */}
         <ReleasePlayButton label={asset.title} rows={[playable]} track={playable} />
+        <PublicShareButton path={trackSharePaths.get(asset.hexId) ?? null} title={asset.title} />
         {/* Hype is profile-level in the schema — there is no per-track hype
             anywhere — so this hypes the artist, and the label says artist. The
             legacy page reached the same conclusion; inventing a track-level

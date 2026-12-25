@@ -219,6 +219,42 @@ test.describe('admin console', () => {
       }
     }
 
+    // Existing verified admin/device session; read-only campaign triage on scratch.
+    const advertiser = await seedSessionCookie(`e2e-admin-ad-review-${Date.now().toString(36)}@ihype.org`, { advertiser: {
+      companyName: 'Synthetic campaign review', campaigns: [
+        { title: 'QA ad awaiting review', status: 'PENDING', pricingModel: 'SPONSORSHIP', budgetCents: 2500, createdAt: new Date() },
+        { title: 'QA ad awaiting payment', status: 'AWAITING_PAYMENT', pricingModel: 'SPONSORSHIP', budgetCents: 6000, createdAt: new Date() },
+      ],
+    } });
+    const adPrisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+    try {
+      await page.setViewportSize({ width: 320, height: 600 });
+      await page.goto('/admin/ads?status=PENDING&q=QA%20ad%20awaiting');
+      const adminAds = page.locator('.admin-ad-readiness:visible');
+      await expect(adminAds).toHaveCount(1);
+      const review = adminAds.locator('.panel').filter({ hasText: 'QA ad awaiting review' });
+      await expect(review).toContainText('Maximum quoted charge: $25.00');
+      await expect(review.getByRole('button', { name: /Approve.*for payment/ })).toBeVisible();
+      await expect(review).not.toContainText('budget remaining');
+      await expect(adminAds.getByText('QA ad awaiting payment')).toHaveCount(0);
+      const select = adminAds.getByRole('combobox', { name: 'All statuses' });
+      await select.selectOption('AWAITING_PAYMENT');
+      await expect(adminAds.getByText('QA ad awaiting payment')).toBeVisible();
+      await expect(adminAds.getByText('QA ad awaiting review')).toHaveCount(0);
+      await expect(adminAds.getByRole('button', { name: /Approve/ })).toHaveCount(0);
+      for (const width of [320, 393]) {
+        await page.setViewportSize({ width, height: 600 });
+        await expect.poll(() => adminAds.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      }
+      await page.evaluate(() => { document.documentElement.style.fontSize = '150%'; });
+      await expect.poll(() => adminAds.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      // Never invoke approval/rejection or checkout.
+    } finally {
+      await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+      await adPrisma.ad.deleteMany({ where: { advertiserId: advertiser.user.id } });
+      await adPrisma.$disconnect();
+    }
+
     expect(failures, 'the console threw in the browser').toEqual([]);
     await context.close();
   });
