@@ -14,6 +14,7 @@ import Image from 'next/image';
 import { useSession } from 'next-auth/react';
 import dynamic from 'next/dynamic';
 import { usePlayerKeyboard } from '@/lib/usePlayerKeyboard';
+import { useDataSavingPlayback } from '@/lib/playback-data-saving';
 import { useI18n } from '@/components/I18nProvider';
 import { resolvePlaybackFailure } from '@/lib/player-recovery';
 import { TrackLyrics } from '@/components/TrackLyrics';
@@ -164,6 +165,7 @@ function shuffleAfter<T>(arr: T[], fromIndex: number): T[] {
 
 export function MediaPlayerProvider({ children }: { children: ReactNode }) {
   const { data: memberSession, status: memberSessionStatus } = useSession();
+  const dataSaving = useDataSavingPlayback();
   const memberId = memberSession?.user?.id;
   const [navigationRecovery, setNavigationRecovery] = useState<unknown>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -391,16 +393,17 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
        leaves the index at -1, and `queue[0]` is then the PREVIOUS queue's
        first track, which this element used to buffer in full with
        preload=auto, unasked, on the member's data plan (row 513). */
-    const nextUrl = currentIndex >= 0 ? queue[currentIndex + 1]?.url : undefined;
+    const nextUrl = dataSaving === false && currentIndex >= 0 ? queue[currentIndex + 1]?.url : undefined;
     if (nextUrl && resolveMediaUrl(nextUrl) !== pre.src) {
       pre.src = nextUrl;
       pre.preload = 'auto';
       pre.load();
-    } else if (!nextUrl) {
+    } else if (!nextUrl && pre.hasAttribute('src')) {
+      // Abort only speculation; the current audio element must never reload.
       pre.removeAttribute('src');
       pre.load();
     }
-  }, [currentIndex, queue]);
+  }, [currentIndex, queue, dataSaving]);
 
   // ── Media Session API ──────────────────────────────────────────────────────
   useEffect(() => {
@@ -409,7 +412,7 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: currentTrack.title,
       artist: currentTrack.artistName,
-      artwork: currentTrack.artworkUrl
+      artwork: dataSaving === false && currentTrack.artworkUrl
         ? [
             { src: currentTrack.artworkUrl, sizes: '512x512', type: 'image/jpeg' },
             { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
@@ -438,7 +441,7 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
       const a = audioRef.current;
       if (a) { a.currentTime = Math.max(0, a.currentTime - (d.seekOffset ?? 10)); setCurrentTime(a.currentTime); }
     });
-  }, [currentTrack]);
+  }, [currentTrack, dataSaving]);
 
   // ── Track history ──────────────────────────────────────────────────────────
   useEffect(() => {
@@ -880,8 +883,8 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
             would require the R2/CDN CORS headers to already be right, and
             without it the Web Audio API can never read these buffers (no
             waveforms, no visualisers). It is inert for same-origin media. */}
-        <audio crossOrigin="anonymous" preload="metadata" ref={audioRef} />
-        <audio crossOrigin="anonymous" preload="auto" ref={preloadRef} style={{ display: 'none' }} />
+        <audio crossOrigin="anonymous" preload={dataSaving === false || navigationRecovery ? 'metadata' : 'none'} ref={audioRef} />
+        <audio crossOrigin="anonymous" preload={dataSaving === false ? 'auto' : 'none'} ref={preloadRef} style={{ display: 'none' }} />
       </MediaPlayerClockCtx.Provider>
       </MediaPlayerStateCtx.Provider>
     </MediaPlayerStableCtx.Provider>
@@ -996,6 +999,7 @@ type DockPanel = 'queue' | 'history' | null;
  * the sheet it is a static block, so it is reachable for the first time.
  */
 export function SitePlayerDock() {
+  const dataSaving = useDataSavingPlayback();
   const { status: sessionStatus } = useSession();
   const { t } = useI18n();
   const { currentTime, duration, sleepRemainingSeconds } = useMediaPlayerClock();
@@ -1165,7 +1169,7 @@ export function SitePlayerDock() {
           type="button"
         >
           <span className="site-dock-art">
-            {currentTrack.artworkUrl
+            {dataSaving === false && currentTrack.artworkUrl
               ? <Image src={currentTrack.artworkUrl} alt="" fill sizes="44px" style={{ objectFit: 'cover' }} />
               : <span aria-hidden="true">{initial}</span>}
           </span>

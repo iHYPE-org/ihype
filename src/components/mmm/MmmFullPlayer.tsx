@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import type { MmmPlayerTrack } from '@/components/mmm/MmmShell';
 import { TrackLyrics } from '@/components/TrackLyrics';
 import { useI18n } from '@/components/I18nProvider';
+import { useDataSavingPlayback } from '@/lib/playback-data-saving';
 import './mmm-immersive-player.css';
 
 /** Everything the playlist-items endpoint needs to store a playable row. */
@@ -259,42 +260,59 @@ export function MmmFullPlayer({
   seekTo: (seconds: number) => void;
 }) {
   const { t } = useI18n();
+  const dataSaving = useDataSavingPlayback();
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const modeId = useId();
   type Mode = 'art' | 'lyrics' | 'queue' | 'videos';
   type ArtistVideo = { id: string; title: string; muxPlaybackId: string };
   const [mode, setMode] = useState<Mode>('art');
+  const [requestedCover, setRequestedCover] = useState<string | null>(null);
+  const [requestedVideoMediaId, setRequestedVideoMediaId] = useState<string | null>(null);
+  const [videoRead, setVideoRead] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle');
+  const [videoRetry, setVideoRetry] = useState(0);
   const [artistVideos, setArtistVideos] = useState<{ mediaId: string; clips: ArtistVideo[] } | null>(null);
   const [pendingVideo, setPendingVideo] = useState<ArtistVideo | null>(null);
   const [activeVideo, setActiveVideo] = useState<ArtistVideo | null>(null);
   const mediaId = addTarget?.mediaId ?? '';
   const clips = artistVideos?.mediaId === mediaId ? artistVideos.clips : [];
+  const validMediaId = /^0x[0-9a-f]{1,64}$/i.test(mediaId);
+  const showVideosTab = clips.length > 0 || (dataSaving === true && validMediaId) || (mode === 'videos' && validMediaId);
+  const shouldFetchVideos = open && validMediaId && (dataSaving === false || (dataSaving === true && requestedVideoMediaId === mediaId));
   const modes: { id: Mode; label: string }[] = [
     { id: 'art', label: t('mmmFullPlayer.cover', 'Cover') },
     { id: 'lyrics', label: t('trackLyrics.title', 'Lyrics') },
     { id: 'queue', label: t('mmmFullPlayer.upNext', 'Up next') },
-    ...(clips.length ? [{ id: 'videos' as const, label: t('mmmFullPlayer.artistVideos', 'Artist videos') }] : []),
+    ...(showVideosTab ? [{ id: 'videos' as const, label: t('mmmFullPlayer.artistVideos', 'Artist videos') }] : []),
   ];
 
-  // Only fetch bounded metadata for the loaded track when the full player
-  // is intentionally opened. The video's actual asset is not loaded until
-  // chosen; no persistent cache can outlive a creator unpublishing a clip.
+  // Standard mode keeps the existing bounded metadata on intentional player
+  // expansion; data-saving mode waits until the artist-videos tab is chosen.
+  // In either mode the Mux asset is not mounted until a clip is selected.
+  // No durable cache can outlive a creator unpublishing a clip.
   useEffect(() => {
-    if (!open || !/^0x[0-9a-f]{1,64}$/i.test(mediaId)) return;
+    if (!shouldFetchVideos) return;
     const controller = new AbortController();
+    setVideoRead('loading');
+    setArtistVideos(null);
     void fetch(`/api/media/${encodeURIComponent(mediaId)}/player-videos`, { signal: controller.signal, cache: 'no-store' })
-      .then(async response => response.ok ? response.json() as Promise<{ videos?: ArtistVideo[] }> : null)
+      .then(async response => {
+        if (!response.ok) throw new Error('video metadata');
+        return response.json() as Promise<{ videos?: ArtistVideo[] }>;
+      })
       .then(data => {
         if (!controller.signal.aborted) {
-          const clips = (data?.videos ?? []).filter(v => typeof v.muxPlaybackId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(v.muxPlaybackId));
+          const clips = (data.videos ?? []).filter(v => typeof v.muxPlaybackId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(v.muxPlaybackId));
           setArtistVideos({ mediaId, clips });
+          setVideoRead('ready');
         }
-      }).catch(() => {});
+      }).catch(() => { if (!controller.signal.aborted) setVideoRead('failed'); });
     return () => controller.abort();
-  }, [mediaId, open]);
+  }, [mediaId, shouldFetchVideos, videoRetry]);
 
   useEffect(() => {
+    setRequestedCover(null);
+    setRequestedVideoMediaId(null);
     setActiveVideo(null);
     setPendingVideo(null);
     setMode(previous => previous === 'videos' ? 'art' : previous);
@@ -312,6 +330,7 @@ export function MmmFullPlayer({
 
   const chooseMode = (next: Mode) => {
     setMode(next);
+    if (next === 'videos') setRequestedVideoMediaId(mediaId);
     if (next !== 'videos') { setActiveVideo(null); setPendingVideo(null); }
   };
 
@@ -406,17 +425,28 @@ export function MmmFullPlayer({
       <div className="mmm-full-scroll">
         <section aria-labelledby={`${modeId}-art-tab`} className="mmm-immersive-stage" id={`${modeId}-art-panel`} role="tabpanel" hidden={mode !== 'art'}>
           <span className="mmm-full-art">
-            {track.artworkUrl
+            {track.artworkUrl && (dataSaving === false || (mode === 'art' && requestedCover === track.artworkUrl))
               ? <img alt="" src={track.artworkUrl} />
               : <span aria-hidden="true">{track.initial}</span>}
           </span>
+          {dataSaving === true && track.artworkUrl && (
+            <button className="mmm-queue-row mmm-data-saving-action" type="button" onClick={() => setRequestedCover(value => value === track.artworkUrl ? null : (track.artworkUrl ?? null))}>
+              {requestedCover === track.artworkUrl ? t('mmmFullPlayer.hideCoverArt', 'Hide cover artwork') : t('mmmFullPlayer.loadCoverArt', 'Load cover artwork')}
+            </button>
+          )}
         </section>
         <section aria-labelledby={`${modeId}-lyrics-tab`} className="mmm-immersive-stage" id={`${modeId}-lyrics-panel`} role="tabpanel" hidden={mode !== 'lyrics'}>
           {mode === 'lyrics' && <TrackLyrics key={mediaId || track.title} mediaId={mediaId} currentTime={currentTime} onSeek={seekTo} showUnavailable immersive />}
         </section>
-        {clips.length > 0 && <section aria-labelledby={`${modeId}-videos-tab`} className="mmm-immersive-stage" id={`${modeId}-videos-panel`} role="tabpanel" hidden={mode !== 'videos'}>
+        {showVideosTab && <section aria-labelledby={`${modeId}-videos-tab`} className="mmm-immersive-stage" id={`${modeId}-videos-panel`} role="tabpanel" hidden={mode !== 'videos'}>
           {mode === 'videos' && <>
             <p className="mmm-full-meta">{t('mmmFullPlayer.artistVideoNote', 'Published videos from the artist, separate from this track.')}</p>
+            {videoRead === 'loading' && <p role="status" className="mmm-full-meta">{t('mmmFullPlayer.loading', 'Loading…')}</p>}
+            {videoRead === 'ready' && artistVideos?.mediaId === mediaId && clips.length === 0 && <p role="status" className="mmm-full-meta">{t('mmmFullPlayer.noArtistVideos', 'No published artist videos.')}</p>}
+            {videoRead === 'failed' && <>
+              <p role="status" className="mmm-full-meta">{t('mmmFullPlayer.artistVideoUnavailable', 'Artist videos could not be loaded.')}</p>
+              <button className="mmm-queue-row mmm-data-saving-action" type="button" onClick={() => setVideoRetry(value => value + 1)}>{t('mmmFullPlayer.retryArtistVideos', 'Try again')}</button>
+            </>}
             {pendingVideo && <p role="status" className="mmm-full-meta">{t('mmmFullPlayer.pausingAudio', 'Pausing music…')}</p>}
             {activeVideo && !playing && <iframe className="mmm-immersive-video" title={activeVideo.title}
               src={`https://player.mux.com/${encodeURIComponent(activeVideo.muxPlaybackId)}?autoplay=false`}

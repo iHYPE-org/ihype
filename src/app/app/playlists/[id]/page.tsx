@@ -5,6 +5,7 @@ import { db } from '@/lib/db';
 import { MmmMissing } from '@/components/mmm/MmmMissing';
 import { MmmPlayHere } from '@/components/mmm/MmmPlayHere';
 import { ReleasePlayButton } from '@/components/profile/ReleasePlayButton';
+import { hasPlayableRow } from '@/lib/mmm-play';
 import { getServerT } from '@/lib/i18n/server';
 
 export const dynamic = 'force-dynamic';
@@ -96,6 +97,7 @@ export default async function MmmPlaylistPage({ params }: { params: Promise<{ id
                   <span className="mmm-profile-show-main">
                     <span className="mmm-profile-show-title">{item.title}</span>
                     <span className="mmm-profile-show-where">{item.artistName}</span>
+                    {!hasPlayableRow(item) && <span className="mmm-profile-show-where">{t('mmmMusic.audioUnavailable', 'Audio unavailable')}</span>}
                   </span>
                 </Link>
                 {/* The row's own play key, playing it inside the whole list.

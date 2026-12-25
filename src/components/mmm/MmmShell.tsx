@@ -11,7 +11,7 @@ import { MmmGettingStarted } from '@/components/mmm/MmmGettingStarted';
 import { MmmPlayIntentProvider } from '@/components/mmm/MmmPlayIntent';
 import { MmmStationsProvider } from '@/components/mmm/MmmStations';
 import { useMediaPlayer, useMediaPlayerClock } from '@/components/GlobalMediaPlayer';
-import { defaultStationSlug, toQueue, type PlayableRow } from '@/lib/mmm-play';
+import { resolveDefaultStation, type PlayableRow, type StationChoice } from '@/lib/mmm-play';
 import { isMmmDetailPath, moduleForPath } from '@/lib/mmm-nav';
 import { formatHypeWait, hypeWaitUntil, HYPE_WINDOW_MS } from '@/lib/hype-window';
 import { resolvePick, splitQueue } from '@/lib/mmm-queue';
@@ -176,39 +176,41 @@ export function MmmShell({
   }, [currentTrack, playPrevious, seekTo]);
 
   /**
-   * The transport's last resort: turn the radio on.
-   *
-   * This is what makes play UNIVERSAL rather than per-surface. A registered
-   * intent (MmmPlayIntent.tsx) is better when the surface has one — on Discover
-   * "play" means the card on screen — but MAP, ME, a profile and a ticket have
-   * nothing to offer, and on those the joystick was inert. In a music app a
-   * transport that does nothing is a broken control, so when the surface offers
-   * nothing the dock starts a station instead.
-   *
-   * Which station is `defaultStationSlug`'s decision and it is deterministic:
-   * the same tap in the same place must start the same thing.
-   *
-   * Failures are swallowed on purpose. This runs from a tap on a control whose
-   * whole promise is "something will play"; there is no surface here to render
-   * an error into, and the honest outcome of a failed fetch is that nothing
-   * starts — which is what the member already had.
+   * Generic transport fallback only: never switch a specifically requested
+   * station. The compact pill is still absent when nothing is loaded; the
+   * Radio pane exposes the user-visible empty/error result of this same
+   * bounded resolver without adding idle chrome.
    */
+  const fallbackRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => fallbackRequest.current?.abort(), []);
+  useEffect(() => {
+    if (currentTrack) fallbackRequest.current?.abort();
+  }, [currentTrack]);
   const startRadio = useCallback(async () => {
+    if (currentTrack || fallbackRequest.current) return;
+    const controller = new AbortController();
+    fallbackRequest.current = controller;
+    const timeout = setTimeout(() => controller.abort(), 15_000);
     try {
-      const list = await fetch('/api/stations', { cache: 'no-store' });
+      const list = await fetch('/api/stations', { cache: 'no-store', signal: controller.signal });
       if (!list.ok) return;
-      const stations = ((await list.json()) as { stations?: { slug?: string | null }[] }).stations ?? [];
-      const slug = defaultStationSlug(stations);
-      if (!slug) return;
-      const response = await fetch(`/api/stations/${encodeURIComponent(slug)}/tracks`, { cache: 'no-store' });
-      if (!response.ok) return;
-      const queue = toQueue(((await response.json()) as { tracks?: PlayableRow[] }).tracks ?? []);
-      if (queue.length === 0) return;
-      playTrack(queue[0], queue);
+      const stations = ((await list.json()) as { stations?: StationChoice[] }).stations;
+      if (!Array.isArray(stations)) return;
+      const result = await resolveDefaultStation(stations, async (slug) => {
+        const response = await fetch(`/api/stations/${encodeURIComponent(slug)}/tracks`, { cache: 'no-store', signal: controller.signal });
+        if (!response.ok) throw new Error(String(response.status));
+        const rows = ((await response.json()) as { tracks?: PlayableRow[] }).tracks;
+        if (!Array.isArray(rows)) throw new Error('Invalid station response');
+        return rows;
+      });
+      if (!controller.signal.aborted && result.status === 'ready') playTrack(result.queue[0], result.queue);
     } catch {
-      // See above: nothing to report to, and nothing started.
+      // No idle chrome: the Radio pane has explicit result messages.
+    } finally {
+      clearTimeout(timeout);
+      if (fallbackRequest.current === controller) fallbackRequest.current = null;
     }
-  }, [playTrack]);
+  }, [currentTrack, playTrack]);
 
   /**
    * Queue and history are ONE list split at the current index — what follows is

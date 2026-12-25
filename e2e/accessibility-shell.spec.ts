@@ -67,6 +67,47 @@ async function settled(page: Page) {
 }
 
 test.describe('Accessibility — the signed-in shell', () => {
+  test('an overflowing desktop shelf with only known-empty stations is readable by keyboard without playing', async ({ page, context }) => {
+    await signIn(context);
+    await page.setViewportSize({ width: 820, height: 720 });
+    const catalog = await page.request.get('/api/stations');
+    expect(catalog.ok()).toBe(true);
+    const stations = (await catalog.json()).stations as { slug: string; trackCount: number | null }[];
+    // This early shard runs before playable fixtures. Do not stub the real
+    // catalog or weaken the test to pass with enabled descendants.
+    expect(stations).toHaveLength(8);
+    expect(stations.every(station => station.trackCount === 0)).toBe(true);
+    const stationRequests: string[] = [];
+    page.on('request', request => {
+      if (/^\/api\/stations\/[^/]+\/tracks$/.test(new URL(request.url()).pathname)) stationRequests.push(request.url());
+    });
+    await page.goto('/app/music/playlists');
+    await settled(page);
+    const shelf = page.locator('.mmm-auto-stations-desktop:visible .mmm-shelf');
+    await expect(shelf).toHaveCount(1);
+    const rail = shelf.getByRole('group', { name: 'Automatically assembled', exact: true });
+    await expect(rail).toHaveAttribute('data-overflow', 'true');
+    await expect(rail).toHaveAttribute('tabindex', '0');
+    const tiles = rail.getByRole('button');
+    await expect(tiles).toHaveCount(stations.length);
+    for (const tile of await tiles.all()) {
+      await expect(tile).toBeDisabled();
+      await expect(tile).toContainText('no playable tracks yet');
+    }
+    await shelf.getByRole('link', { name: 'Radio', exact: true }).focus();
+    await page.keyboard.press('Tab');
+    await expect(rail).toBeFocused();
+    const focusStyle = await rail.evaluate(el => ({ style: getComputedStyle(el).outlineStyle, width: getComputedStyle(el).outlineWidth }));
+    expect(focusStyle).toEqual({ style: 'solid', width: '2px' });
+    const initialPosition = await rail.evaluate(el => el.scrollLeft);
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => rail.evaluate(el => el.scrollLeft)).toBeGreaterThan(initialPosition);
+    await expect(rail).toBeFocused();
+    await tiles.first().evaluate((el: HTMLButtonElement) => el.click());
+    expect(stationRequests).toEqual([]);
+    await expect(page.locator('.mmm-mini:visible')).toHaveCount(0);
+  });
+
   for (const route of SHELL_ROUTES) {
     test(`${route} has no serious or critical axe violations`, async ({ page, context }) => {
       await signIn(context);

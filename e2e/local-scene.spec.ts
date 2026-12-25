@@ -144,3 +144,114 @@ test('station summaries and paginated music exclude released null and empty stor
     await prisma.$disconnect();
   }
 });
+
+test('cold radio offers the known playable station without silently choosing an empty filter', async ({ context, page }) => {
+  const key = Date.now().toString(36);
+  const seedFan = await applySessionCookie(context, `e2e-radio-seed-${key}@ihype.test`);
+  await seedPlayableStation({ fanUserId: seedFan.user.id, key: `cold-radio-${key}` });
+  await applySessionCookie(context, `e2e-radio-cold-${key}@ihype.test`, { profiles: [] });
+  await context.addInitScript(() => localStorage.setItem('ihype_cookie_consent', 'accepted'));
+  await page.setViewportSize({ width: 320, height: 600 });
+  const response = await page.request.get('/api/stations');
+  expect(response.ok()).toBe(true);
+  const { stations } = await response.json() as { stations: { slug: string; trackCount: number | null }[] };
+  expect(stations.find(station => station.slug === 'for-you')?.trackCount).toBe(0);
+  const first = stations.find(station => station.trackCount !== null && station.trackCount > 0);
+  expect(first).toBeDefined();
+  const requests: string[] = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (/^\/api\/stations\/[^/]+\/tracks$/.test(path)) requests.push(path);
+  });
+  await page.goto('/app/music/radio');
+  const category = page.getByRole('combobox', { name: 'Station category' });
+  await category.selectOption('history');
+  await expect(category).toHaveValue('history');
+  await expect(page.locator('.mmm-station:visible')).toHaveCount(0);
+  await expect(page.getByText(/For you fills as local artists upload/)).toBeVisible();
+  const start = page.getByRole('button', { name: 'Play available radio', exact: true });
+  await expect(start).toBeEnabled();
+  const box = await start.boundingBox();
+  expect(box!.height).toBeGreaterThanOrEqual(44);
+  expect(box!.width).toBeGreaterThanOrEqual(44);
+  expect(requests).toEqual([]);
+  await expect(page.locator('.mmm-mini:visible')).toHaveCount(0);
+  const tracks = page.waitForResponse(result => new URL(result.url()).pathname === `/api/stations/${first!.slug}/tracks`);
+  await start.click();
+  const read = await tracks;
+  expect(read.ok()).toBe(true);
+  const body = await read.json() as { tracks: { title: string; mediaUrl: string | null; adClipId?: string }[] };
+  const track = body.tracks.find(row => row.mediaUrl);
+  expect(track).toBeDefined();
+  expect(track!.adClipId).toBeFalsy();
+  await expect(page.locator('.mmm-mini:visible .mmm-mini-title')).toHaveText(track!.title);
+  expect(requests).toEqual([`/api/stations/${first!.slug}/tracks`]);
+  await expect(category).toHaveValue('history');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
+test('charts and recommendations omit metadata-only tracks while saved membership stays readable', async ({ context, page }) => {
+  const stamp = Date.now().toString(36);
+  const viewer = await applySessionCookie(context, `e2e-playable-catalog-${stamp}@ihype.test`);
+  const key = `playable-catalog-${stamp}`;
+  const seeded = await seedPlayableStation({ fanUserId: viewer.user.id, key });
+  const neighbourSlug = `e2e-station-${key}-neighbour`;
+  const genre = `E2E catalog ${stamp}`;
+  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+  try {
+    const artist = await prisma.profile.update({ where: { slug: seeded.artistSlug }, data: { genres: [genre] } });
+    const neighbour = await prisma.profile.update({ where: { slug: neighbourSlug }, data: { genres: [genre] } });
+    const blankTitle = `E2E unavailable audio ${stamp}`;
+    const rows = await Promise.all([null, ''].map((storageUrl, index) => prisma.artistMediaAsset.create({
+      data: {
+        hexId: `0x-playable-catalog-${stamp}-${index}`,
+        profileId: artist.id, title: `${blankTitle} ${index}`,
+        originalFileName: 'metadata-only.wav', mimeType: 'audio/wav',
+        fileSizeBytes: 0, storageUrl, isPublished: true,
+      },
+    })));
+    await prisma.seed.createMany({ data: rows.map(row => ({ userId: viewer.user.id, mediaId: row.id, action: 'hype' })) });
+    // Metadata-only newer row must never mask this neighbour's genuine earlier release.
+    await prisma.artistMediaAsset.create({
+      data: {
+        hexId: `0x-playable-neighbour-${stamp}`, profileId: neighbour.id,
+        title: `E2E neighbour unavailable ${stamp}`, originalFileName: 'metadata-only.wav',
+        mimeType: 'audio/wav', fileSizeBytes: 0, storageUrl: '', isPublished: true,
+        createdAt: new Date(Date.now() + 1000),
+      },
+    });
+    await prisma.fanFavoriteMedia.create({ data: {
+      userId: viewer.user.id, mediaId: rows[1].hexId, title: blankTitle, artistName: artist.name, url: '',
+    } });
+    await prisma.fanPlaylistItem.create({ data: {
+      playlistId: seeded.playlistId, mediaId: rows[1].hexId, title: blankTitle, artistName: artist.name, url: '', position: 1,
+    } });
+    const chartRead = await page.request.get(`/api/charts?dataset=genre&genre=${encodeURIComponent(genre)}`);
+    expect(chartRead.ok()).toBe(true);
+    const chart = await chartRead.json();
+    expect(chart.genres).toContain(genre);
+    expect(chart.rows).toEqual([expect.objectContaining({ title: seeded.title })]);
+    const recommendRead = await page.request.get('/api/recommend');
+    expect(recommendRead.ok()).toBe(true);
+    const recommended = await recommendRead.json();
+    expect(recommended.ready).toBe(true);
+    expect(recommended.tracks).toContainEqual(expect.objectContaining({ artistSlug: neighbourSlug, title: seeded.neighbourTitle }));
+    expect(recommended.tracks.every((row: { mediaUrl: string | null }) => Boolean(row.mediaUrl))).toBe(true);
+    await context.addInitScript(() => localStorage.setItem('ihype_cookie_consent', 'accepted'));
+    await page.setViewportSize({ width: 320, height: 600 });
+    await page.goto('/app/music/playlists');
+    const liked = page.locator('.mmm-row:visible').filter({ hasText: blankTitle });
+    await expect(liked).toHaveCount(1);
+    await expect(liked).toContainText('Audio unavailable');
+    await expect(liked).not.toHaveRole('button');
+    await expect(page.locator('.mmm-mini:visible')).toHaveCount(0);
+    await page.goto(`/app/playlists/${seeded.playlistId}`);
+    await expect(page.getByText('Audio unavailable', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: new RegExp('Play ' + blankTitle) })).toHaveCount(0);
+    await page.getByRole('button', { name: new RegExp('Play ' + seeded.title) }).click();
+    await expect(page.locator('.mmm-mini:visible .mmm-mini-title')).toHaveText(seeded.title);
+    await expect(page.locator('.mmm-playlist-items li')).toHaveCount(2);
+  } finally {
+    await prisma.$disconnect();
+  }
+});

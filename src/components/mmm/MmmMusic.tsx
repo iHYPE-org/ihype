@@ -7,7 +7,7 @@ import { useMediaPlayer, useMediaPlayerClock } from '@/components/GlobalMediaPla
 import { useRouter } from 'next/navigation';
 import { useRegisterPlayIntent, useRegisterQueue } from '@/components/mmm/MmmPlayIntent';
 import { ReleasePlayButton } from '@/components/profile/ReleasePlayButton';
-import { toQueue, type PlayableRow } from '@/lib/mmm-play';
+import { defaultStationSlug, firstFilterStationSlug, firstPlayableRows, hasPlayableRow, resolveDefaultStation, toQueue, type PlayableRow } from '@/lib/mmm-play';
 import { MmmShelf } from '@/components/mmm/MmmShelf';
 import { MmmSeedDeck, type MmmSeedItem } from './MmmSeedDeck';
 import type { StationSummary } from '@/app/api/stations/route';
@@ -680,39 +680,67 @@ function RadioTab() {
      render do the wording without putting `t` in the callback's deps. */
   const [stationError, setStationError] = useState<{ title: string; reason: 'empty' | 'failed' } | null>(null);
   const { playTrack } = useMediaPlayer();
+  const stationRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => { stationRequest.current?.abort(); stationRequest.current = null; }, []);
   const { status, data } = useJson<StationSummary[]>(
     '/api/stations',
     (payload) => (payload as { stations?: StationSummary[] }).stations ?? [],
   );
 
-  const openStation = useCallback(
-    async (slug: string, title: string) => {
-      setPendingStation(slug);
-      setStationError(null);
-      try {
-        const response = await fetch(`/api/stations/${encodeURIComponent(slug)}/tracks`, {
-          cache: 'no-store',
-        });
-        if (!response.ok) throw new Error(String(response.status));
-        const payload = (await response.json()) as { tracks?: StationTrackRow[] };
-        /* `toQueue` is this mapping, moved to src/lib/mmm-play.ts so the chart,
-           the recommended list and the dock's radio fallback share it — and
-           share the filter that matters, which drops a row with no stored
-           audio rather than stalling the player on a dead entry. */
-        const queue = toQueue(payload.tracks ?? []);
-        if (queue.length === 0) {
-          setStationError({ title, reason: 'empty' });
-          return;
-        }
-        playTrack(queue[0], queue);
-      } catch {
-        setStationError({ title, reason: 'failed' });
-      } finally {
+  const readStation = useCallback(async (slug: string, signal: AbortSignal) => {
+    const response = await fetch(`/api/stations/${encodeURIComponent(slug)}/tracks`, { cache: 'no-store', signal });
+    if (!response.ok) throw new Error(String(response.status));
+    const payload = await response.json() as { tracks?: StationTrackRow[] };
+    if (!Array.isArray(payload.tracks)) throw new Error('Invalid station tracks');
+    return payload.tracks;
+  }, []);
+
+  const openStation = useCallback(async (slug: string, title: string) => {
+    stationRequest.current?.abort();
+    const request = new AbortController();
+    stationRequest.current = request;
+    const timer = setTimeout(() => request.abort(), 15000);
+    setPendingStation(slug);
+    setStationError(null);
+    try {
+      const queue = toQueue(await readStation(slug, request.signal));
+      if (request.signal.aborted) throw new Error('Station request ended');
+      if (!queue.length) setStationError({ title, reason: 'empty' });
+      else if (queue[0].adClipId) setStationError({ title, reason: 'failed' });
+      else playTrack(queue[0], queue);
+    } catch {
+      if (stationRequest.current === request) setStationError({ title, reason: 'failed' });
+    } finally {
+      clearTimeout(timer);
+      if (stationRequest.current === request) {
+        stationRequest.current = null;
         setPendingStation(null);
       }
-    },
-    [playTrack],
-  );
+    }
+  }, [playTrack, readStation]);
+
+  const startAvailableRadio = async () => {
+    stationRequest.current?.abort();
+    const request = new AbortController();
+    stationRequest.current = request;
+    const timer = setTimeout(() => request.abort(), 15000);
+    setPendingStation('available-radio');
+    setStationError(null);
+    const title = t('mmmMusic.radio', 'Radio');
+    try {
+      const result = await resolveDefaultStation(data ?? [], slug => readStation(slug, request.signal));
+      if (stationRequest.current !== request) return;
+      if (request.signal.aborted || result.status === 'unavailable') setStationError({ title, reason: 'failed' });
+      else if (result.status === 'empty') setStationError({ title, reason: 'empty' });
+      else playTrack(result.queue[0], result.queue);
+    } finally {
+      clearTimeout(timer);
+      if (stationRequest.current === request) {
+        stationRequest.current = null;
+        setPendingStation(null);
+      }
+    }
+  };
 
   /* The station the joystick starts here. The first in the CURRENT filter, not
      the first overall: the filter is what the member is looking at, so a tap
@@ -722,7 +750,7 @@ function RadioTab() {
      fallback. */
   const filtered = (data ?? []).filter((station) =>
     (RADIO_FILTERS.find((entry) => entry.id === filter) ?? RADIO_FILTERS[0]).kinds.includes(station.kind));
-  const firstStation = filtered[0];
+  const firstStation = filtered.find(station => station.slug === firstFilterStationSlug(filtered));
   useRegisterPlayIntent(useCallback(
     () => { if (firstStation) void openStation(firstStation.slug, firstStation.title); },
     [firstStation, openStation],
@@ -777,7 +805,7 @@ function RadioTab() {
         ))}
       </div>
       {stationError && (
-        <p className="mmm-me-note">
+        <p className="mmm-me-note" role="status">
           {stationError.reason === 'empty'
             ? `${stationError.title} — ${t('mmmMusic.stationEmpty', 'no playable tracks yet.')}`
             : `${stationError.title} — ${t('mmmMusic.stationFailed', 'could not be loaded. Try another station.')}`}
@@ -790,6 +818,14 @@ function RadioTab() {
       {/* Every station in the filter is waiting: ONE plate carrying the
           sentence, never an empty list above a note. */}
       {inFilter.length > 0 && stations.length === 0 && <Empty>{waitingLine}</Empty>}
+      {!defaultStationSlug(inFilter) && firstFilterStationSlug(all) && (
+        <button className="mmm-row mmm-card" type="button" style={{ minHeight: 48, width: '100%', marginBlock: 8 }}
+          disabled={pendingStation !== null} aria-busy={pendingStation === 'available-radio'}
+          onClick={() => void startAvailableRadio()}>
+          <span aria-hidden="true" className="mmm-station-art">▶︎</span>
+          <span className="mmm-row-title">{t('mmmMusic.playAvailableRadio', 'Play available radio')}</span>
+        </button>
+      )}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
       {stations.map((station) => (
         <button
@@ -861,7 +897,8 @@ function RecommendedTab() {
      button never sits inside an anchor, and it plays the row inside the whole
      list so the mini player's next/previous mean something. The registration
      stays for the mini player's key once something is loaded. */
-  useRegisterQueue(data?.tracks ?? []);
+  const tracks = (data?.tracks ?? []).filter(hasPlayableRow);
+  useRegisterQueue(tracks);
 
   if (status === 'loading') return <Loading />;
   if (status === 'error') return <Empty>{t('mmmMusic.recommendUnavailable', 'Recommendations are unavailable right now.')}</Empty>;
@@ -872,7 +909,6 @@ function RecommendedTab() {
       </Empty>
     );
   }
-  const tracks = data.tracks;
   if (tracks.length === 0) {
     return <Empty>{t('mmmMusic.recommendNothingNew', 'Nothing to recommend yet beyond what you already know. Check back as more artists release music.')}</Empty>;
   }
@@ -1002,7 +1038,7 @@ function ChartsTab() {
     };
   });
 
-  const rows = data?.rows ?? [];
+  const rows = (data?.rows ?? []).filter(hasPlayableRow);
   // The chart from number one down. Rows stay links to the artist, as drawn.
   useRegisterQueue(rows);
 
@@ -1187,6 +1223,18 @@ function TrackRow({ row, active, playing, onPlay }: {
   row: FavoriteRow; active: boolean; playing: boolean; onPlay: () => void;
 }) {
   const { t } = useI18n();
+  if (!hasPlayableRow({ mediaId: row.mediaId, url: row.url })) {
+    return (
+      <div className="mmm-row" style={{ display: 'flex', width: '100%', textAlign: 'left' }}>
+        <span aria-hidden="true" style={{ width: 22 }}>–</span>
+        <span style={{ flex: 1, minWidth: 0 }}>
+          <span className="mmm-row-title" style={{ display: 'block' }}>{row.title}</span>
+          <span className="mmm-row-sub" style={{ display: 'block' }}>{row.artistName}</span>
+          <span className="mmm-row-sub" style={{ display: 'block' }}>{t('mmmMusic.audioUnavailable', 'Audio unavailable')}</span>
+        </span>
+      </div>
+    );
+  }
   return (
     <button
       aria-label={active && playing
@@ -1451,7 +1499,7 @@ function PlaylistsTab() {
   /* The joystick starts the liked tracks — the top section, and the one a member
      is most likely to mean by "play" here. Falls back to the first playlist when
      nothing is liked yet, which is what this tab registered before. */
-  useRegisterQueue(playableTracks.length > 0 ? playableTracks : ((lists ?? [])[0]?.items ?? []));
+  useRegisterQueue(firstPlayableRows([playableTracks, ...(lists ?? []).map(list => list.items ?? [])]));
 
   const playFrom = (index: number) => {
     const queue = toQueue(playableTracks);
@@ -1467,7 +1515,7 @@ function PlaylistsTab() {
      its tracks only exist as the answer to a request. Nothing is registered for
      the joystick from here — tapping the row IS the request. */
   const playStation = async (station: StationRow) => {
-    if (stationRequest.current) return;
+    if (stationRequest.current || station.trackCount === 0) return;
     stationRequest.current = true;
     setPendingStation(station.slug);
     setStationError(null);
@@ -1475,7 +1523,9 @@ function PlaylistsTab() {
       const response = await fetch(`/api/stations/${encodeURIComponent(station.slug)}/tracks?limit=40`, { cache: 'no-store' });
       if (!response.ok) throw new Error(String(response.status));
       const payload = await response.json() as { tracks?: StationTrackRow[] };
-      const queue = toQueue(payload.tracks ?? []);
+      if (!Array.isArray(payload.tracks)) throw new Error('Invalid station tracks');
+      const queue = toQueue(payload.tracks);
+      if (queue[0]?.adClipId) throw new Error('Station has no opening music');
       if (queue.length > 0) playTrack(queue[0], queue);
       else setStationError({ slug: station.slug, title: station.title, reason: 'empty' });
     } catch {
@@ -1611,8 +1661,9 @@ function PlaylistsTab() {
             <MmmShelf count={stationRows.length} heading={t('mmmMusic.automaticallyAssembled', 'Automatically assembled')}
               seeAll="/app/music/radio" seeAllLabel={t('mmmMusic.radio', 'Radio')}
               tiles={stationRows.map(station => ({
-                id: station.slug, title: station.title, sub: station.subtitle,
-                actionLabel: t('mmmMusic.play', 'Play'), onSelect: () => void playStation(station),
+                id: station.slug, title: station.title, sub: station.trackCount === 0 ? t('mmmMusic.stationEmpty', 'no playable tracks yet.') : station.subtitle,
+                disabled: station.trackCount === 0,
+                actionLabel: station.trackCount === 0 ? undefined : t('mmmMusic.play', 'Play'), onSelect: () => void playStation(station),
               }))}
             />
           </div>
@@ -1623,11 +1674,11 @@ function PlaylistsTab() {
             </header>
             {stationRows.map(station => (
               <div key={station.slug}>
-                <button className="mmm-auto-station-row" type="button" aria-disabled={pendingStation !== null} aria-busy={pendingStation === station.slug}
+                <button className="mmm-auto-station-row" type="button" disabled={station.trackCount === 0} aria-disabled={pendingStation !== null || station.trackCount === 0} aria-busy={pendingStation === station.slug}
                   onClick={() => void playStation(station)}>
-                  <span className="sr-only">{t('mmmMusic.play', 'Play')}{' '}</span>
-                  <span className="mmm-auto-station-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7Z" /></svg></span>
-                  <span className="mmm-auto-station-main"><strong>{station.title}</strong><span>{station.subtitle}</span></span>
+                  {station.trackCount !== 0 && <span className="sr-only">{t('mmmMusic.play', 'Play')}{' '}</span>}
+                  <span className="mmm-auto-station-icon" aria-hidden="true">{station.trackCount === 0 ? '–' : <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7Z" /></svg>}</span>
+                  <span className="mmm-auto-station-main"><strong>{station.title}</strong><span>{station.trackCount === 0 ? t('mmmMusic.stationEmpty', 'no playable tracks yet.') : station.subtitle}</span></span>
                 </button>
                 {stationError?.slug === station.slug && <p className="mmm-playlist-error" role="status">{stationErrorText}</p>}
               </div>

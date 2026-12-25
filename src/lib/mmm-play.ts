@@ -66,12 +66,26 @@ export type PlayableRow = {
  * agree. `mediaId` carries the same value: the impression and listen endpoints
  * key on it.
  */
+function nonblank(value: string | null | undefined): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+/** The stored row can start a queue; this never probes or invents audio. */
+export function hasPlayableRow(row: PlayableRow): boolean {
+  return Boolean((nonblank(row.mediaUrl) || nonblank(row.url)) && (nonblank(row.hexId) || nonblank(row.mediaId) || nonblank(row.id)));
+}
+
+/** Prefer the first list that actually contains a playable row, not the first nonempty list. */
+export function firstPlayableRows(lists: readonly (readonly PlayableRow[])[]): readonly PlayableRow[] {
+  return lists.find((rows) => rows.some(hasPlayableRow)) ?? [];
+}
+
 export function toQueue(rows: readonly PlayableRow[]): MediaTrack[] {
   const queue: MediaTrack[] = [];
   for (const row of rows) {
-    const url = row.mediaUrl || row.url;
+    const url = nonblank(row.mediaUrl) || nonblank(row.url);
     if (!url) continue;
-    const id = row.hexId || row.mediaId || row.id;
+    const id = nonblank(row.hexId) || nonblank(row.mediaId) || nonblank(row.id);
     if (!id) continue;
     const adClipId = row.adClipId ?? null;
     queue.push({
@@ -96,19 +110,71 @@ export function toQueue(rows: readonly PlayableRow[]): MediaTrack[] {
   return queue;
 }
 
+export type StationChoice = { slug?: string | null; trackCount?: number | null };
+
+/** Retain catalog order, prefer real positive counts; unknown is not positive. */
+function stationChoices(stations: readonly StationChoice[]): { confirmed: string[]; unknown: string[] } {
+  const confirmed: string[] = [];
+  const unknown: string[] = [];
+  const used = new Set<string>();
+  const positive = (station: StationChoice) =>
+    typeof station.trackCount === 'number' && Number.isInteger(station.trackCount) && station.trackCount > 0;
+  for (const station of stations) {
+    const slug = nonblank(station.slug);
+    if (!slug || used.has(slug) || !positive(station)) continue;
+    used.add(slug);
+    confirmed.push(slug);
+  }
+  for (const station of stations) {
+    const slug = nonblank(station.slug);
+    if (!slug || used.has(slug) || station.trackCount != null) continue;
+    used.add(slug);
+    unknown.push(slug);
+  }
+  return { confirmed, unknown };
+}
+
+/** The deterministic first station with a real positive count, never an empty or unknown one. */
+export function defaultStationSlug(stations: readonly StationChoice[]): string | null {
+  return stationChoices(stations).confirmed[0] ?? null;
+}
+
+/** For an explicit FILTER intent only, an unreadable count may be tried once. */
+export function firstFilterStationSlug(stations: readonly StationChoice[]): string | null {
+  const { confirmed, unknown } = stationChoices(stations);
+  return confirmed[0] ?? unknown[0] ?? null;
+}
+
+export const DEFAULT_STATION_ATTEMPTS = 3;
+export type DefaultStationResult =
+  | { status: 'ready'; slug: string; queue: MediaTrack[] }
+  | { status: 'empty' }
+  | { status: 'unavailable' };
+
 /**
- * The station the transport falls back to when the surface offers nothing.
- *
- * Deterministic on purpose: the same tap in the same place must start the same
- * thing, so this is the first station in the endpoint's own order rather than a
- * random pick. The endpoint orders them itself, and its first entry is the
- * broadest — which is what "just play something" wants.
- *
- * Returns null for an empty list rather than throwing: no stations is a real
- * state on a new install, and the caller's job is then to leave the transport
- * alone rather than to fail.
+ * Last-resort "start available radio", not an explicit station request.
+ * Positive counts are tried first in catalog order; a count may have changed
+ * by the time we resolve the tracks. Probe at most one unknown count and three
+ * total stations, sequentially, only on this deliberate action. A failed read
+ * or untried possibility is unavailable, never "no music". Keep the server's
+ * queue order and ad receipt intact; an ad alone isn't a station to start.
  */
-export function defaultStationSlug(stations: readonly { slug?: string | null }[]): string | null {
-  for (const station of stations) if (station.slug) return station.slug;
-  return null;
+export async function resolveDefaultStation(
+  stations: readonly StationChoice[],
+  read: (slug: string) => Promise<readonly PlayableRow[]>,
+): Promise<DefaultStationResult> {
+  const { confirmed, unknown } = stationChoices(stations);
+  const candidates = [...confirmed, ...unknown.slice(0, 1)].slice(0, DEFAULT_STATION_ATTEMPTS);
+  let unreadable = candidates.length < confirmed.length + unknown.length || stations.some(station =>
+    station.trackCount != null && (!Number.isInteger(station.trackCount) || station.trackCount < 0));
+  for (const slug of candidates) {
+    try {
+      const queue = toQueue(await read(slug));
+      if (queue.length > 0 && !queue[0].adClipId) return { status: 'ready', slug, queue };
+      if (queue.length > 0) unreadable = true;
+    } catch {
+      unreadable = true;
+    }
+  }
+  return { status: unreadable ? 'unavailable' : 'empty' };
 }

@@ -2,6 +2,7 @@
 
 import { useCallback, useRef } from 'react';
 import { usePlayIntent } from '@/components/mmm/MmmPlayIntent';
+import { useDataSavingPlayback } from '@/lib/playback-data-saving';
 import { useI18n } from '@/components/I18nProvider';
 
 /**
@@ -109,6 +110,7 @@ export function MmmNowPlaying({
   track: MmmNowPlayingTrack | null;
 }) {
   const { t } = useI18n();
+  const dataSaving = useDataSavingPlayback();
 
   /* Pause the current track, start what this surface offers, or turn the radio
      on — in that order. See MmmPlayIntent.tsx for why the registration is a
@@ -157,7 +159,7 @@ export function MmmNowPlaying({
         type="button"
       >
         <span className="mmm-mini-art">
-          {track.artworkUrl
+          {dataSaving === false && track.artworkUrl
             ? <img alt="" src={track.artworkUrl} />
             : <span aria-hidden="true">{track.initial}</span>}
         </span>

@@ -1,5 +1,8 @@
 import { test, expect } from '@playwright/test';
-import { canSeedSession, seedSessionCookie, sessionCookieName } from './fixtures/session';
+import { createHash } from 'node:crypto';
+import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { canSeedSession, databaseUrl, seedPlayableStation, seedSessionCookie, sessionCookieName } from './fixtures/session';
 
 // Passkey registration + discoverable-credential sign-in, using Chromium's
 // built-in CDP WebAuthn virtual authenticator (no real hardware key or
@@ -96,4 +99,223 @@ test.describe('Passkey registration and sign-in', () => {
 
     await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId });
   });
+});
+
+
+/** New member, not a minted session: exercise the actual first-passkey signup
+ * before using the real cookie for discovery, playback, HYPE and show details.
+ * Chromium/CDP is a synthetic authenticator; the phone rehearsal is separate.
+ * The other fixture account owns the scene, never the newly registered fan.
+ */
+test('a fresh passkey member can discover, play, HYPE, find a show and sign back in', async ({ page, context }, testInfo) => {
+  test.skip(!canSeedSession(), 'Needs an isolated Workerd scratch database and auth secret.');
+  test.setTimeout(120_000);
+
+  // Fail closed before creating anything. The existing Workerd runner supplies
+  // the localhost URL and documented always-pass TEST Turnstile key.
+  const base = new URL(process.env.PLAYWRIGHT_BASE_URL ?? 'http://invalid.invalid');
+  const scratch = new URL(process.env.E2E_WORKERD_DATABASE_URL ?? 'postgresql://invalid.invalid');
+  const loopback = new Set(['localhost', '127.0.0.1', '[::1]']);
+  expect(base.protocol).toBe('http:');
+  expect(loopback.has(base.hostname) && loopback.has(scratch.hostname)).toBe(true);
+  expect(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY).toBe('1x00000000000000000000AA');
+  for (const name of ['STRIPE_SECRET_KEY', 'STRIPE_TEST_SECRET_KEY', 'RESEND_API_KEY', 'MUX_TOKEN_ID', 'MUX_TOKEN_SECRET', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'ACRCLOUD_ACCESS_KEY', 'OPENAI_API_KEY']) {
+    expect(Boolean(process.env[name]), 'Provider credential must be absent: ' + name).toBe(false);
+  }
+
+  const stamp = Date.now().toString(36) + '-' + testInfo.retry;
+  const city = 'QA Scene ' + stamp;
+  const showTitle = 'QA launch show ' + stamp;
+  const showSlug = 'qa-launch-show-' + stamp;
+  const nextTitle = 'QA queue chime ' + stamp;
+  const fixture = await seedSessionCookie('qa-scene-' + stamp + '@ihype.test', {
+    profiles: [{ type: 'VENUE', name: 'QA launch venue ' + stamp, verified: true }],
+  });
+  const music = await seedPlayableStation({ fanUserId: fixture.user.id, key: 'launch-' + stamp });
+  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+  let artistId: string;
+  try {
+    const artist = await db.profile.update({
+      where: { slug: music.artistSlug },
+      data: { city, stateRegion: 'ME', country: 'US', discoverable: true, verificationStatus: 'VERIFIED' },
+      select: { id: true },
+    });
+    artistId = artist.id;
+    await db.profile.update({
+      where: { id: fixture.profiles[0].id },
+      data: { city, stateRegion: 'ME', country: 'US', discoverable: true },
+    });
+    const track = await db.artistMediaAsset.update({
+      where: { hexId: music.trackHexId },
+      data: { sortOrder: 0, createdAt: new Date() },
+      select: { storageUrl: true },
+    });
+    // The checked-in one-second signal chime, not a new upload or vendor asset.
+    expect(track.storageUrl).toBe(new URL('/audio/samples/signal-chime.wav', base).href);
+    await db.artistMediaAsset.create({
+      data: {
+        hexId: '0x' + createHash('sha256').update('qa-launch-next-' + stamp).digest('hex').slice(0, 32),
+        title: nextTitle, originalFileName: 'signal-chime.wav', mimeType: 'audio/wav',
+        fileSizeBytes: 1024, storageUrl: track.storageUrl, isPublished: true,
+        sortOrder: 1, profileId: artistId,
+      },
+    });
+    await db.show.create({
+      data: {
+        slug: showSlug, title: showTitle, startsAt: new Date(Date.now() + 3_600_000),
+        timeZone: 'America/New_York', status: 'SCHEDULED', isTicketed: false,
+        creatorId: fixture.user.id, venueProfileId: fixture.profiles[0].id,
+        headlinerProfileId: artistId, moderationStatus: 'APPROVED', tags: [],
+      },
+    });
+  } finally {
+    await db.$disconnect();
+  }
+
+  // Only the loopback app and the already-configured TEST Turnstile widget
+  // may receive browser traffic. No remote assets or payment/email flows.
+  // Supply the synthetic broad city on same-origin scratch requests from the
+  // start (including Next Link prefetch), never to the Turnstile frame. No
+  // fake GPS or persisted location on the new member. Existing radius tests
+  // separately prove neighboring towns and missing geography.
+  await context.route('**/*', (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin === base.origin) {
+      return route.continue({ headers: {
+        ...request.headers(), 'cf-ipcity': city, 'cf-region-code': 'ME', 'cf-ipcountry': 'US',
+      } });
+    }
+    return url.origin === 'https://challenges.cloudflare.com' ? route.continue() : route.abort();
+  });
+  await context.addInitScript(() => {
+    localStorage.setItem('ihype_cookie_consent', 'accepted');
+    // Existing short scratch chime naturally ends quickly; repeat is a
+    // test-only preference so the real audio/queue assertions are not races.
+    localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+  });
+  await page.setViewportSize({ width: 393, height: 852 });
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('WebAuthn.enable');
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2', transport: 'internal', hasResidentKey: true,
+      hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true,
+    },
+  });
+  try {
+    await page.goto('/');
+    const entry = page.locator('.fan-entry:visible');
+    await entry.getByRole('button', { name: 'Account', exact: true }).click();
+    await entry.getByRole('link', { name: 'Sign Up to Join', exact: true }).click();
+    await expect(page).toHaveURL(/\/register(?:[?#]|$)/);
+    await page.getByRole('tab', { name: /^Passkey/ }).click();
+    await page.getByRole('checkbox', { name: /13 years/ }).check();
+    // Wait for the real test widget's form token, without writing one or
+    // intercepting a verification response. No repeated registration.
+    await expect(page.locator('input[name="cf-turnstile-response"]')).toHaveValue(/.+/, { timeout: 25_000 });
+    const registered = page.waitForResponse(r => new URL(r.url()).pathname === '/api/register' && r.request().method() === 'POST');
+    const verified = page.waitForResponse(r => new URL(r.url()).pathname === '/api/auth/passkey/register-first' && r.request().method() === 'POST');
+    await page.getByRole('button', { name: 'Create account with passkey' }).click();
+    const account = await registered;
+    expect(account.ok()).toBe(true);
+    const registeredId: string = (await account.json()).id;
+    expect(registeredId).toBeTruthy();
+    expect((await verified).ok()).toBe(true);
+    await page.waitForURL(url => url.pathname === '/app/map' || url.pathname === '/welcome', { timeout: 20_000 });
+    const session = await page.request.get('/api/auth/session');
+    expect(session.ok()).toBe(true);
+    expect((await session.json()).user.id).toBe(registeredId);
+    expect(registeredId).not.toBe(fixture.user.id);
+
+    // The passkey route currently returns the map; if the product presents
+    // Welcome instead, exit through the actual fan CTA rather than bypassing
+    // first-run UI. In both cases the real header Listen link opens Discover.
+    if (new URL(page.url()).pathname === '/welcome') {
+      await page.getByRole('link', { name: /Start listening/ }).click();
+      await expect(page).toHaveURL(/\/app\/map(?:[?#]|$)/);
+    }
+    const nav = page.locator('.adaptive-site-header .site-nav-links');
+    await nav.getByRole('link', { name: 'Listen', exact: true }).click();
+    await expect(page).toHaveURL(/\/app\/music\/discover(?:[?#]|$)/);
+    const scene = page.getByRole('region', { name: 'Your local scene' });
+    await expect(scene.getByText(/city only, wider location unavailable/)).toBeVisible();
+    const localArtist = scene.locator('a[href="/app/artists/' + music.artistSlug + '"]');
+    await expect(localArtist).toBeVisible();
+    await localArtist.click();
+    await expect(page).toHaveURL(new RegExp('/app/artists/' + music.artistSlug + '$'));
+    const actions = page.locator('.profile-quick-actions:visible');
+    await expect(page.locator('.mmm-mini:visible')).toHaveCount(0);
+    await actions.getByRole('button', { name: 'Play ' + music.title, exact: true }).click();
+    const mini = page.locator('.mmm-mini:visible');
+    await expect(mini.locator('.mmm-mini-title')).toHaveText(music.title);
+    const audio = page.locator('audio').first();
+    await expect.poll(() => audio.evaluate(el => !(el as HTMLAudioElement).paused && (el as HTMLAudioElement).readyState >= 2)).toBe(true);
+    await mini.locator('.mmm-mini-open').click();
+    const full = page.getByRole('dialog', { name: 'Now playing' });
+    await expect(full).toBeVisible();
+    await full.getByRole('tab', { name: /Up next/ }).click();
+    await expect(full.getByRole('region', { name: 'Up next' }).getByText(nextTitle, { exact: true })).toBeVisible();
+
+    const hype = full.locator('.mmm-full-hype');
+    await expect(hype).toHaveAttribute('aria-pressed', 'false');
+    await expect(hype).toBeEnabled();
+    const spent = page.waitForResponse(r => new URL(r.url()).pathname === '/api/hype' && r.request().method() === 'POST');
+    await hype.click();
+    expect((await spent).ok()).toBe(true);
+    await expect(hype).toHaveAttribute('aria-pressed', 'true');
+    await expect(hype).toBeDisabled();
+    await full.getByRole('button', { name: 'Shrink back to the mini player' }).click();
+    await expect(full).toBeHidden();
+    await expect(mini.locator('.mmm-mini-title')).toHaveText(music.title);
+    await actions.getByText('Upcoming shows', { exact: true }).click();
+    await actions.getByRole('link', { name: new RegExp(showTitle) }).click();
+    await expect(page).toHaveURL(new RegExp('/app/shows/' + showSlug + '$'));
+    await expect(page.getByRole('heading', { name: showTitle, exact: true })).toBeVisible();
+    // Stop at show details. No checkout, RSVP, ad, ticket or provider write.
+    await page.goto('/app/me/settings');
+    const logout = page.waitForResponse(r => {
+      const request = r.request();
+      if (request.method() !== 'GET' || !request.isNavigationRequest()) return false;
+      const path = new URL(request.url()).pathname;
+      const previous = request.redirectedFrom();
+      // With browser routing enabled Chromium can report the followed
+      // document instead of the original 307; accept only this signout's GET.
+      return path === '/api/auth/signout'
+        || (path === '/' && previous?.method() === 'GET'
+          && new URL(previous.url()).pathname === '/api/auth/signout');
+    });
+    await page.getByRole('link', { name: 'Sign out', exact: true }).click();
+    const signedOutNavigation = await logout;
+    const location = signedOutNavigation.headers().location;
+    const exactRedirect = signedOutNavigation.status() === 307 && Boolean(location)
+      && new URL(location!, base).href === new URL('/', base).href;
+    const followedDocument = signedOutNavigation.status() === 200 && signedOutNavigation.headers()['x-pathname'] === '/';
+    expect(exactRedirect || followedDocument, 'signout GET must redirect to or render the actual homepage').toBe(true);
+    await page.waitForURL(url => url.pathname === '/');
+    const landing = page.locator('.fan-entry:visible');
+    await landing.getByRole('button', { name: 'Account', exact: true }).click();
+    const signIn = landing.getByRole('link', { name: 'Sign In', exact: true });
+    await expect(signIn).toBeVisible();
+    await expect(landing.getByRole('link', { name: 'Sign Up to Join', exact: true })).toBeVisible();
+    const signedOut = await page.request.get('/api/auth/session');
+    expect(signedOut.ok()).toBe(true);
+    expect((await signedOut.json())?.user?.id ?? null).toBeNull();
+
+    // The same real first-passkey credential can recover the same account.
+    // Chromium may complete the conditional ceremony before a click lands;
+    // success is the same user ID from the real session endpoint.
+    await signIn.click();
+    await page.waitForURL(url => url.pathname === '/login' || url.pathname.startsWith('/app/') || url.pathname === '/welcome');
+    if (new URL(page.url()).pathname === '/login') {
+      await page.getByRole('button', { name: 'Sign in with passkey' }).click({ timeout: 5_000 }).catch(() => { /* conditional ceremony may already have won */ });
+    }
+    await expect.poll(async () => {
+      const response = await page.request.get('/api/auth/session');
+      return (await response.json())?.user?.id ?? null;
+    }, { timeout: 20_000 }).toBe(registeredId);
+  } finally {
+    await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId });
+    await cdp.detach();
+  }
 });

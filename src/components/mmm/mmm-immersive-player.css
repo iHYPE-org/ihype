@@ -84,6 +84,17 @@
   width: min(100%, 49dvh, 34rem);
   margin: 0 auto;
 }
+.mmm-immersive .mmm-data-saving-action {
+  min-height: 48px;
+  justify-content: center;
+  padding-inline: 12px;
+  margin-block-start: 8px;
+  border: 1px solid var(--hair-100);
+  border-radius: var(--radius-card);
+  background: var(--bg-2);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
 .mmm-immersive .mmm-full-title { overflow-wrap: anywhere; font-size: clamp(1.375rem, 5vw, 2rem); }
 .mmm-immersive .mmm-full-titles { margin-top: 12px; }
 .mmm-immersive .mmm-full-meta { flex-wrap: wrap; overflow-wrap: anywhere; }
