@@ -1,5 +1,7 @@
 'use client';
 
+import { publicProfileCopy } from '@/lib/profile-copy';
+
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useI18n } from '@/components/I18nProvider';
@@ -9,6 +11,9 @@ import { FanMailButton } from '@/components/FanMailButton';
 import { SiteStarterLayouts } from '@/components/SiteStarterLayouts';
 import { SiteMediaSettings } from '@/components/SiteMediaSettings';
 import { SiteBackgroundSelect } from '@/components/SiteBackgroundSelect';
+import { PublicNavigation } from '@/components/PublicNavigation';
+import { EmbeddedSitePreview } from '@/components/EmbeddedSitePreview';
+import './fan-first-landing.css';
 import { SiteCreatorCanvas, type SitePreviewContent } from '@/components/SiteCreatorCanvas';
 import { checkSiteDraft, type SiteCheck } from '@/lib/site-preflight';
 import { formatDate } from '@/lib/format-locale';
@@ -18,7 +23,7 @@ import { profileMicrositeThemePalettes } from '@/lib/profile-design';
 type OwnerProfile = {
   id: string; slug: string; name: string; type: string; headline: string | null;
   capacity: number | null; roomType: string | null; addressLine1: string | null; city: string | null; stateRegion: string | null; country: string | null; postalCode: string | null; hoursText: string | null;
-  bio: string | null; aboutContent: string | null; merchUrl: string | null; merchContent: string | null; heroImage: string | null; verificationStatus: string; discoverable: boolean;
+  bio: string | null; aboutContent: string | null; merchUrl: string | null; merchContent: string | null; heroImage: string | null; avatarImage?: string | null; verificationStatus: string; discoverable: boolean;
 };
 type OwnerVideo = {
   id: string; title: string; quality: string; status: string; isPublished: boolean;
@@ -30,6 +35,7 @@ type VideoPayload = { videos: OwnerVideo[]; enabled: boolean };
 export function ProfileSiteBuilder({ profileId, profiles, fanMail }: { profileId: string; profiles: { id: string; name: string; type: string }[]; fanMail: { replyEmail: string | null } | null }) {
   const router = useRouter();
   const [viewMode, setViewMode] = useState<'admin' | 'user'>('admin');
+  const [builderMode, setBuilderMode] = useState<'automatic' | 'appearance' | 'advanced'>('automatic');
   const { t, locale } = useI18n();
   const [site, setSite] = useState<SiteConfig>({ ...DEFAULT_SITE_CONFIG, sections: { ...DEFAULT_SITE_CONFIG.sections } });
   const [saved, setSaved] = useState<SavedSite>({
@@ -117,7 +123,19 @@ export function ProfileSiteBuilder({ profileId, profiles, fanMail }: { profileId
 
   function focusSetting(id: string) {
     const element = document.getElementById(id);
-    if (!element) return;
+    if (!element) {
+      if (builderMode !== 'advanced') {
+        setBuilderMode('advanced'); setViewMode('admin'); setReviewOpen(false);
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          const target = document.getElementById(id);
+          const details = target?.closest('details');
+          if (details) details.open = true;
+          (target instanceof HTMLDetailsElement ? target.querySelector('summary') : target)?.focus({ preventScroll: true });
+          target?.scrollIntoView({ block: 'center' });
+        }));
+      }
+      return;
+    }
     const details = element.closest('details');
     if (details) details.open = true;
     (element instanceof HTMLDetailsElement ? element.querySelector('summary') : element)?.focus({ preventScroll: true });
@@ -417,33 +435,30 @@ export function ProfileSiteBuilder({ profileId, profiles, fanMail }: { profileId
 
   return (
     <section className="ih-builder" data-view-mode={viewMode} aria-busy={editingLocked || uploading} aria-label={t("siteBuilder.onepageWebsiteAndVideoCreator", "One-page website and video creator")}>
-      <nav className="ih-builder-modes" aria-label={t('siteBuilder.creatorModes', 'Page creator views')}>
-        <div className="ih-builder-mode-group" aria-label={t('siteBuilder.profileType', 'Profile type')}>
-          {(['ARTIST', 'VENUE'] as const).map(type => {
-            const target = profiles.find(item => item.type === type);
-            return <button key={type} type="button" aria-pressed={profile.type === type}
-              disabled={!target || editingLocked || uploading || (profile.type !== type && hasUnsavedChanges)}
-              onClick={() => { if (target && profile.type !== type) router.push(`/app/me/sites/${encodeURIComponent(target.id)}`); }}>
-              {type === 'ARTIST' ? t('siteBuilder.artistType', 'Artist') : t('siteBuilder.venueType', 'Venue')}
-            </button>;
-          })}
-        </div>
-        <div className="ih-builder-mode-group" aria-label={t('siteBuilder.viewMode', 'View mode')}>
-          <button type="button" aria-pressed={viewMode === 'user'} disabled={editingLocked || uploading} onClick={() => void saveSite('draft', true)}>{t('siteBuilder.userView', 'User view')}</button>
-          <button type="button" aria-pressed={viewMode === 'admin'} onClick={() => { setViewMode('admin'); setPreviewUrl(''); }}>{t('siteBuilder.pageAdmin', 'Page admin')}</button>
-        </div>
+      <div className="ih-builder-mode-selector">
+        <PublicNavigation label={t('siteAuto.modes', 'Page creator views')}
+          items={[
+            { href: 'automatic', text: t('siteAuto.automatic', 'Automatic') },
+            { href: 'appearance', text: t('siteAuto.appearance', 'Appearance') },
+            { href: 'advanced', text: t('siteAuto.advanced', 'Advanced') },
+          ]}
+          selection={{ value: builderMode, disabled: editingLocked || uploading, onChange: value => {
+            if (value === 'automatic' || value === 'appearance' || value === 'advanced') {
+              setBuilderMode(value); setViewMode('admin'); setPreviewUrl('');
+            }
+          } }} />
         {profiles.length > 1 && <label className="ih-builder-profile-picker">
           {t('siteBuilder.chooseProfile', 'Choose profile')}
           <select value={profileId} disabled={hasUnsavedChanges || editingLocked || uploading} onChange={event => router.push(`/app/me/sites/${encodeURIComponent(event.currentTarget.value)}`)}>
             {profiles.map(item => <option key={item.id} value={item.id}>{item.name} · {item.type === 'ARTIST' ? t('siteBuilder.artistType', 'Artist') : t('siteBuilder.venueType', 'Venue')}</option>)}
           </select>
         </label>}
-        {hasUnsavedChanges && <p className="ih-builder-mode-hint">{t('siteBuilder.saveBeforeSwitching', 'Save your changes before switching profiles.')}</p>}
-      </nav>
+        {hasUnsavedChanges && profiles.length > 1 && <p className="ih-builder-mode-hint">{t('siteBuilder.saveBeforeSwitching', 'Save your changes before switching profiles.')}</p>}
+      </div>
       <div className="ih-builder-head">
         <div>
-          <h1>{profile.name}: Website + Video</h1>
-          <p>{t("siteBuilder.buildAFreeMobilefriendlyOnepage", "Build a free, mobile-friendly one-page website. Everything stays linked to your iHYPE profile.")}</p>
+          <h1>{profile.name}</h1>
+          <p>{t('siteAuto.connected', 'Your page is composed from your iHYPE profile. Preview it, add content when ready, and publish when you choose.')}</p>
         </div>
         {editingLocked || uploading ? (
           <span className="ih-builder-secondary" aria-disabled="true">
@@ -453,7 +468,7 @@ export function ProfileSiteBuilder({ profileId, profiles, fanMail }: { profileId
           <Link href={`/app/me/profiles?profile=${profile.id}`} className="ih-builder-secondary">{t("siteBuilder.backToProfiles", "Back to profiles")}</Link>
         )}
       </div>
-      <details className="ih-builder-owner-tools">
+      {builderMode === 'advanced' && viewMode === 'admin' && <details className="ih-builder-owner-tools">
         <summary>{t('siteBuilder.ownerTools', 'Manage your profile')}</summary>
         <p className="ih-builder-note">{t('siteBuilder.ownerToolsHint', 'These tools open separately, so you can keep your draft here.')}</p>
         <div className="ih-builder-owner-links">
@@ -462,7 +477,7 @@ export function ProfileSiteBuilder({ profileId, profiles, fanMail }: { profileId
           {profile.type === 'VENUE' && <Link href={`/app/me/venues/${encodeURIComponent(profile.slug)}/calendar`} target="_blank" rel="noopener noreferrer">{t('siteBuilder.showCalendar', 'Show calendar')} ↗</Link>}
           {nextScannableShow && nextScannableShow.kind === 'show' && <Link href={`/app/me/shows/${encodeURIComponent(nextScannableShow.slug)}/scan`} target="_blank" rel="noopener noreferrer">{t('siteBuilder.scanTickets', 'Scan tickets')} ↗</Link>}
         </div>
-      </details>
+      </details>}
       <div className="ih-builder-publishing" id="site-builder-publishing">
         {saved.draftSavedAt && <p className="ih-builder-note">{t('siteBuilder.lastDraftSave', 'Last draft save · {time}')
           .replace('{time}', formatDate(locale, saved.draftSavedAt, { dateStyle: 'medium', timeStyle: 'short' }))}</p>}
@@ -476,12 +491,12 @@ export function ProfileSiteBuilder({ profileId, profiles, fanMail }: { profileId
         {message && !hasUnsavedChanges && <p role="status" className="ih-builder-status">{message}</p>}
         {error && <p role="alert" className="ih-builder-alert">{error}</p>}
         <div className="ih-builder-publish-buttons">
-          <button disabled={editingLocked || uploading} type="button" onClick={() => {
+          {builderMode === 'advanced' && <button disabled={editingLocked || uploading} type="button" onClick={() => {
             const organizer = document.querySelector<HTMLDetailsElement>('.ih-builder-organizer');
             if (organizer) { organizer.open = true; organizer.querySelector('summary')?.focus(); organizer.scrollIntoView({ block: 'center' }); }
-          }}>{t('siteBuilder.addOrRestoreSection', 'Add or restore section')}</button>
+          }}>{t('siteBuilder.addOrRestoreSection', 'Add or restore section')}</button>}
           <button id="site-builder-preview" disabled={editingLocked || uploading} type="button" onClick={() => void saveSite('draft', true)}>{t('siteBuilder.previewWebsite', 'Preview')}</button>
-          <button disabled={editingLocked || uploading || !hasUnsavedChanges} type="button" onClick={() => void saveSite('draft')}>{t('siteBuilder.savePrivateDraft', 'Save draft')}</button>
+          {(builderMode === 'advanced' || hasUnsavedChanges) && <button disabled={editingLocked || uploading || !hasUnsavedChanges} type="button" onClick={() => void saveSite('draft')}>{t('siteBuilder.savePrivateDraft', 'Save draft')}</button>}
           <button disabled={editingLocked || uploading || profile.verificationStatus !== 'VERIFIED' || !profile.discoverable}
             className="ih-builder-primary" type="button" onClick={openReview}>
             {t('siteBuilder.publishChanges', 'Publish changes')}
@@ -547,6 +562,38 @@ export function ProfileSiteBuilder({ profileId, profiles, fanMail }: { profileId
           <button type="button" onClick={copyPublicLink}>{t('siteBuilder.copyLink', 'Copy link')}</button>
         </div>
       )}
+      {builderMode !== 'advanced' && viewMode === 'admin' && (
+        <div className="ih-builder-auto">
+          {profile.verificationStatus !== 'VERIFIED' || !profile.discoverable ? <p role="status" className="ih-builder-auto-note">{t('siteAuto.verification', 'Verify your profile and enable public discovery before publishing. You can still preview your private page.')}</p> : null}
+          {builderMode === 'appearance' && <section className="ih-builder-auto-themes" aria-label={t('siteBuilder.appearancePanel', 'Appearance')}>
+            <div className="ih-builder-themes">
+              {siteThemes.map(themeId => <button key={themeId} type="button" disabled={editingLocked || uploading}
+                className="ih-builder-theme" style={{ background: profileMicrositeThemePalettes[themeId].background, color: profileMicrositeThemePalettes[themeId].ink, borderColor: profileMicrositeThemePalettes[themeId].accent }}
+                aria-pressed={site.theme === themeId} onClick={() => setSite(current => ({ ...current, theme: themeId }))}>
+                {themeId === 'spotlight' ? 'Spotlight' : themeId === 'paper' ? 'Paper' : 'Electric'}
+              </button>)}
+            </div>
+          </section>}
+          <div className="ih-builder-auto-note">
+            {content === null ? <p role="status">{t('siteBuilder.previewContentUnavailable', 'Music and tour content could not be loaded. Reload to try again.')}</p> : (
+              <p>{!profile.heroImage && !profile.avatarImage && !site.backgroundImages.hero
+                ? t('siteAuto.addArtwork', 'Add artwork to give your page a stronger first impression.')
+                : !site.bio && !publicProfileCopy(profile).about
+                  ? t('siteAuto.addBio', 'Add a short bio so visitors can get to know you.')
+                  : profile.type === 'ARTIST' && !content.tracks.length
+                    ? t('siteAuto.addMusic', 'Add a released track so visitors can listen.')
+                    : profile.type === 'VENUE' && !content.events.length
+                      ? t('siteAuto.addShows', 'Add an upcoming show so visitors know when to visit.')
+                      : t('siteAuto.ready', 'Your page is ready to review. Sections without content are left out.')}</p>
+            )}
+            <Link href={`/app/me/profiles?profile=${profile.id}`}>{t('siteAuto.editProfile', 'Edit profile content')}</Link>
+            {hasUnsavedChanges && <p role="status">{t('siteAuto.previewSaved', 'Preview shows your last saved draft. Save changes to update it.')}</p>}
+          </div>
+          <EmbeddedSitePreview key={saved.revision ?? profile.id} title={t('siteAuto.preview', 'Automatic page preview')}
+            src={`${publicUrl}?preview=draft&embedded=1&audience=visitor${saved.revision ? '&version=' + encodeURIComponent(saved.revision) : ''}`} />
+        </div>
+      )}
+      {builderMode === 'advanced' && viewMode === 'admin' && <>
       {fanMail && <section className="ih-builder-editor" aria-label={t('artistsSlugDashboardPage.sendFanMail', 'Email my followers')}>
         <h2>{t('artistsSlugDashboardPage.sendFanMail', 'Email my followers')}</h2>
         <p>{t('fanMailButton.hint', 'This emails everyone currently following you (with notifications on). Limited to once every 7 days.')}</p>
@@ -835,6 +882,7 @@ export function ProfileSiteBuilder({ profileId, profiles, fanMail }: { profileId
           </div>
         )}
       </div>
+      </>}
     </section>
   );
 }

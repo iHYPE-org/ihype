@@ -139,6 +139,7 @@
 .ih-site-nav-mobile { display: none; }
 .ih-site-hero[data-layout="compact"] { min-height: 0; }
 .ih-site-hero[data-layout="compact"] .ih-site-hero-text { padding: clamp(20px, 4vw, 40px); }
+.ih-site-hero-avatar { display: block; width: min(96px, 100%); aspect-ratio: 1; object-fit: cover; border-radius: 16px; margin-block-end: 16px; }
 .ih-site-hero[data-layout="compact"] h1 { font-size: clamp(2rem, 6vw, 3.5rem); margin-block-end: 8px; }
 .ih-site-hero[data-layout="compact"] .ih-site-hero-actions { margin-block-start: 16px; }
 .ih-site-show-list[data-layout="cards"] { grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
@@ -251,3 +252,15 @@
 .ih-site-venue-details dt { color: var(--site-muted); }
 .ih-site-venue-details dd { margin: 4px 0 0; font-weight: 700; }
 
+
+/* Authenticated embedded draft only: the same microsite body and content,
+   without a second member header/player or an artificial viewport minimum.
+   Direct visitor pages and the explicit full visitor preview are unchanged. */
+body:has(#main-content .ih-site[data-embedded-preview]) > .adaptive-site-header,
+body:has(#main-content .ih-site[data-embedded-preview]) > .site-background,
+body:has(#main-content .ih-site[data-embedded-preview]) > .site-dock { display: none !important; }
+body:has(#main-content .ih-site[data-embedded-preview]) .site-shell { padding: 0; }
+.ih-site[data-embedded-preview] { min-height: 0; }
+.ih-site[data-embedded-preview] .ih-site-nav,
+.ih-site[data-embedded-preview] .ih-site-quick-dock,
+.ih-site[data-embedded-preview] .ih-site-bottom-player { position: static; }

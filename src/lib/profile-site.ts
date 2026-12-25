@@ -195,10 +195,33 @@ export function newProfileSite(type?: string): SiteConfig {
   };
 }
 
-export function readSiteWorkspace(raw: unknown, type?: string) {
+/** Only the first unsaved workspace receives an automatic composition.
+ * Never regenerate an existing draft/live config or copy private contact fields. */
+export function automaticProfileSite(profile: { type: string; heroImage?: string | null; links?: string | null }): SiteConfig {
+  const venue = profile.type === 'VENUE';
+  const layout = newProfileSite(profile.type);
+  const leading: SiteSectionId[] = venue
+    ? ['shows', 'venueSpecs', 'about', 'links', 'videos', 'merch']
+    : ['release', 'shows', 'music', 'about', 'links', 'videos', 'merch'];
+  const links = [...new Set((profile.links ?? '').split(/\r?\n/).map(line => line.trim()))]
+    .filter(url => url.length <= 2048 && isSafeSiteUrl(url))
+    .slice(0, MAX_SITE_LINKS)
+    .map(url => ({ label: new URL(url).hostname.replace(/^www\./, '').slice(0, 80), url }));
+  return {
+    ...layout,
+    heroLayout: profile.heroImage ? 'banner' : 'compact',
+    spacing: 'compact',
+    sectionOrder: [...new Set([...leading, ...siteSectionIds])],
+    moduleLayouts: { ...layout.moduleLayouts, shows: 'cards' },
+    sections: { ...layout.sections, venueSpecs: venue, contact: false, merch: true },
+    links,
+  };
+}
+
+export function readSiteWorkspace(raw: unknown, type?: string, profile?: { type: string; heroImage?: string | null; links?: string | null }) {
   const result = storedSiteSchema.safeParse(raw);
   if (!result.success) {
-    const live = newProfileSite(type);
+    const live = raw == null && profile ? automaticProfileSite(profile) : newProfileSite(type);
     return { live, draft: live, revision: null, hasPublished: false, previousLive: undefined, draftHistory: [], draftSavedAt: undefined };
   }
   const { draft, revision, hasPublished, previousLive, draftHistory, draftSavedAt, ...live } = result.data;

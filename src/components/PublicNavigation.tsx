@@ -33,14 +33,17 @@ function destination(pathname: string, tab: string | null) {
 // scrolling rail, not three replaced labels: fixed lanes retain their geometry,
 // the browser supplies touch inertia / trackpad scrolling, and equivalent
 // repeated cycles are rebased only after scrolling has settled.
-export function PublicNavigation({ label, items }: { label: string; items: Item[] }) {
+export function PublicNavigation({ label, items, selection }: {
+  label: string; items: Item[];
+  selection?: { value: string; onChange: (value: string) => void; disabled?: boolean };
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
   const query = params.toString();
-  const routeKey = pathname + (query ? '?' + query : '');
-  const routeHref = destination(pathname, params.get('tab'));
-  const hasCurrent = pathname === '/mission' || pathname === '/advertise' || pathname === '/info';
+  const routeKey = selection?.value ?? pathname + (query ? '?' + query : '');
+  const routeHref = selection?.value ?? destination(pathname, params.get('tab'));
+  const hasCurrent = Boolean(selection) || pathname === '/mission' || pathname === '/advertise' || pathname === '/info';
   const count = items.length;
   const routeIndex = Math.max(0, items.findIndex((item) => item.href === routeHref));
   const middle = (index: number) => CENTER_COPY * count + mod(index, count);
@@ -90,6 +93,11 @@ export function PublicNavigation({ label, items }: { label: string; items: Item[
   };
 
   const navigate = (href: string, force = false) => {
+    if (selection) {
+      if (selection.disabled) { sync(actual.current.index); return; }
+      if (href !== actual.current.href) { pending.current.add(href); selection.onChange(href); }
+      return;
+    }
     if (latestRequest.current === href ||
       (!force && !latestRequest.current && actual.current.href === href)) return;
     pending.current.add(href);
@@ -166,7 +174,7 @@ export function PublicNavigation({ label, items }: { label: string; items: Item[
       focusOnSettle.current = false;
       requestAnimationFrame(() => {
         if (list?.isConnected && selectedRef.current === index && !touchActive.current && !drag.current && !target.current) {
-          list.children[index]?.querySelector<HTMLAnchorElement>('a')?.focus({ preventScroll: true });
+          list.children[index]?.querySelector<HTMLElement>('a, button')?.focus({ preventScroll: true });
         }
       });
     }
@@ -359,7 +367,11 @@ export function PublicNavigation({ label, items }: { label: string; items: Item[
           const active = mod(index, count) === mod(selected, count);
           return (
             <li key={index} data-carousel-position={slot} data-carousel-active={active ? 'true' : undefined} aria-hidden={slot ? undefined : true}>
-              <Link href={item.href} draggable={false} title={item.text}
+              {selection ? <button type="button" title={item.text} disabled={selection.disabled}
+                aria-pressed={slot && item.href === selection.value ? true : false} tabIndex={slot ? undefined : -1}
+                onClick={event => { if (ready) go(index, event.detail === 0); }}>
+                <span>{item.text}</span>
+              </button> : <Link href={item.href} draggable={false} title={item.text}
                 tabIndex={slot ? undefined : -1} prefetch={slot ? undefined : false}
                 aria-current={slot && hasCurrent && item.href === routeHref ? 'page' : undefined}
                 onClick={(event) => {
@@ -369,7 +381,7 @@ export function PublicNavigation({ label, items }: { label: string; items: Item[
                   go(index, event.detail === 0, index === selectedRef.current && !hasCurrent);
                 }}>
                 <span>{item.text}</span>
-              </Link>
+              </Link>}
             </li>
           );
         })}

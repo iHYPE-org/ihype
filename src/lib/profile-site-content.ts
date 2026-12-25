@@ -19,7 +19,10 @@ export async function readProfileSiteContent(
     AND: [{ OR: [{ endsAt: null }, { endsAt: { gt: now } }] }],
     canceledAt: null,
   };
-  const trackWhere = { profileId: profile.id, ...releasedMediaWhere(now) };
+  // A published metadata row without either storage form cannot be played.
+  // Compare only availability; do not load media bytes into the page query.
+  const playable = { OR: [{ storageUrl: { not: null }, NOT: { storageUrl: '' } }, { fileDataBase64: { not: null }, NOT: { fileDataBase64: '' } }] };
+  const trackWhere: Prisma.ArtistMediaAssetWhereInput = { profileId: profile.id, ...releasedMediaWhere(now), AND: [playable] };
   const showSelect = {
     id: true, slug: true, title: true, startsAt: true, timeZone: true, isTicketed: true,
     venueProfile: { select: { name: true, city: true, stateRegion: true } },
@@ -53,12 +56,12 @@ export async function readProfileSiteContent(
       select: { id: true, date: true, note: true },
     }) : Promise.resolve([]),
     sections.release && artist ? db.artistMediaAsset.findFirst({
-      where: { profileId: profile.id, isPublished: true, publishAt: { lte: now } },
+      where: { ...trackWhere, publishAt: { lte: now } },
       orderBy: [{ publishAt: 'desc' }, { createdAt: 'desc' }],
       select: trackSelect,
     }) : Promise.resolve(null),
     sections.release && artist ? db.artistMediaAsset.findFirst({
-      where: { profileId: profile.id, isPublished: true, publishAt: null },
+      where: { ...trackWhere, publishAt: null },
       orderBy: { createdAt: 'desc' },
       select: trackSelect,
     }) : Promise.resolve(null),

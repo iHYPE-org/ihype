@@ -1,3 +1,4 @@
+import { publicProfileCopy } from '@/lib/profile-copy';
 import { geometryStyle } from '@/lib/site-geometry';
 import Link from 'next/link';
 import type { Metadata } from 'next';
@@ -35,7 +36,7 @@ const getSiteProfile = cache(async (slug: string) => {
     where: { slug },
     select: {
       id: true, slug: true, name: true, type: true, headline: true, bio: true,
-      aboutContent: true, city: true, stateRegion: true, heroImage: true,
+      aboutContent: true, links: true, city: true, stateRegion: true, heroImage: true, avatarImage: true,
       hypeCount: true, merchUrl: true, merchContent: true,
       capacity: true, roomType: true, addressLine1: true, postalCode: true, country: true, hoursText: true,
       ownerId: true, siteConfig: true, verificationStatus: true, discoverable: true,
@@ -59,12 +60,12 @@ async function getDraftPreview(slug: string) {
   if (!session?.user?.id) return null;
   const profile = await getSiteProfile(slug);
   if (!profile || !canManageOwnedResource(session, profile.ownerId)) return null;
-  return { profile, site: readSiteWorkspace(profile.siteConfig, profile.type).draft };
+  return { profile, site: readSiteWorkspace(profile.siteConfig, profile.type, profile).draft };
 }
 
 type SitePageProps = {
   params: Promise<{ slug: string }>;
-  searchParams?: Promise<{ preview?: string; audience?: string; via?: string }>;
+  searchParams?: Promise<{ preview?: string; embedded?: string; audience?: string; via?: string }>;
 };
 
 export async function generateMetadata({ params, searchParams }: SitePageProps): Promise<Metadata> {
@@ -96,6 +97,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
   const { slug } = await params;
   const query = await searchParams;
   const preview = query?.preview === 'draft';
+  const embedded = preview && query?.embedded === '1';
   const audience = preview ? query?.audience : undefined;
   const signedInPreview = audience === 'follower' || audience === 'creator';
   const result = preview ? await getDraftPreview(slug) : await getPublishedSite(slug);
@@ -122,8 +124,9 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
   }) : [];
   const audio = site.stickyAudio && profile.type === 'ARTIST' && site.sections.music ? tracks[0] : undefined;
   const contactUrl = site.sections.contact && isSafeSiteContactUrl(site.contactUrl) ? site.contactUrl : '';
-  const about = site.sections.about ? site.bio || profile.aboutContent || profile.bio : null;
-  const tagline = site.tagline || profile.headline;
+  const copy = publicProfileCopy(profile);
+  const about = site.sections.about ? site.bio || copy.about : null;
+  const tagline = site.tagline || copy.headline;
   const location = [profile.city, profile.stateRegion].filter(Boolean).join(', ');
   const venueAddress = profile.addressLine1 ? [profile.addressLine1, profile.city, profile.stateRegion, profile.postalCode, profile.country].filter(Boolean).join(', ') : '';
   const merchUrl = isSafeSiteUrl(profile.merchUrl) ? profile.merchUrl : null;
@@ -166,7 +169,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
 
   return (
     <main className={`ih-site ih-site--${site.theme}`} data-custom-accent={site.accentColor || undefined} data-site-background={site.pageBackground}
-      data-typography={site.typography} data-align={site.textAlign} data-spacing={site.spacing} style={{ ...micrositeThemeVars(site.theme), '--site-custom-accent': site.accentColor || undefined } as CSSProperties}>
+      data-embedded-preview={embedded || undefined} data-typography={site.typography} data-align={site.textAlign} data-spacing={site.spacing} style={{ ...micrositeThemeVars(site.theme), '--site-custom-accent': site.accentColor || undefined } as CSSProperties}>
       {!preview && <><SiteVisitTracker profileId={profile.id} viaShareCard={query?.via === 'share-card'} /><SitePublicFragment /></>}
       <SiteBackgroundArt site={site} profile={profile} target="page" />
       <div className="ih-site-inner">
@@ -185,6 +188,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
           {hero && <img className="ih-site-hero-image" src={hero} alt="" style={siteHeroPosition(site)} fetchPriority="high" />}
           <div className="ih-site-hero-shade" />
           <div className="ih-site-hero-text">
+            {!hero && profile.avatarImage && site.heroLayout === 'compact' && <img className="ih-site-hero-avatar" src={profile.avatarImage} alt="" />}
             <span className="ih-site-eyebrow">{profile.type === 'VENUE' ? 'Live music venue' : 'Independent artist'}{location ? ` · ${location}` : ''}</span>
             <h1>{name}</h1>
             {tagline && <p>{tagline}</p>}
@@ -200,7 +204,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
         </header>
 
         {audience === 'creator' && visible.request && <p className="ih-site-copy">Use Recommend to suggest a booking.</p>}
-        {preview && orderedSiteSections(site.sectionOrder, profile.type).some(id => site.sections[id] && !visible[id]) && (
+        {preview && !embedded && orderedSiteSections(site.sectionOrder, profile.type).some(id => site.sections[id] && !visible[id]) && (
           <details>
             <summary>Hidden empty sections</summary>
             <ul>{orderedSiteSections(site.sectionOrder, profile.type).filter(id => site.sections[id] && !visible[id])
@@ -217,7 +221,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
               </>)}
 
               {id === 'shows' && (
-                <details className="ih-site-tour" open={profile.type === 'VENUE' || primary === 'shows' || Boolean(features.featuredShowId && featuredShowId === features.featuredShowId)}>
+                <details className="ih-site-tour" open={profile.type === 'VENUE' || site.moduleLayouts.shows === 'cards' || primary === 'shows' || Boolean(features.featuredShowId && featuredShowId === features.featuredShowId)}>
                   <summary><h2>{profile.type === 'ARTIST' ? 'Upcoming tour' : siteSectionLabels.shows}</h2></summary>
                   <div className="ih-site-show-list" data-layout={site.moduleLayouts.shows}>
                     {events.map(show => {

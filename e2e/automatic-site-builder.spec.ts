@@ -1,0 +1,176 @@
+import { expect, test, type Page } from '@playwright/test';
+import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { readFileSync } from 'node:fs';
+import { newProfileSite } from '../src/lib/profile-site';
+import { getProfileCopy } from '../src/lib/profile-copy';
+import { applySessionCookie, canSeedSession, databaseUrl } from './fixtures/session';
+
+test.skip(!canSeedSession(), 'Requires authenticated Workerd scratch database.');
+test.use({ hasTouch: true });
+
+async function publish(page: Page) {
+  await page.getByRole('button', { name: 'Publish changes', exact: true }).click();
+  await page.getByRole('region', { name: 'Pre-publish check' }).getByRole('button', { name: /^Publish (website|anyway)$/ }).click();
+  await expect(page.getByText('Website changes published.', { exact: true })).toBeVisible();
+}
+
+test('My Pages automatically composes two real profiles, loops modes and publishes only on request', async ({ page, context, browser }) => {
+  test.setTimeout(90_000);
+  const run = Date.now().toString(36);
+  const seeded = await applySessionCookie(context, `e2e-automatic-${run}@example.test`, {
+    profiles: [
+      { type: 'ARTIST', name: 'Automatic Artist', verified: true },
+      { type: 'VENUE', name: 'Automatic Venue', verified: true },
+    ],
+  });
+  await context.addInitScript(() => {
+    localStorage.setItem('ihype_cookie_consent', 'accepted');
+    localStorage.setItem('ihype-accessibility-settings', JSON.stringify({ textScale: 1.4 }));
+  });
+  const [artist, venue] = seeded.profiles;
+  const bytes = readFileSync('public/audio/samples/signal-chime.wav');
+  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+  try {
+    for (const entry of [artist, venue]) {
+      const record = await prisma.profile.update({ where: { id: entry.id }, data: {
+        ...getProfileCopy(entry.type, entry.name),
+        bio: `Real ${entry.type.toLowerCase()} biography`,
+        discoverable: true,
+        links: 'https://example.test/music',
+        ...(entry.type === 'VENUE' ? { capacity: 125, roomType: 'Listening room', addressLine1: '10 Music Street' } : {}),
+      }, select: { siteConfig: true } });
+      expect(record.siteConfig).toBeNull();
+    }
+    const date = new Date(Date.now() + 86_400_000);
+    for (const [title, moderationStatus] of [['Approved local concert', 'APPROVED'], ['Private held concert', 'PENDING']] as const) {
+      await prisma.show.create({ data: { slug: `automatic-${moderationStatus.toLowerCase()}-${run}`, title, startsAt: date,
+        timeZone: 'America/New_York', creatorId: seeded.user.id, venueProfileId: venue.id, headlinerProfileId: artist.id,
+        status: 'SCHEDULED', moderationStatus } });
+    }
+    for (const [index, title, isPublished, playable] of [
+      [0, 'Released scratch chime', true, true], [1, 'Unreleased private chime', false, true], [2, 'Unavailable media row', true, false],
+    ] as const) {
+      await prisma.artistMediaAsset.create({ data: { hexId: `0x${Buffer.from(run + index).toString('hex')}`, profileId: artist.id, title,
+        originalFileName: 'signal-chime.wav', mimeType: 'audio/wav', fileSizeBytes: bytes.length,
+        isPublished, ...(playable ? { fileDataBase64: bytes.toString('base64') } : {}) } });
+    }
+  } finally { await prisma.$disconnect(); }
+
+  const guest = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  try {
+    const visitor = await guest.newPage();
+    await guest.addInitScript(() => {
+      localStorage.setItem('ihype_cookie_consent', 'accepted');
+      localStorage.setItem('ihype-accessibility-settings', JSON.stringify({ textScale: 1.4 }));
+    });
+    await page.setViewportSize({ width: 393, height: 600 });
+    await page.goto(`/app/me/profiles?profile=${artist.id}`);
+    await page.getByRole('link', { name: 'Page builder', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/app/me/sites/${artist.id}$`));
+    const rail = page.getByRole('navigation', { name: 'Page creator views' });
+    const center = rail.locator('[data-carousel-position="center"] button');
+    const assertMode = async (mode: string) => {
+      await expect(center).toHaveText(mode);
+      await expect(center).toHaveAttribute('aria-pressed', 'true');
+      expect((await center.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      expect((await center.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+    };
+    await assertMode('Automatic');
+    await expect(page.locator('.ih-builder-grid')).toHaveCount(0);
+    await center.press('ArrowLeft');
+    await assertMode('Advanced');
+    await expect(page.locator('.ih-builder-grid')).toBeVisible();
+    await center.press('ArrowLeft');
+    await assertMode('Appearance');
+    await center.press('ArrowLeft');
+    await assertMode('Automatic');
+    // Native touch swipe from the center to the left reveals the next real mode.
+    const box = (await center.boundingBox())!;
+    const cdp = await context.newCDPSession(page);
+    const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
+    for (let i = 1; i <= 8; i++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: start.x - box.width * i / 8, y: start.y }] });
+      await page.waitForTimeout(35);
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await assertMode('Appearance');
+    await rail.getByRole('button', { name: 'Automatic', exact: true }).click();
+    await assertMode('Automatic');
+
+    for (const [entry, width] of [[artist, 393], [venue, 320]] as const) {
+      if (entry === venue) {
+        await page.getByLabel('Choose profile').selectOption(venue.id);
+        await expect(page).toHaveURL(new RegExp(`/app/me/sites/${venue.id}$`));
+      }
+      await page.setViewportSize({ width, height: 600 });
+      await assertMode('Automatic');
+      await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ihype-text-scale').trim())).toBe('1.4');
+      const frame = page.frameLocator('iframe[title="Automatic page preview"]');
+      const site = frame.locator('#main-content .ih-site:visible');
+      await expect(site.getByRole('heading', { level: 1 })).toHaveText(entry.name);
+      await expect(site.locator('#about')).toContainText(`Real ${entry.type.toLowerCase()} biography`);
+      await expect(site.locator('#shows')).toContainText('Approved local concert');
+      await expect(site.locator('#links a[href="https://example.test/music"]')).toHaveCount(1);
+      await expect(site.locator('#contact')).toHaveCount(0);
+      await expect(site).not.toContainText('Private held concert');
+      if (entry.type === 'ARTIST') {
+        await expect(site.locator('#music')).toContainText('Released scratch chime');
+        await expect(site).not.toContainText('Unreleased private chime');
+        await expect(site).not.toContainText('Unavailable media row');
+        expect(await site.locator('audio').evaluateAll(els => els.every(el => (el as HTMLAudioElement).paused))).toBe(true);
+      } else {
+        await expect(site.locator('#venueSpecs')).toContainText('125');
+        await expect(site.locator('#music')).toHaveCount(0);
+      }
+      await expect.poll(() => site.evaluate(el => {
+        const root = el.ownerDocument.documentElement, window = el.ownerDocument.defaultView!;
+        return root.scrollWidth <= window.innerWidth && root.scrollHeight <= window.innerHeight + 1;
+      })).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await visitor.goto(`/site/${entry.slug}?preview=draft&embedded=1`);
+      await expect(visitor.locator('.ih-site')).toHaveCount(0);
+      expect(await visitor.content()).not.toContain(`Real ${entry.type.toLowerCase()} biography`);
+      await visitor.goto(`/site/${entry.slug}`);
+      await expect(visitor.locator('.ih-site')).toHaveCount(0);
+      await page.getByRole('button', { name: 'Preview', exact: true }).click();
+      await expect(page.frameLocator('iframe[title="Visitor preview"]').locator('#main-content .ih-site h1:visible')).toHaveText(entry.name);
+      await page.getByRole('button', { name: 'Close preview' }).click();
+      await publish(page);
+      await visitor.setViewportSize({ width, height: 600 });
+      await visitor.goto(`/site/${entry.slug}`);
+      const live = visitor.locator('#main-content .ih-site:visible');
+      await expect(live.getByRole('heading', { level: 1 })).toHaveText(entry.name);
+      await expect(live.locator('#about')).toContainText(`Real ${entry.type.toLowerCase()} biography`);
+      await expect(live).not.toContainText('Private held concert');
+      expect(await visitor.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+  } finally { await guest.close(); }
+});
+
+test('Automatic respects a custom saved live layout and distinct private draft', async ({ page, context, browser }) => {
+  const run = Date.now().toString(36);
+  const { profiles: [artist] } = await applySessionCookie(context, `e2e-auto-existing-${run}@example.test`, {
+    profiles: [{ type: 'ARTIST', name: 'Existing custom artist', verified: true }],
+  });
+  const live = {...newProfileSite('ARTIST'), published: true, theme: 'paper' as const, tagline: 'Existing public headline', sectionGeometry: { about: { x: 10, width: 80, height: 320, gap: 32 } } };
+  const workspace = {...live, draft: {...live, tagline: 'Existing private headline'}, revision: '7ce87612-1d89-4d7c-8f11-83d4adde7182', hasPublished: true};
+  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+  try { await prisma.profile.update({ where: { id: artist.id }, data: { discoverable: true, siteConfig: workspace } }); } finally { await prisma.$disconnect(); }
+  await context.addInitScript(() => localStorage.setItem('ihype_cookie_consent', 'accepted'));
+  await page.goto(`/app/me/profiles?profile=${artist.id}`);
+  await page.getByRole('link', { name: 'Page builder', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Page creator views' }).locator('[data-carousel-position="center"] button')).toHaveText('Automatic');
+  const preview = page.frameLocator('iframe[title="Automatic page preview"]').locator('#main-content .ih-site:visible');
+  await expect(preview).toHaveClass(/ih-site--paper/);
+  await expect(preview).toContainText('Existing private headline');
+  const read = await context.request.get(`/api/site-builder?profileId=${artist.id}`);
+  expect((await read.json()).site).toMatchObject(workspace.draft);
+  const guest = await browser.newPage();
+  try {
+    await guest.goto(new URL(`/site/${artist.slug}`, page.url()).href);
+    await expect(guest.locator('#main-content .ih-site:visible')).toContainText('Existing public headline');
+    expect(await guest.content()).not.toContain('Existing private headline');
+  } finally { await guest.close(); }
+});
