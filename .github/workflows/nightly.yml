@@ -59,9 +59,9 @@ permissions:
   actions: read
 
 concurrency:
-  # A run still going when the next fires means something hung. Cancel the old
-  # one: two nightlies against one database is a flake factory.
-  group: nightly
+  # Repeated runs of the same ref supersede a hung run, but a feature-branch
+  # scratch rehearsal must never cancel the main production-health check.
+  group: ${{ github.ref == 'refs/heads/main' && 'nightly' || format('nightly-{0}', github.ref) }}
   cancel-in-progress: true
 
 jobs:
@@ -413,7 +413,9 @@ jobs:
           sed -n '1,/^Full route inventory:/p' nightly-api-inventory.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check live provider API access
-        if: always()
+        # A branch-specific acceptance rehearsal exercises test-mode money
+        # paths, not production provider accounts. Keep live read keys on main.
+        if: always() && github.ref == 'refs/heads/main'
         run: |
           node --test scripts/nightly-provider-check.test.mjs
           node scripts/nightly-provider-check.mjs
@@ -478,7 +480,9 @@ jobs:
         # when it runs is silent in exactly the failure that matters most.
         # Only after everything above passed; `continue-on-error` because a
         # failed key write leaves the key absent, which is the alert.
-        if: success()
+        # Only main can claim production nightly health. A successful
+        # feature-branch sandbox rehearsal must never renew that heartbeat.
+        if: success() && github.ref == 'refs/heads/main'
         continue-on-error: true
         run: |
           npx wrangler kv key put --remote \
