@@ -1597,13 +1597,14 @@ test.describe('Music · Map · Me shell', () => {
   // what is inside the test viewport's bbox, and a test that needs seeded pins
   // to prove a placeholder swapped would fail for reasons that are not this.
   test('map event list offers chronological real shows and honest lookup failure', async ({ page, context }) => {
-    const member = await applySessionCookie(context, 'e2e-map-list-' + Date.now() + '@ihype.test');
+    const stamp = Date.now().toString(36);
+    const member = await applySessionCookie(context, 'e2e-map-list-' + stamp + '@ihype.test');
     const seed = (key:string, hours:number) => seedShowWithTicket({
       buyerUserId: member.user.id, buyerEmail: member.user.email, key,
       startsAt: new Date(Date.now() + hours * 3600000),
     });
-    const later = await seed('map-list-later', 48);
-    const earlier = await seed('map-list-earlier', 24);
+    const later = await seed('map-list-later-' + stamp, 48);
+    const earlier = await seed('map-list-earlier-' + stamp, 24);
     const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
     try {
       await prisma.profile.updateMany({ where: { slug: { in: [later.venueSlug,earlier.venueSlug] } },
@@ -1628,9 +1629,18 @@ test.describe('Music · Map · Me shell', () => {
     const names = await rows.allTextContents();
     expect(names.findIndex(n => n.includes(earlier.title))).toBeGreaterThanOrEqual(0);
     expect(names.findIndex(n => n.includes(later.title))).toBeGreaterThan(names.findIndex(n => n.includes(earlier.title)));
-    await rows.filter({hasText: earlier.title}).click();
+    const earlyRow = rows.filter({hasText: earlier.title});
+    await expect(earlyRow).toHaveCount(1);
+    await earlyRow.click();
     await expect(page.getByRole('dialog').getByText(earlier.title,{exact:true})).toBeVisible();
-    await page.getByRole('button',{name:'Close details'}).click();
+    const close = page.getByRole('dialog').getByRole('button',{name:'Close details'});
+    await expect(close).toBeFocused();
+    const closeBox = await close.boundingBox();
+    expect(closeBox!.width).toBeGreaterThanOrEqual(44);
+    expect(closeBox!.height).toBeGreaterThanOrEqual(44);
+    await close.click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(earlyRow).toBeFocused();
     await page.route('**/api/map/events?*', route => route.fulfill({ status:500, json:{error:'scratch failure'} }));
     await page.reload();
     await expect(page.getByText('Shows could not be loaded in this map area.')).toBeVisible();

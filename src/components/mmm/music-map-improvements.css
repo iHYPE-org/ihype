@@ -8,3 +8,6 @@ p.mmm-map-event-results { padding-block: 8px; }
 .mmm-map-event-list button { display: grid; text-align: start; min-height: 48px; width: 100%; gap: 4px; padding: 8px 0; border: 0; border-top: 1px solid var(--hair-100); color: inherit; background: transparent; overflow-wrap: anywhere; }
 .mmm-map-event-list button span, .mmm-map-event-list button time { color: var(--ink-2); }
 .mmm-map-event-list button:focus-visible, .mmm-map-event-results summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.mmm-sheet-close { flex-shrink: 0; min-width: 48px; min-height: 48px; display: grid; place-items: center; border: 1px solid var(--hair-100); border-radius: 50%; background: transparent; color: var(--ink-1); cursor: pointer; }
+.mmm-sheet-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
