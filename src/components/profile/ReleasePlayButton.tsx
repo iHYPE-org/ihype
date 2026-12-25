@@ -16,7 +16,7 @@ import { useI18n } from '@/components/I18nProvider';
  * appears with next/previous meaning something; pressing the playing track
  * pauses it. Unplayable rows (no stored audio) get no key rather than a dead one.
  */
-export function ReleasePlayButton({ track, rows, label }: { track: PlayableRow; rows: readonly PlayableRow[]; label: string }) {
+export function ReleasePlayButton({ track, rows, label, variant = 'row' }: { track: PlayableRow; rows: readonly PlayableRow[]; label: string; variant?: 'row' | 'hero' }) {
   const { playTrack, togglePlayback, currentTrack, isPlaying } = useMediaPlayer();
   const { t } = useI18n();
   const queue = toQueue(rows);
@@ -27,11 +27,12 @@ export function ReleasePlayButton({ track, rows, label }: { track: PlayableRow; 
   if (index === -1) return null;
   const isCurrent = currentTrack?.id === id;
   const playing = isCurrent && isPlaying;
+  const actionLabel = (playing ? t('releasePlay.pause', 'Pause {title}') : t('releasePlay.play', 'Play {title}')).replace('{title}', label);
   return (
     <button
-      aria-label={(playing ? t('releasePlay.pause', 'Pause {title}') : t('releasePlay.play', 'Play {title}')).replace('{title}', label)}
+      aria-label={actionLabel}
       aria-pressed={playing}
-      className="profile-release-play"
+      className={variant === 'hero' ? 'profile-quick-play' : 'profile-release-play'}
       data-playing={playing ? '' : undefined}
       onClick={() => {
         if (isCurrent) togglePlayback();
@@ -40,6 +41,7 @@ export function ReleasePlayButton({ track, rows, label }: { track: PlayableRow; 
       type="button"
     >
       <span aria-hidden="true">{playing ? '❚❚' : '▶︎'}</span>
+      {variant === 'hero' && <span>{playing ? t('globalMediaPlayer.pause', 'Pause') : t('globalMediaPlayer.play', 'Play')}</span>}
     </button>
   );
 }

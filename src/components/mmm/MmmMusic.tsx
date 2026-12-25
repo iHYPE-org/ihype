@@ -5,7 +5,6 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 import Link from 'next/link';
 import { useMediaPlayer, useMediaPlayerClock } from '@/components/GlobalMediaPlayer';
 import { useRouter } from 'next/navigation';
-import { MmmSearch } from './MmmSearch';
 import { useRegisterPlayIntent, useRegisterQueue } from '@/components/mmm/MmmPlayIntent';
 import { ReleasePlayButton } from '@/components/profile/ReleasePlayButton';
 import { toQueue, type PlayableRow } from '@/lib/mmm-play';
@@ -172,8 +171,6 @@ export function MmmMusic({
   tab,
   genre,
   city,
-  q,
-  focusSearch = false,
   initialPayloads = EMPTY_PAYLOADS,
 }: {
   tab: MusicTabId;
@@ -186,13 +183,7 @@ export function MmmMusic({
 }) {
   return (
     <InitialPayloadsContext.Provider value={initialPayloads}>
-      {/* The tab strip that used to head this pane is gone: the module's
-          destinations are tuned from the dial on the cabinet now, which is
-          where the console direction puts them. Search stays here — it is not
-          a destination, and it never was a tab. */}
-      <div className="mmm-music-controls">
-        <MmmSearch autoFocus={focusSearch} initialQuery={q ?? ''} />
-      </div>
+      {/* Search and the current section share the shell's contextual row. */}
       {tab === 'discover' && <DiscoverTab city={city} genre={genre} />}
       {tab === 'radio' && <RadioTab />}
       {tab === 'charts' && <ChartsTab />}

@@ -1,6 +1,9 @@
 import { test, expect, type APIRequestContext, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { applySessionCookie, canSeedSession, openHypeWindow, seedPlayableStation, seedShowWithTicket } from './fixtures/session';
+import { PrismaClient, Prisma } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { newProfileSite } from '../src/lib/profile-site';
+import { applySessionCookie, canSeedSession, databaseUrl, openHypeWindow, seedPlayableStation, seedShowWithTicket } from './fixtures/session';
 import { MMM_MUSIC_TABS } from '../src/lib/mmm-nav';
 
 /**
@@ -276,56 +279,127 @@ test.describe('Music · Map · Me shell', () => {
      reached, is fully on screen and hit-testable at its own centre. A strip
      that hid a section silently is the failure the dial was right about, so
      that is the failure this test is shaped to catch. */
-  test('every MUSIC destination is reachable in the strip, unclipped', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
+  test('all five MUSIC destinations remain reachable at 320px, with one visible closed control', async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 320, height: 852 });
     await page.goto('/app/music/discover');
-
-    /* Derived from the manifest, not restated: a hardcoded list is one section
-       behind the moment MUSIC grows a tab — adding Library failed this test on
-       a wrong EXPECTATION, and the three 10s-poll retries that followed were
-       enough extra load to take the workerd server down for every test after
-       it (the ECONNREFUSED cascade). mmm-nav has no imports, so the spec can
-       read the real list directly. */
+    const mobileHeader = page.locator('.adaptive-site-header.is-app');
+    await expect(mobileHeader.getByRole('link', { name: 'Listen', exact: true })).toBeVisible();
+    const headerBox = await mobileHeader.boundingBox();
+    expect(headerBox!.height).toBe(48);
+    for (const name of ['Listen', 'Map', 'Tickets', 'Me']) {
+      const link = mobileHeader.getByRole('link', { name, exact: true });
+      const box = await link.boundingBox();
+      expect(box!.width).toBe(44);
+      expect(box!.height).toBe(44);
+      expect(await link.locator('svg').boundingBox()).toMatchObject({ width: 22, height: 22 });
+    }
+    const trigger = page.getByRole('button', { name: /Sections in MUSIC:/i });
     const strip = page.getByRole('tablist', { name: /Sections in MUSIC/i });
-    await expect(strip).toBeVisible();
+    await expect(trigger).toHaveText('Discover');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(strip).toHaveCount(0);
 
     for (const item of MMM_MUSIC_TABS) {
+      await trigger.click();
+      await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      await expect(strip.getByRole('tab')).toHaveCount(MMM_MUSIC_TABS.length);
+      if (item.id === 'discover') await testInfo.attach('music-selector-open-320', { body: await page.screenshot(), contentType: 'image/png' });
       const pill = strip.getByRole('tab', { name: item.label, exact: true });
-      // The row scrolls, so a pill off the right edge is expected until it is
-      // brought in — which is what a member's swipe does and what this does.
       await pill.scrollIntoViewIfNeeded();
+      const box = await pill.boundingBox();
+      expect(box!.width).toBeGreaterThanOrEqual(44);
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+      expect(await pill.evaluate(node => {
+        const box = node.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        return Boolean(hit && node.contains(hit));
+      })).toBe(true);
       await pill.click();
       await expect(page).toHaveURL(new RegExp(`${item.href}$`));
-
-      await expect.poll(async () => strip.evaluate(() => {
-        const current = document.querySelector('.mmm-strip [role="tab"][aria-selected="true"]');
-        if (!current) return 'no current section';
-        const box = current.getBoundingClientRect();
-        if (box.width === 0 || box.height === 0) return 'zero box';
-        if (box.left < 0) return `off the left edge (${Math.round(box.left)})`;
-        if (box.right > window.innerWidth) return `overflows right (${Math.round(box.right)} > ${window.innerWidth})`;
-        if (box.bottom > window.innerHeight) return `overflows bottom (${Math.round(box.bottom)})`;
-        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-        if (!hit || (!current.contains(hit) && hit !== current)) return `centre hits "${hit?.className ?? 'nothing'}"`;
-        return current.textContent?.trim() ?? '';
-      }), { timeout: 10_000 }).toBe(item.label);
+      await expect(trigger).toHaveText(item.label);
+      await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      await expect(strip).toHaveCount(0);
+      await expect(trigger).toBeFocused();
     }
+    const closed = await trigger.boundingBox();
+    console.log('Compact music selector 320px:', JSON.stringify(closed));
+    await testInfo.attach('music-selector-closed-320', { body: await page.screenshot(), contentType: 'image/png' });
+    expect(closed!.height).toBeGreaterThanOrEqual(44);
+    expect(closed!.width).toBeGreaterThanOrEqual(44);
   });
 
-  /* The strip is keyboard-reachable, and unlike the dial it needs no special
-     contract to be: every section is a real link, so Tab reaches each one and
-     Enter follows it. That is the accessibility argument for the strip in one
-     test — the dial was ONE stop with arrow keys, which works but has to be
-     learned and cannot be discovered by tabbing. */
-  test('every section in the strip is its own tab stop', async ({ page }) => {
+  /* Keyboard retains every route as a real link, while the closed mobile
+     disclosure does not send focus into hidden navigation. */
+  test('music disclosure is keyboard reachable at 393px with large text and reduced motion', async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 852 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/app/music/discover');
+    const trigger = page.getByRole('button', { name: /Sections in MUSIC:/i });
     const strip = page.getByRole('tablist', { name: /Sections in MUSIC/i });
-    await strip.getByRole('tab', { name: 'Radio', exact: true }).focus();
+    await expect(trigger).toBeVisible();
+    await page.evaluate(() => document.documentElement.classList.add('a11y-large-text'));
+    await expect(page.locator('html')).toHaveClass(/a11y-large-text/);
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    await expect(strip.getByRole('tab', { name: 'Discover', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Tab');
+    await expect(strip.getByRole('tab', { name: 'Discover', exact: true })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(strip.getByRole('tab', { name: 'Radio', exact: true })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/app\/music\/radio$/);
-    await strip.getByRole('tab', { name: 'Discover', exact: true }).focus();
+    await expect(trigger).toHaveText('Radio');
+    await expect(trigger).toBeFocused();
+    await expect(strip).toHaveCount(0);
+    await page.keyboard.press('Space');
+    await expect(strip.getByRole('tab', { name: 'Radio', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Escape');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(trigger).toBeFocused();
+    await expect(strip).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(393);
+
+    // Map layers still have their own visible control; Tickets has no section row.
+    await page.goto('/app/map');
+    await expect(page.getByRole('button', { name: /Sections in MUSIC:/i })).toHaveCount(0);
+    await expect(page.getByRole('tablist', { name: /Sections in MAP/i }).getByRole('tab')).toHaveCount(3);
+    await page.goto('/app/tickets');
+    await expect(page.getByRole('button', { name: /Sections in MUSIC:/i })).toHaveCount(0);
+    await expect(page.locator('.mmm-pane .mmm-strip')).toHaveCount(0);
+  });
+
+  test('mobile web search uses one same-row icon and retains direct query/keyboard access', async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 393, height: 600 });
+    await page.goto('/app/music/discover');
+    const section = page.getByRole('button', { name: /Sections in MUSIC: Discover/i });
+    const search = page.getByRole('button', { name: 'Search artists, tracks, venues, cities and playlists' });
+    const field = page.getByRole('searchbox', { name: 'Search artists, tracks, venues, cities and playlists' });
+    await expect(search).toBeVisible();
+    await expect(field).toHaveCount(0);
+    const sectionBox = await section.boundingBox(), searchBox = await search.boundingBox();
+    expect(searchBox!.width).toBe(44);
+    expect(searchBox!.height).toBe(44);
+    expect(Math.abs(sectionBox!.y - searchBox!.y)).toBeLessThan(2);
+    await testInfo.attach('compact-listen-web-393x600', { body: await page.screenshot(), contentType: 'image/png' });
+    await search.focus();
+    await page.keyboard.press('Space');
+    await expect(field).toBeFocused();
+    await field.fill('Portland');
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Everything', exact: true })).toBeFocused();
+    await page.keyboard.press('Tab');
     await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(/\/app\/music\/discover$/);
+    await expect(page.getByRole('button', { name: 'Artists', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('Escape');
+    await expect(search).toBeFocused();
+    await expect(field).toHaveCount(0);
+    await page.goto('/app/music/discover?focus=search&q=Portland');
+    await expect(field).toHaveValue('Portland');
+    await expect(field).toBeFocused();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(393);
   });
 
   /* The transport with nothing playing — the state a fresh session is actually
@@ -522,6 +596,30 @@ test.describe('Music · Map · Me shell', () => {
         expect(recorded.status(), `the completion POST answered ${recorded.status()}: ${await recorded.text()}`).toBe(200);
         expect(await recorded.json()).toMatchObject({ recorded: true });
       }
+      if (surface === '/app/music/radio') {
+        const trigger = page.getByRole('button', { name: /Sections in MUSIC: Radio/i });
+        await trigger.focus();
+        await page.evaluate(() => window.addEventListener('keydown', event => { setTimeout(() => { document.documentElement.dataset.playerShortcutProbe = String(event.defaultPrevented); }, 0); }, { once: true }));
+        await page.keyboard.press('Space');
+        await expect(page.locator('html')).toHaveAttribute('data-player-shortcut-probe', 'false');
+        await expect(page.getByRole('tablist', { name: /Sections in MUSIC/i })).toBeVisible();
+        await expect(pill).toHaveCount(1);
+        await expect(pill.locator('.mmm-key')).toHaveCount(3);
+        await page.keyboard.press('Escape');
+        await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+        await expect(pill).toHaveCount(1);
+        // The global shortcut still handles Space away from interactive
+        // controls. A real keyboard event is observed AFTER the global
+        // listener, while the actual track remains loaded in the pill.
+        await page.evaluate(() => {
+          document.body.tabIndex = -1;
+          document.body.focus();
+          window.addEventListener('keydown', event => { setTimeout(() => { document.documentElement.dataset.playerShortcutProbe = String(event.defaultPrevented); }, 0); }, { once: true });
+        });
+        await page.keyboard.press('Space');
+        await expect(page.locator('html')).toHaveAttribute('data-player-shortcut-probe', 'true');
+        await expect(pill).toHaveCount(1);
+      }
     });
   }
 
@@ -564,7 +662,10 @@ test.describe('Music · Map · Me shell', () => {
 
     const full = page.locator('.mmm-full:visible');
     await expect(full).toHaveCount(1);
+    await expect(full.getByRole('tab', { name: 'Cover' })).toHaveAttribute('aria-selected', 'true');
+    await full.getByRole('tab', { name: /Up next/ }).click();
     await expect(full.getByRole('region', { name: 'Up next' }).getByText(warmed.neighbourTitle)).toBeVisible();
+    await full.getByRole('tab', { name: 'Lyrics', exact: true }).click();
     await expect(full.getByText('Lyrics unavailable')).toBeVisible();
     await full.getByRole('button', { name: 'Shrink back to the mini player' }).click();
 
@@ -576,12 +677,281 @@ test.describe('Music · Map · Me shell', () => {
     await expect(audio).toHaveAttribute('data-retention-probe', 'same-element');
     await expect.poll(() => audio.evaluate((element) => !(element as HTMLAudioElement).paused && (element as HTMLAudioElement).readyState >= 2)).toBe(true);
     await open.click();
+    await full.getByRole('tab', { name: /Up next/ }).click();
     await expect(full.getByRole('region', { name: 'Up next' }).getByText(warmed.neighbourTitle)).toBeVisible();
     // Selecting the remaining track from the queue must use the same provider.
     await full.getByRole('region', { name: 'Up next' }).getByRole('button', { name: new RegExp(warmed.neighbourTitle) }).click();
     await expect(full.locator('.mmm-full-title')).toHaveText(warmed.neighbourTitle);
     await expect(full.getByRole('region', { name: 'Up next' }).getByText('Queue is empty.')).toBeVisible();
     await expect(audio).toHaveAttribute('data-retention-probe', 'same-element');
+  });
+
+  test('a late first-run guide waits for the immersive player and restores its opener after dismissal', async ({ page, context }) => {
+    const listener = await applySessionCookie(context, `e2e-guide-player-${Date.now()}@ihype.org`);
+    const warmed = await seedPlayableStation({ fanUserId: listener.user.id, key: 'guide-player' });
+    await context.addInitScript(() => {
+      Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false });
+      localStorage.setItem('ihype_cookie_consent', 'accepted');
+      localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+    });
+    // Hold the real, authenticated guide response, not a fabricated payload.
+    let release = () => {};
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    let fetched = (_status: number) => {};
+    const ready = new Promise<number>(resolve => { fetched = resolve; });
+    await page.route('**/api/me/getting-started', async route => {
+      try {
+        const response = await route.fetch();
+        fetched(response.status());
+        await hold;
+        await route.fulfill({ response });
+      } catch {
+        fetched(0);
+        await route.abort().catch(() => {});
+      }
+    });
+    try {
+      await page.setViewportSize({ width: 393, height: 600 });
+      await page.goto(`/app/playlists/${warmed.playlistId}`);
+      expect(await ready).toBe(200);
+      await page.getByRole('button', { name: `Play ${warmed.title}`, exact: true }).click();
+      const pill = page.locator('.mmm-mini:visible');
+      const opener = pill.locator('.mmm-mini-open');
+      await expect(pill).toHaveCount(1);
+      const audio = page.locator('audio').first();
+      await audio.evaluate(el => { (el as HTMLAudioElement).dataset.guidePlayerProbe = 'same-audio'; });
+      await opener.click();
+      const player = page.getByRole('dialog', { name: 'Now playing' });
+      const closePlayer = player.getByRole('button', { name: 'Shrink back to the mini player' });
+      await expect(closePlayer).toBeFocused();
+
+      const received = page.waitForResponse(r => new URL(r.url()).pathname === '/api/me/getting-started');
+      release();
+      const delivered = await received;
+      expect(delivered.ok()).toBe(true);
+      await delivered.finished();
+      // Wait for the browser to paint the post-fetch React state, not for a
+      // guessed timeout. A wrongly opened guide can then steal focus.
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      // Exercise the actual player focus trap after the guide response.
+      await page.keyboard.press('Tab');
+      await expect.poll(() => player.evaluate(el => el.contains(document.activeElement))).toBe(true);
+      const guide = page.getByRole('dialog', { name: 'How iHYPE works' });
+      await expect(guide).toHaveCount(0);
+      expect(await page.evaluate(id => sessionStorage.getItem(`ihype:getting-started:seen:${id}`), listener.user.id)).toBeNull();
+
+      await closePlayer.click();
+      await expect(player).toHaveCount(0);
+      await expect(guide).toBeVisible();
+      await expect.poll(() => guide.evaluate(el => el.contains(document.activeElement))).toBe(true);
+      expect(await page.evaluate(id => sessionStorage.getItem(`ihype:getting-started:seen:${id}`), listener.user.id)).toBe('1');
+      await guide.getByRole('button', { name: 'Got it' }).click();
+      await expect(guide).toHaveCount(0);
+      await expect(opener).toBeFocused();
+      await expect(audio).toHaveAttribute('data-guide-player-probe', 'same-audio');
+
+      // Manual reopening still follows the real compact ME section control
+      // and settings link; Escape dismisses it without losing the seen marker.
+      await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Me', exact: true }).click();
+      await expect(page).toHaveURL(/\/app\/me(?:[?/#]|$)/);
+      const meSections = page.getByRole('button', { name: /Sections in ME:/i });
+      await meSections.click();
+      await page.getByRole('tablist', { name: /Sections in ME/i }).getByRole('tab', { name: 'Info', exact: true }).click();
+      await page.getByRole('link', { name: 'How to use iHYPE' }).click();
+      await expect(guide).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(guide).toHaveCount(0);
+      await expect(page).not.toHaveURL(/guide=1/);
+      expect(await page.evaluate(id => sessionStorage.getItem(`ihype:getting-started:seen:${id}`), listener.user.id)).toBe('1');
+    } finally { release(); }
+  });
+
+  test('immersive player fits mobile web, reveals real lyrics and authorized artist-video choices explicitly', async ({ page, context, request }) => {
+    const listener = await applySessionCookie(context, 'e2e-mmm-immersive@ihype.org', { profiles: [] });
+    const warmed = await seedPlayableStation({ fanUserId: listener.user.id, key: 'immersive-player', includeNeighbour: true });
+    const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+    const profile = await prisma.profile.findUniqueOrThrow({ where: { slug: warmed.artistSlug } });
+    const track = await prisma.artistMediaAsset.findUniqueOrThrow({ where: { hexId: warmed.trackHexId } });
+    const playlist = await prisma.fanPlaylistItem.findFirstOrThrow({ where: { playlistId: warmed.playlistId, mediaId: warmed.trackHexId } });
+    const site = newProfileSite('ARTIST');
+    const clipIds: string[] = [];
+    const videoRequests: string[] = [];
+    try {
+      // Reuse the exact existing track-lyrics unit-test string, not a song
+      // transcription or generated music. The app icon is fixture artwork.
+      await prisma.artistMediaAsset.update({ where: { id: track.id }, data: { lyrics: 'First verse\n\nSecond verse' } });
+      await prisma.fanPlaylistItem.update({ where: { id: playlist.id }, data: { artworkUrl: '/icons/icon-512.png' } });
+      await prisma.profile.update({ where: { id: profile.id }, data: {
+        verificationStatus: 'VERIFIED', discoverable: true,
+        siteConfig: JSON.parse(JSON.stringify({ ...site, published: true, sections: { ...site.sections, videos: true } })),
+      } });
+      for (const [title, status, isPublished, playbackId] of [
+        ['Synthetic public artist video', 'READY', true, 'qa-player-hosted-video'],
+        ['Synthetic hidden video', 'READY', false, 'qa-player-hidden-video'],
+        ['Synthetic pending video', 'WAITING', true, 'qa-player-pending-video'],
+        ['Synthetic malformed video', 'READY', true, 'qa/player-invalid'],
+      ] as const) {
+        const clip = await prisma.profileVideo.create({ data: { profileId: profile.id, title, status, isPublished, muxPlaybackId: playbackId, muxUploadId: `qa-immersive-${playbackId}-${Date.now()}` } });
+        clipIds.push(clip.id);
+      }
+      // Anonymous and unpublished-site reads must not expose even playback
+      // identifiers. The actual video host is never contacted in this test.
+      const endpoint = `/api/media/${warmed.trackHexId}/player-videos`;
+      expect((await request.get(endpoint)).status()).toBe(401);
+      const published = await page.request.get(endpoint);
+      expect(published.status()).toBe(200);
+      expect(published.headers()['cache-control']).toContain('no-store');
+      const publishedClips = (await published.json()).videos;
+      expect(publishedClips.map((v: { title: string }) => v.title)).toEqual(['Synthetic public artist video']);
+      expect(Object.keys(publishedClips[0]).sort()).toEqual(['id', 'muxPlaybackId', 'title']);
+      expect((await (await page.request.get(`/api/media/0x${'f'.repeat(65)}/player-videos`)).json()).videos).toEqual([]);
+      await prisma.profile.update({ where: { id: profile.id }, data: { siteConfig: JSON.parse(JSON.stringify({ ...site, published: false })) } });
+      expect((await (await page.request.get(endpoint)).json()).videos).toEqual([]);
+      await prisma.profile.update({ where: { id: profile.id }, data: { siteConfig: JSON.parse(JSON.stringify({ ...site, published: true, sections: { ...site.sections, videos: false } })) } });
+      expect((await (await page.request.get(endpoint)).json()).videos).toEqual([]);
+      await prisma.profile.update({ where: { id: profile.id }, data: { verificationStatus: 'PENDING', siteConfig: JSON.parse(JSON.stringify({ ...site, published: true, sections: { ...site.sections, videos: true } })) } });
+      expect((await (await page.request.get(endpoint)).json()).videos).toEqual([]);
+      await prisma.profile.update({ where: { id: profile.id }, data: { verificationStatus: 'VERIFIED' } });
+
+      const frameSources = (policy: string | undefined) => policy?.split(';').find(d => d.trim().startsWith('frame-src')) ?? '';
+      // The same approved Mux origin remains available on published sites;
+      // public/root documents remain strict, shell gets no external embeds.
+      const publicSite = await request.get(`/site/${warmed.artistSlug}`);
+      expect(frameSources(publicSite.headers()['content-security-policy'])).toContain('https://player.mux.com');
+      const publicHome = await request.get('/');
+      expect(frameSources(publicHome.headers()['content-security-policy'])).not.toContain('https://player.mux.com');
+
+      await page.route('https://player.mux.com/**', async route => {
+        videoRequests.push(route.request().url());
+        await route.fulfill({ status: 200, contentType: 'text/html', body: '<html><body>QA fixture only</body></html>' });
+      });
+      await context.addInitScript(() => {
+        try {
+          localStorage.setItem('ihype_cookie_consent', 'accepted');
+          localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+        } catch { /* storage unavailable */ }
+      });
+      await page.setViewportSize({ width: 393, height: 852 });
+      const shellDocument = await page.goto(`/app/playlists/${warmed.playlistId}`);
+      const policy = shellDocument?.headers()['content-security-policy'];
+      expect(frameSources(policy)).toContain('https://player.mux.com');
+      expect(frameSources(policy)).not.toContain('youtube');
+      expect(frameSources(policy)).not.toContain('vimeo');
+      expect(policy?.split(';').find(d => d.trim().startsWith('connect-src'))).not.toContain('mux.com');
+
+      await expect(page.locator('.mmm-mini')).toHaveCount(0);
+      await page.getByRole('button', { name: `Play ${warmed.title}`, exact: true }).click();
+      const pill = page.locator('.mmm-mini:visible');
+      await expect(pill).toHaveCount(1);
+      const audio = page.locator('audio').first();
+      await expect.poll(() => audio.evaluate(element => !(element as HTMLAudioElement).paused)).toBe(true);
+      await audio.evaluate(element => { (element as HTMLAudioElement).dataset.immersiveProbe = 'same-audio'; });
+      await pill.locator('.mmm-mini-open').click();
+      const full = page.getByRole('dialog', { name: 'Now playing' });
+      await expect(full).toBeVisible();
+      const collapseButton = full.getByRole('button', { name: 'Shrink back to the mini player' });
+      await expect(collapseButton).toBeFocused();
+      await expect.poll(() => pill.locator('.mmm-mini-open').evaluate(el => Boolean(el.closest('[inert]')))).toBe(true);
+      await pill.locator('.mmm-mini-open').evaluate(el => (el as HTMLElement).focus());
+      await expect(collapseButton).toBeFocused();
+      await page.keyboard.press('Shift+Tab');
+      await expect.poll(() => full.evaluate(el => el.contains(document.activeElement))).toBe(true);
+      await expect(collapseButton).not.toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(collapseButton).toBeFocused();
+      await expect(full.locator('.mmm-full-art img')).toBeVisible();
+      await expect(full.getByRole('tab', { name: 'Cover' })).toHaveAttribute('aria-selected', 'true');
+      await expect(full.getByRole('tab', { name: 'Artist videos' })).toBeVisible();
+      expect(videoRequests).toEqual([]);
+      await expect(full.locator('iframe')).toHaveCount(0);
+
+      for (const viewport of [{ width: 320, height: 600 }, { width: 393, height: 600 }, { width: 393, height: 852 }]) {
+        await page.setViewportSize(viewport);
+        const geometry = await full.evaluate(el => {
+          const rect = el.getBoundingClientRect();
+          const body = el.querySelector('.mmm-full-scroll')!;
+          return { top: rect.top, left: rect.left, width: rect.width, height: rect.height, scroll: el.scrollWidth - el.clientWidth, bodyScroll: body.scrollWidth - body.clientWidth };
+        });
+        expect(Math.abs(geometry.top)).toBeLessThanOrEqual(2);
+        expect(Math.abs(geometry.left)).toBeLessThanOrEqual(2);
+        expect(Math.abs(geometry.width - viewport.width)).toBeLessThanOrEqual(2);
+        expect(Math.abs(geometry.height - viewport.height)).toBeLessThanOrEqual(2);
+        expect(geometry.scroll).toBeLessThanOrEqual(1);
+        expect(geometry.bodyScroll, `player content overflows at ${viewport.width}×${viewport.height}`).toBeLessThanOrEqual(1);
+        expect((await full.getByRole('button', { name: 'Shrink back to the mini player' }).boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      }
+      await page.setViewportSize({ width: 320, height: 600 });
+      const backgroundPane = page.locator('.mmm-pane');
+      const previousBackgroundScroll = await backgroundPane.evaluate(el => el.scrollTop);
+      const scrollingBody = full.locator('.mmm-full-scroll');
+      await scrollingBody.evaluate(el => { el.scrollTop = 0; });
+      await scrollingBody.hover();
+      await page.mouse.wheel(0, 250);
+      await expect.poll(() => scrollingBody.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+      expect(await backgroundPane.evaluate(el => el.scrollTop)).toBe(previousBackgroundScroll);
+      await scrollingBody.evaluate(el => { el.scrollTop = 0; });
+      await full.evaluate(el => {
+        (el as HTMLElement).style.setProperty('--mmm-safe-top', '36px');
+        (el as HTMLElement).style.setProperty('--mmm-safe-bottom', '28px');
+      });
+      const safeGeometry = await full.evaluate(el => ({
+        closeTop: el.querySelector('.mmm-full-back')!.getBoundingClientRect().top,
+        bodyBottom: el.querySelector('.mmm-full-scroll')!.getBoundingClientRect().bottom,
+      }));
+      expect(safeGeometry.closeTop).toBeGreaterThanOrEqual(36);
+      expect(safeGeometry.bodyBottom).toBeLessThanOrEqual(573);
+      await full.evaluate(el => {
+        (el as HTMLElement).style.removeProperty('--mmm-safe-top');
+        (el as HTMLElement).style.removeProperty('--mmm-safe-bottom');
+      });
+      await page.evaluate(() => { document.documentElement.style.fontSize = '150%'; });
+      await expect.poll(async () => full.evaluate(el => {
+        const body = el.querySelector('.mmm-full-scroll')!;
+        return Math.max(el.scrollWidth - el.clientWidth, body.scrollWidth - body.clientWidth);
+      })).toBeLessThanOrEqual(1);
+      const transport = full.locator('.mmm-full-play');
+      await transport.scrollIntoViewIfNeeded();
+      await expect(transport).toBeInViewport();
+      expect((await transport.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      const cover = full.getByRole('tab', { name: 'Cover' });
+      await cover.focus();
+      await page.keyboard.press('ArrowRight');
+      await expect(full.getByRole('tab', { name: 'Lyrics', exact: true })).toBeFocused();
+      await expect(full.getByRole('tab', { name: 'Lyrics', exact: true })).toHaveAttribute('aria-selected', 'true');
+      await expect(full.getByText('First verse', { exact: false })).toBeVisible();
+      await expect(full.getByText('Second verse', { exact: false })).toBeVisible();
+      await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+      await page.setViewportSize({ width: 393, height: 852 });
+
+      await full.getByRole('tab', { name: 'Artist videos' }).click();
+      await expect(full.getByRole('button', { name: 'Synthetic public artist video' })).toBeVisible();
+      await expect(full.getByText('Synthetic hidden video')).toHaveCount(0);
+      expect(videoRequests).toEqual([]);
+      await full.getByRole('button', { name: 'Synthetic public artist video' }).click();
+      const frame = full.locator('iframe');
+      await expect(frame).toHaveAttribute('src', /qa-player-hosted-video[?]autoplay=false$/);
+      await expect.poll(() => videoRequests.length).toBeGreaterThan(0);
+      await expect.poll(() => audio.evaluate(element => (element as HTMLAudioElement).paused)).toBe(true);
+      await full.getByRole('tab', { name: /Up next/ }).click();
+      await expect(frame).toHaveCount(0);
+      await expect(full.getByRole('region', { name: 'Up next' }).getByText(warmed.neighbourTitle)).toBeVisible();
+      await expect(audio).toHaveAttribute('data-immersive-probe', 'same-audio');
+      await expect.poll(() => audio.evaluate(element => (element as HTMLAudioElement).paused)).toBe(true);
+      // Playback resumes only when the member chooses Play.
+      await full.getByRole('button', { name: 'Play', exact: true }).click();
+      await expect.poll(() => audio.evaluate(element => !(element as HTMLAudioElement).paused)).toBe(true);
+      await page.keyboard.press('Escape');
+      await expect(full).toHaveCount(0);
+      await expect(pill.locator('.mmm-mini-open')).toBeFocused();
+      expect(await pill.locator('.mmm-mini-open').evaluate(el => Boolean(el.closest('[inert]')))).toBe(false);
+      await expect(audio).toHaveAttribute('data-immersive-probe', 'same-audio');
+    } finally {
+      await prisma.profileVideo.deleteMany({ where: { id: { in: clipIds } } });
+      await prisma.profile.update({ where: { id: profile.id }, data: { verificationStatus: profile.verificationStatus, siteConfig: profile.siteConfig === null ? Prisma.DbNull : JSON.parse(JSON.stringify(profile.siteConfig)), discoverable: profile.discoverable } });
+      await prisma.artistMediaAsset.update({ where: { id: track.id }, data: { lyrics: track.lyrics } });
+      await prisma.fanPlaylistItem.update({ where: { id: playlist.id }, data: { artworkUrl: playlist.artworkUrl } });
+      await prisma.$disconnect();
+    }
   });
 
   test('document navigation rescue restores the same seek position paused, never autoplaying', async ({ page, context }) => {
@@ -1546,6 +1916,55 @@ test.describe('Music · Map · Me shell', () => {
 test.describe('ME with a real profile', () => {
   test.beforeEach(async ({ context }) => {
     await signIn(context, ARTIST_EMAIL, [{ type: 'ARTIST', name: 'E2E MMM Artist' }]);
+  });
+
+  test('mobile web ME exposes all account roles and sections in one current-context disclosure', async ({ page, context }, testInfo) => {
+    await applySessionCookie(context, 'e2e-compact-me@ihype.test', {
+      profiles: [{ type: 'ARTIST', name: 'E2E Compact Artist', verified: true }, { type: 'VENUE', name: 'E2E Compact Venue', verified: true }],
+      advertiser: { companyName: 'E2E Compact Advertiser' },
+    });
+    await page.setViewportSize({ width: 393, height: 600 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/app/me?role=fan&section=profiles');
+    const trigger = page.getByRole('button', { name: /Sections in ME:/i });
+    const roleGroup = page.getByRole('group', { name: 'View as' });
+    const strip = page.getByRole('tablist', { name: /Sections in ME/i });
+    await expect(trigger).toHaveText('Profiles · Fan');
+    await expect(roleGroup).toHaveCount(0);
+    await expect(strip).toHaveCount(0);
+    await expect(page.locator('.mmm-hype-link')).toBeVisible();
+    await page.evaluate(() => document.documentElement.classList.add('a11y-large-text'));
+    await expect(page.locator('html')).toHaveClass(/a11y-large-text/);
+    await testInfo.attach('compact-me-web-393x600', { body: await page.screenshot(), contentType: 'image/png' });
+
+    for (const [role, label] of [['artist', 'Artist'], ['venue', 'Venue'], ['advertiser', 'Advertiser'], ['fan', 'Fan']] as const) {
+      await trigger.click();
+      await expect(roleGroup.getByRole('button')).toHaveCount(4);
+      const next = roleGroup.getByRole('button', { name: label, exact: true });
+      await next.scrollIntoViewIfNeeded();
+      const box = await next.boundingBox();
+      expect(box!.width).toBeGreaterThanOrEqual(44);
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(393);
+      await next.click();
+      await expect(page).toHaveURL(new RegExp(`role=${role}`));
+      await expect(trigger).toHaveText(`Profiles · ${label}`);
+      await expect(roleGroup).toHaveCount(0);
+      await expect(page.locator('.mmm-hype-link')).toBeVisible();
+    }
+    for (const panel of ['Info', 'Settings']) {
+      await trigger.focus();
+      await page.keyboard.press('Space');
+      await strip.getByRole('tab', { name: panel, exact: true }).click();
+      await expect(trigger).toHaveText(panel);
+      await trigger.click();
+      await expect(roleGroup).toHaveCount(0);
+      await expect(strip.getByRole('tab', { name: panel, exact: true })).toHaveAttribute('aria-selected', 'true');
+      await page.keyboard.press('Escape');
+      await expect(trigger).toBeFocused();
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(393);
   });
 
   /* SETTLE BEFORE MATCHING TEXT, and the count assertion is what does it.

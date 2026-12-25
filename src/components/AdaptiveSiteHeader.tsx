@@ -222,6 +222,8 @@ export function AdaptiveSiteHeader({
                 return (
                   <Link
                     aria-current={on ? 'page' : undefined}
+                    aria-label={translateTabLabel(t, module.id, module.tabLabel)}
+                    title={translateTabLabel(t, module.id, module.tabLabel)}
                     className="site-nav-link"
                     data-on={on}
                     href={module.href}

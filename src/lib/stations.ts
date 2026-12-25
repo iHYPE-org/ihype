@@ -50,7 +50,7 @@ export type StationDefinition = {
  */
 export const STATIONS: readonly StationDefinition[] = [
   { slug: 'for-you', kind: 'for_you', title: 'For you', subtitle: 'Built from what you hype and replay', genre: null },
-  { slug: 'local', kind: 'local', title: 'Local', subtitle: 'Everything within 40 miles of you', genre: null },
+  { slug: 'local', kind: 'local', title: 'Local', subtitle: 'Artists in nearby cities', genre: null },
   { slug: 'new', kind: 'new', title: 'New this week', subtitle: 'Fresh uploads across every genre', genre: null },
   { slug: 'friends', kind: 'friends', title: 'Recommended by friends', subtitle: 'Shared by accounts you follow', genre: null },
   { slug: 'dream-pop', kind: 'genre', title: 'Dream-pop', subtitle: 'Genre station', genre: 'Dream-pop' },
@@ -95,6 +95,7 @@ export type StationContext = {
   wantedAtVenue: readonly { profileId: string; venueName: string }[];
   /** The viewer's own city label, for `local`. */
   viewerCity: string | null;
+  localProfileWhere?: Prisma.ProfileWhereInput;
   now: Date;
 };
 
@@ -132,8 +133,8 @@ export function stationWhere(
         : { AND: [eligible, { id: { in: [] } }] };
     }
     case 'local':
-      return context.viewerCity
-        ? { AND: [eligible, { profile: { discoverable: true, city: { equals: context.viewerCity, mode: 'insensitive' } } }] }
+      return context.localProfileWhere
+        ? { AND: [eligible, { profile: context.localProfileWhere, storageUrl: { not: null } }] }
         : { AND: [eligible, { id: { in: [] } }] };
     case 'new':
       return {

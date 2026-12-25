@@ -93,6 +93,8 @@ function isCacheable(response) {
 
 // True when a previous SW was already active — i.e. this is an update, not a first install.
 let isUpdate = false;
+// In-flight warm requests must not republish a private page after sign-out.
+let privateCacheEpoch = 0;
 
 /*
  * Two messages from the page, both about the ticket cache.
@@ -128,36 +130,49 @@ self.addEventListener('message', (event) => {
        than no control, because the fan stops worrying and arrives at a door
        with nothing. No port means a legacy caller: behave exactly as before. */
     const port = event.ports && event.ports[0];
+    const paths = data.paths.slice(0, 50).filter((path) => typeof path === 'string' && isOfflinePrivatePage(path));
+    const epoch = privateCacheEpoch;
     event.waitUntil((async () => {
       let stored = 0;
       let failed = 0;
+      // The page waits 20 seconds for WARM_RESULT. Leave time to report a
+      // real failure instead of letting an unavailable chunk hang the save.
+      const controller = new AbortController();
+      const deadline = setTimeout(() => controller.abort(), 18_000);
       try {
         const cache = await caches.open(TICKETS_CACHE);
-        // Sequential and individually guarded: cache.addAll rejects the whole
-        // batch if any one request fails, and a single expired ticket must not
-        // cost the holder every other one.
         const statics = await caches.open(STATIC_CACHE);
-        for (const path of data.paths.slice(0, 50)) {
-          if (typeof path !== 'string' || !isOfflinePrivatePage(path)) continue;
+        for (const path of paths) {
+          if (controller.signal.aborted || epoch !== privateCacheEpoch) { failed++; continue; }
           try {
-            const response = await fetch(path, { credentials: 'same-origin' });
-            if (!response.ok) { failed++; continue; }
-            await cache.put(path, response.clone());
-            /* The page's own scripts and styles, too. The HTML alone is not the
-               ticket: the shell's shared chunks are cached from earlier visits,
-               so offline React hydrates, cannot load this route's chunk, and
-               replaces the server-rendered ticket with the loading fallback —
-               measured 2026-09-05 with the HTML in cache and the code visible in
-               it. Hashed, immutable and same-origin, so cache-first is right. */
-            await warmPageAssets(await response.text(), statics);
-            stored++;
+            const response = await fetch(path, { credentials: 'same-origin', signal: controller.signal });
+            if (response.status !== 200 || response.redirected) { failed++; continue; }
+            /* Atomic readiness: the page's HTML alone is not a saved ticket.
+               Hydration needs its own route/layout scripts and styles. A warm
+               previously published the HTML before those assets finished; the
+               phone could lose signal in that interval and hydrate into the
+               offline error page. Publish only after every referenced asset is
+               present. A failed refresh leaves an existing copy untouched. */
+            const ready = await warmPageAssets(await response.clone().text(), statics, controller.signal);
+            if (!ready || controller.signal.aborted || epoch !== privateCacheEpoch) { failed++; continue; }
+            await cache.put(path, response);
+            if (epoch === privateCacheEpoch) stored++;
+            else failed++;
           } catch {
-            // Offline already, or the ticket is gone.
+            // Offline, unavailable asset, refused cache write, or missing ticket.
             failed++;
           }
         }
       } catch {
-        // Cache storage refused outright (private mode, quota). Report it.
+        // Cache storage refused outright (private mode, quota).
+        failed += paths.length - stored - failed;
+      } finally {
+        clearTimeout(deadline);
+      }
+      if (epoch !== privateCacheEpoch) {
+        // The account signed out and the cache was purged while this ran.
+        stored = 0;
+        failed = paths.length;
       }
       if (port) {
         try { port.postMessage({ type: 'WARM_RESULT', stored, failed }); } catch { /* page went away */ }
@@ -197,6 +212,7 @@ self.addEventListener('message', (event) => {
   }
 
   if (data.type === 'CLEAR_PRIVATE') {
+    privateCacheEpoch++;
     event.waitUntil(Promise.all([caches.delete(TICKETS_CACHE), caches.delete(PAGE_CACHE)]));
   }
 });
@@ -493,7 +509,7 @@ self.addEventListener('notificationclick', (event) => {
  * into the static cache if not already there. Fonts referenced from inside the
  * CSS are deliberately not chased: the fallback face still renders the ticket.
  */
-async function warmPageAssets(html, statics) {
+async function warmPageAssets(html, statics, signal) {
   const urls = new Set();
   for (const match of html.matchAll(/(?:src|href)="(\/_next\/static\/[^"]+\.(?:js|css))"/g)) urls.add(match[1]);
   /* The RSC flight payload names a route's OWN client chunks as bare
@@ -510,15 +526,21 @@ async function warmPageAssets(html, statics) {
   for (const match of html.matchAll(/static\/chunks\/[^"'\\\s<>]+\.js/g)) {
     urls.add(`/_next/${match[0]}`.replace(/\[/g, '%5B').replace(/\]/g, '%5D'));
   }
+  let ready = true;
   for (const url of urls) {
+    if (signal?.aborted) return false;
     try {
       if (await statics.match(url)) continue;
-      const asset = await fetch(url);
-      if (asset.ok) await statics.put(url, asset);
+      const asset = await fetch(url, { signal });
+      if (!asset.ok) { ready = false; continue; }
+      await statics.put(url, asset);
     } catch {
-      // One missing chunk is one missing chunk; the rest still help.
+      // Keep already fetched static assets for a retry, but do not publish
+      // ticket HTML (or count a successful save) with a missing dependency.
+      ready = false;
     }
   }
+  return ready && !signal?.aborted;
 }
 
 async function offlineFallback() {
