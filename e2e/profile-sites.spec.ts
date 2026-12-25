@@ -715,15 +715,42 @@ test('public sharing opens the real published site, exact released track and app
     const trackUrl = artistUrl + '#track-' + trackHex;
     await expect.poll(() => page.evaluate(() => Reflect.get(window, '__qaPublicShared'))).toEqual({ title: trackTitle, url: trackUrl });
     await visitor.goto(trackUrl);
-    const track = visitor.locator('#track-' + trackHex);
+    await expect(visitor).toHaveURL(trackUrl);
+    const fragment = 'track-' + trackHex;
+    // The exact #1247 Workerd trace showed Next temporarily streaming an
+    // identical copy into BODY > DIV#S:1[hidden], outside the real page.
+    // Wait for the actual navigation target: exactly one visible anchor in
+    // main-content, every other matching ID only in hidden streaming staging,
+    // and the document's native fragment resolution pointing to that anchor.
+    // A persistent visible duplicate or incorrect fragment must still fail.
+    await expect.poll(() => visitor.evaluate(id => {
+      const nodes = Array.from(document.querySelectorAll('[id]')).filter(node => node.id === id);
+      const visible = nodes.filter(node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden'
+        && !node.closest('[hidden]'));
+      const anchor = visible.length === 1 ? visible[0] : null;
+      return {
+        visibleCount: visible.length,
+        inMain: Boolean(anchor?.closest('#main-content #music')),
+        onlyHiddenStaging: nodes.every(node => node === anchor || Boolean(node.closest('div[hidden][id^="S:"]'))),
+        fragmentTarget: Boolean(anchor && location.hash === '#' + id &&
+          document.getElementById(id) === anchor && document.querySelector(':target') === anchor),
+      };
+    }, fragment)).toEqual({ visibleCount: 1, inMain: true, onlyHiddenStaging: true, fragmentTarget: true });
+    const track = visitor.locator('#main-content #' + fragment);
+    await expect(track).toHaveCount(1);
     await expect(track).toBeVisible();
+    // No scrollIntoView/click before this assertion: the shared URL itself
+    // must naturally bring the intended track into the viewport.
+    await expect(track).toBeInViewport();
     await expect(track).toHaveAccessibleName('Play ' + trackTitle);
-    const audio = visitor.locator('#music audio');
+    const music = visitor.locator('#main-content #music');
+    const audio = music.locator('audio');
+    await expect(audio).toHaveCount(1);
     expect(await audio.evaluate(node => (node as HTMLAudioElement).paused)).toBe(true);
     await track.click();
     await expect.poll(() => audio.evaluate(node => (node as HTMLAudioElement).currentTime)).toBeGreaterThan(0);
-    await expect(visitor.locator('#music')).not.toContainText('Unreleased private fixture');
-    await expect(visitor.locator('#music')).not.toContainText('Unpublished private fixture');
+    await expect(music).not.toContainText('Unreleased private fixture');
+    await expect(music).not.toContainText('Unpublished private fixture');
 
     await page.goto('/app/shows/' + showSlug);
     await page.locator('.public-share-button:visible').click();
