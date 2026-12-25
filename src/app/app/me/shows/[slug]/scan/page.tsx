@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
-import { canWorkTheDoor } from '@/lib/door-access';
+import { doorAccess, canManageDoorStaff } from '@/lib/door-staff';
 import { DoorScanner } from '@/components/door/DoorScanner';
 
 export const dynamic = 'force-dynamic';
@@ -37,15 +37,17 @@ export default async function DoorPage({ params }: { params: Promise<{ slug: str
   const show = await db.show.findUnique({
     where: { slug },
     select: {
-      id: true, slug: true, title: true, startsAt: true, timeZone: true, creatorId: true, status: true,
+      id: true, slug: true, title: true, startsAt: true, timeZone: true, creatorId: true, status: true, venueProfileId: true, isTicketed: true,
       venueProfile: { select: { ownerId: true, name: true } },
       headlinerProfile: { select: { ownerId: true, name: true } },
     },
   });
-  if (!show || !canWorkTheDoor(session, show)) return notFound();
+  if (!show || !(await doorAccess(session, show))) return notFound();
 
   return (
     <DoorScanner
+      viewerId={session.user.id}
+      canManageStaff={canManageDoorStaff(session, show)}
       show={{
         id: show.id,
         slug: show.slug,

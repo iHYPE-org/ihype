@@ -232,6 +232,7 @@ export async function executeAccountErasure(
     db.showListen.deleteMany({ where: { userId } }),
     db.badge.deleteMany({ where: { userId } }),
     db.bookingRequest.deleteMany({ where: { fromUserId: userId } }),
+    db.doorScannerGrant.deleteMany({ where: { OR: [{ userId }, { venueOwnerId: userId }] } }),
     db.venueConnectionRequest.deleteMany({ where: { requesterId: userId } }),
     /* The advertiser's identity record. `AdvertiserAccount` cascades from
        `User`, and this path deliberately NEVER calls `db.user.delete()` (the

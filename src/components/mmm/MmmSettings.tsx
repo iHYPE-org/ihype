@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { clearPrivateCaches } from '@/lib/private-cache';
+import { hasPendingDoorScans } from '@/lib/door-local-storage';
 import { QuizNotificationSetting } from '@/components/mmm/QuizNotificationSetting';
 import { unregisterNativePushDevice } from '@/lib/native-push-device';
 import { useRouter } from 'next/navigation';
@@ -801,6 +802,7 @@ export function MmmSettings() {
                      in `finally`, because signing out of a shared device must
                      never depend on a cache operation succeeding. */
                   event.preventDefault();
+                  if (hasPendingDoorScans() && !window.confirm(t('doorStaff.signoutWarning', 'Offline check-ins are waiting to sync. Reconnect before signing out, or continue and preserve fingerprint evidence only for venue-owner reconciliation.'))) return;
                   void Promise.allSettled([clearPrivateCaches(), unregisterNativePushDevice()]).finally(() => { window.location.href = '/api/auth/signout'; });
                 }}
               >{t('settingsPage.signOut', 'Sign out')}</a>} detail={t('settingsPage.signOutDetail', 'Sign out of iHYPE on this device')} label={t('settingsPage.signOutLabel', 'Sign out')} />

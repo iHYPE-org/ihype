@@ -96,7 +96,7 @@ export default async function MmmShowPage({
         headlinerProfile: { select: { name: true, slug: true } },
         promoterProfile: { select: { name: true } },
         venueProfile: {
-          select: { name: true, city: true, stateRegion: true, postalCode: true, country: true, ticketTaxRatePpm: true, stripeConnectOnboarded: true },
+          select: { ownerId: true, name: true, city: true, stateRegion: true, postalCode: true, country: true, ticketTaxRatePpm: true, stripeConnectOnboarded: true },
         },
       },
     }),
@@ -224,6 +224,11 @@ export default async function MmmShowPage({
           names none and nothing below gates on one: the ticket card renders
           for every ticketed show (2026-09-29, DESIGN_SYNC row 533 — the
           resolved-split gate went with the fixed split). */}
+      {show.isTicketed && show.status !== 'CANCELED' && venue?.ownerId === session.user.id && (
+        <Link className="mmm-btn-ghost" style={{ minHeight: 48, display: 'inline-flex', alignItems: 'center' }} href={`/app/me/shows/${encodeURIComponent(show.slug)}/scan`}>
+          {t('venuesSlugDashboardPage.doorCheckInScanner', 'Door check-in scanner')}
+        </Link>
+      )}
       {show.isTicketed && (
         <>
           <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, padding: '13px 0', borderTop: '1px solid var(--line)', borderBottom: '1px solid var(--line)' }}>

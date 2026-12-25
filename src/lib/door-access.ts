@@ -35,6 +35,9 @@ export const DOOR_SHOW_SELECT = {
   title: true,
   startsAt: true,
   creatorId: true,
+  venueProfileId: true,
+  isTicketed: true,
+  status: true,
   venueProfile: { select: { ownerId: true } },
   headlinerProfile: { select: { ownerId: true } },
 } as const;

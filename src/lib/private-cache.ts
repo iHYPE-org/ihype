@@ -1,3 +1,4 @@
+import { DOOR_VIEWER_KEY, quarantineDoorStorage } from '@/lib/door-local-storage';
 /**
  * The page's half of the service worker's private-cache handling.
  *
@@ -136,6 +137,9 @@ const CLEAR_READY_TIMEOUT_MS = 1_500;
  * Resolves true when the message was handed to a worker.
  */
 export async function clearPrivateCaches(): Promise<boolean> {
+  // Preserve non-redeemable evidence from unsynced scans, but clear all
+  // account-scoped ticket credentials before leaving a shared device.
+  try { if (typeof window !== 'undefined') { window.localStorage.removeItem(DOOR_VIEWER_KEY); quarantineDoorStorage(window.localStorage); } } catch { /* sign-out must still proceed */ }
   if (typeof navigator === 'undefined' || !navigator.serviceWorker) return false;
   /* The fast path: on any page that is already controlled — which is every
      page after the first load of a session — this sends synchronously and the
@@ -169,14 +173,41 @@ export async function clearPrivateCaches(): Promise<boolean> {
  */
 export async function warmDoorCache(path: string): Promise<boolean> {
   if (typeof navigator === 'undefined' || !navigator.serviceWorker) return false;
-  try {
-    const registration = await navigator.serviceWorker.ready;
-    const worker = registration.active ?? navigator.serviceWorker.controller;
-    if (!worker) return false;
-    worker.postMessage({ type: 'WARM_DOOR', paths: [path] });
-    reportLoadedAssets(worker);
-    return true;
-  } catch {
-    return false;
+  let worker = controller();
+  if (!worker) {
+    // A blocked/disabled registration can leave .ready pending forever.
+    let readyTimer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const registration = await Promise.race([
+        navigator.serviceWorker.ready.catch(() => null),
+        new Promise<null>(resolve => { readyTimer = setTimeout(() => resolve(null), CLEAR_READY_TIMEOUT_MS); }),
+      ]);
+      worker = registration?.active ?? controller();
+    } catch { return false; }
+    finally { if (readyTimer) clearTimeout(readyTimer); }
   }
+  if (!worker) return false;
+  // WARM_DOOR uses the same acknowledged protocol as WARM_TICKETS. A
+  // successful postMessage is not a saved offline page. The worker publishes
+  // the document only after required assets are available.
+  return new Promise<boolean>(resolve => {
+    const channel = new MessageChannel();
+    let settled = false;
+    const finish = (saved: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      channel.port1.close();
+      resolve(saved);
+    };
+    const timer = setTimeout(() => finish(false), 20_000);
+    channel.port1.onmessage = event => {
+      const data = event.data;
+      if (data?.type === 'WARM_RESULT') finish(data.stored === 1 && data.failed === 0);
+    };
+    try {
+      reportLoadedAssets(worker);
+      worker.postMessage({ type: 'WARM_DOOR', paths: [path] }, [channel.port2]);
+    } catch { finish(false); }
+  });
 }

@@ -4,7 +4,7 @@ import {
   MAX_OFFLINE_SCAN_AGE_MS,
   extractTicketCode,
   hashTicketCode,
-  isUsableManifest,
+  isUsableManifest, isFreshManifest,
   judgeOffline,
   resolveScanTimestamp,
   type DoorManifest,
@@ -74,12 +74,19 @@ describe('judgeOffline — the door with no signal', () => {
     title: 'Night',
     startsAt: '2026-10-01T02:00:00.000Z',
     fetchedAt: '2026-10-01T00:00:00.000Z',
-    valid: [{ h: 'aaa', name: 'Ada' }, { h: 'bbb', name: 'Ben' }],
+    expiresAt: '2026-10-02T00:00:00.000Z',
+    valid: [{ h: 'aaa' }, { h: 'bbb' }],
     scanned: ['ccc'],
   };
 
-  it('admits a ticket on the list, by name', () => {
-    expect(judgeOffline(manifest, [], 'aaa')).toEqual({ kind: 'admit', name: 'Ada' });
+  it('checks freshness, including expiration and clock rollback', () => {
+    expect(isFreshManifest(manifest, Date.parse('2026-10-01T12:00:00Z'))).toBe(true);
+    expect(isFreshManifest(manifest, Date.parse('2026-10-02T00:00:00Z'))).toBe(false);
+    expect(isFreshManifest(manifest, Date.parse('2026-09-30T23:00:00Z'))).toBe(false);
+  });
+
+  it('admits a ticket on the list without holder identity', () => {
+    expect(judgeOffline(manifest, [], 'aaa')).toEqual({ kind: 'admit', name: null });
   });
 
   it('refuses a ticket already scanned when the list was built', () => {
@@ -93,7 +100,7 @@ describe('judgeOffline — the door with no signal', () => {
 
   it('does not count a scan the server refused as a prior admission', () => {
     const scans: LocalDoorScan[] = [{ code: CODE, hash: 'aaa', name: null, at: '2026-10-01T01:00:00.000Z', sync: 'refused' }];
-    expect(judgeOffline(manifest, scans, 'aaa')).toEqual({ kind: 'admit', name: 'Ada' });
+    expect(judgeOffline(manifest, scans, 'aaa')).toEqual({ kind: 'admit', name: null });
   });
 
   it('is "unknown", not "invalid", for a code the list has never seen — a ticket may have been bought since', () => {
@@ -123,7 +130,7 @@ describe('resolveScanTimestamp — when an offline scan is recorded as', () => {
 });
 
 describe('isUsableManifest — a stale copy on a phone is discarded, not misread', () => {
-  const good = { v: DOOR_MANIFEST_VERSION, showId: 'show_1', valid: [], scanned: [] };
+  const good = { v: DOOR_MANIFEST_VERSION, showId: 'show_1', fetchedAt: '2026-10-01T00:00:00Z', expiresAt: '2026-10-02T00:00:00Z', valid: [], scanned: [] };
   it('accepts this version for this show', () => expect(isUsableManifest(good, 'show_1')).toBe(true));
   it('refuses another show, another version, and junk', () => {
     expect(isUsableManifest(good, 'show_2')).toBe(false);
