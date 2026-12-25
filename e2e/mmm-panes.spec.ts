@@ -312,7 +312,22 @@ test('profile quick actions reveal actual shows and real released media', async 
   }
   await page.goto(`/app/artists/${show.artistSlug}`);
   await expect(quick.getByRole('button', { name: /^Play/ })).toHaveCount(0);
+  // Exercise real account switching instead of replacing a cookie while the
+  // previous authenticated document is still active. Keep the owner-only
+  // Analytics/Edit assertions unchanged and prove the fresh server session.
+  await page.goto('/app/me/settings');
+  const logout = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/signout');
+  await page.getByRole('link', { name: 'Sign out', exact: true }).click();
+  expect((await logout).status()).toBe(307);
+  await page.waitForURL(url => url.pathname === '/', { timeout: 15_000 });
+  const signedOut = await page.request.get('/api/auth/session');
+  expect(signedOut.ok()).toBe(true);
+  expect((await signedOut.json())?.user?.id ?? null).toBeNull();
   const own = await applySessionCookie(context, 'e2e-profile-quick-owner@ihype.test', { profiles: [{ type: 'ARTIST', name: 'Quick owner', verified: true }] });
+  expect(own.user.id).not.toBe(seeded.user.id);
+  const signedIn = await page.request.get('/api/auth/session');
+  expect(signedIn.ok()).toBe(true);
+  expect((await signedIn.json())?.user?.id).toBe(own.user.id);
   await page.goto(`/app/artists/${own.profiles[0].slug}`);
   await expect(quick.getByRole('link', { name: 'Analytics' })).toHaveAttribute('href', `/app/me/artists/${own.profiles[0].slug}/analytics`);
   await expect(quick.getByRole('link', { name: 'Edit page' })).toHaveAttribute('href', `/app/me/profiles?profile=${own.profiles[0].id}`);

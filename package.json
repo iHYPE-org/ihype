@@ -145,7 +145,6 @@
     },
     "brace-expansion": "^5.0.12",
     "glob": "$glob",
-    "minimatch": "^10.2.5",
     "next-auth": "5.0.0-beta.32",
     "@auth/prisma-adapter": "2.11.3",
     "sharp": "^0.35.5",
@@ -155,6 +154,12 @@
     "mysql2": "3.27.0",
     "xcode": {
       "uuid": "^11.1.1"
+    },
+    "@node-minify/terser@10.5.0": {
+      "terser": "5.51.3"
+    },
+    "@prisma/config@7.10.1": {
+      "effect": "3.22.1"
     }
   }
 }

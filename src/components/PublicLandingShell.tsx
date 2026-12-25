@@ -18,6 +18,7 @@ export async function PublicLandingShell({ children }: { children: ReactNode }) 
         <Link aria-label={t('fanFirstLanding.home', 'iHYPE home')} className="fan-entry-logo" href="/"><IhypeMark size={24} /></Link>
         <PublicAccountControl
           label={t('fanFirstLanding.accountNav', 'Account')}
+          closeLabel={t('accessibilityControls.close', 'Close')}
           signIn={t('fanFirstLanding.signIn', 'Sign In')}
           signUp={t('publicLanding.signUp', 'Sign Up to Join')}
           tooltip={`${t('fanFirstLanding.signIn', 'Sign In')} / ${t('publicLanding.joinShort', 'Join')}`}

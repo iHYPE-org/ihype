@@ -30,7 +30,7 @@
  *      `--base=<origin>`, the `content-security-policy` header that origin is
  *      really serving. The second is the one that would have caught the
  *      outage: it compares what the server sends against what the map needs.
- *   3. Fetches the style, then follows it — `sprite`, `glyphs`, and every
+ *   3. Fetches the style, then follows it — `sprite` (JSON and PNG at 1x/2x), `glyphs`, and every
  *      source's `url` (a TileJSON, which is followed one more hop to the tile
  *      template).
  *   4. For each resulting URL, checks it against `connect-src` under real host-
@@ -52,6 +52,7 @@
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { diagnosticUrl, spriteRequests } from './basemap-sprites.mjs';
 
 const root = process.cwd();
 const baseArg = process.argv.find((a) => a.startsWith('--base='));
@@ -161,7 +162,8 @@ async function probe(role, url) {
       }
       return { role, url, allowed: ok, status, note, body: response.ok ? await response.text() : '' };
     } catch (error) {
-      note = error instanceof Error ? error.message : String(error);
+      // Fetch errors may embed the requested URL (and its provider key).
+      note = error instanceof Error && error.name === 'AbortError' ? 'request aborted' : 'fetch failed';
     }
   } else {
     note = isWorker ? "not same-origin — worker-src 'self' refuses it before any request" : 'refused by connect-src before any request';
@@ -178,7 +180,15 @@ if (style.body) {
   if (!parsed) {
     rows.push({ role: 'style', url: STYLE_URL, allowed: true, status: style.status, note: 'not JSON', body: '' });
   } else {
-    if (parsed.sprite) rows.push(await probe('sprite', concrete(`${parsed.sprite}.json`)));
+    if (parsed.sprite !== undefined) {
+      try {
+        for (const request of spriteRequests(parsed.sprite)) {
+          rows.push(await probe(request.role, request.url));
+        }
+      } catch {
+        rows.push({ role: 'sprite', url: STYLE_URL, allowed: true, status: 0, note: 'invalid sprite specification', body: '' });
+      }
+    }
     if (parsed.glyphs) rows.push(await probe('glyphs', concrete(parsed.glyphs)));
     for (const [name, source] of Object.entries(parsed.sources ?? {})) {
       if (source.url) {
@@ -214,12 +224,12 @@ if (BASE) {
 }
 
 if (JSON_OUT) {
-  console.log(JSON.stringify(rows.map(({ body, ...rest }) => rest), null, 2));
+  console.log(JSON.stringify(rows.map(({ body, url, ...rest }) => ({ ...rest, url: diagnosticUrl(url).split(KEY).join('<key>') })), null, 2));
 } else {
   console.log(`\n  Basemap dependency walk · policy from ${origin}\n`);
   for (const row of rows) {
     const verdict = !row.allowed ? 'CSP REFUSED' : row.status >= 200 && row.status < 300 ? `${row.status} ok` : row.status ? `${row.status}` : 'no response';
-    console.log(`  ${verdict.padEnd(12)} ${row.role.padEnd(14)} ${row.url.replace(KEY, '<key>').slice(0, 92)}`);
+    console.log(`  ${verdict.padEnd(12)} ${row.role.padEnd(14)} ${diagnosticUrl(row.url).split(KEY).join('<key>').slice(0, 92)}`);
     if (row.note) console.log(`  ${' '.repeat(12)} ${' '.repeat(14)} ${row.note}`);
   }
 }

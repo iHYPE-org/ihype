@@ -26,12 +26,47 @@
   justify-self: end;
   min-width: 0;
 }
+/* A native top-layer modal covers the viewport, not only the masthead's
+   isolated stacking context. The dimming ends immediately when closed. */
+.fan-entry .fan-entry-account-dialog {
+  position: fixed;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  block-size: 100dvh;
+  max-inline-size: none;
+  max-block-size: none;
+  margin: 0;
+  border: 0;
+  padding: 8px max(18px, calc((100% - 1120px) / 2));
+  background: var(--scrim);
+  color: inherit;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.fan-entry .fan-entry-account-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.fan-entry .fan-entry-account-dialog:not([open]) { display: none; }
+.fan-entry .fan-entry-account-dialog::backdrop { background: transparent; }
+/* The browser already makes the page inert. Lock only its scroll while the
+   native modal is present; tall text/short screens scroll inside the dialog. */
+html:has(.fan-entry-account-dialog[open]),
+html:has(.fan-entry-account-dialog[open]) body { overflow: hidden; overscroll-behavior: none; }
+.fan-entry .fan-entry-account-overlay {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  flex: none;
+  width: min(280px, 100%);
+}
+.fan-entry .fan-entry-account-close { flex: none; min-inline-size: 48px; min-block-size: 48px; }
 .fan-entry .fan-entry-account-popover {
-  position: absolute;
-  inset-block-start: calc(100% + 8px);
-  inset-inline-end: 0;
   box-sizing: border-box;
-  width: min(280px, calc(100vw - 24px));
+  width: 100%;
   padding: 8px;
   gap: 4px;
   background: var(--bg-2);
@@ -39,9 +74,7 @@
   border-radius: var(--radius-card, 18px);
   box-shadow: 0 8px 24px var(--hair-100);
   display: grid;
-  z-index: 100;
 }
-.fan-entry .fan-entry-account-popover[hidden] { display: none; }
 
 .fan-entry .nav-a11y-button-compact {
   position: relative;
@@ -84,6 +117,9 @@
 }
 @media (max-width: 880px) {
   .fan-entry .fan-entry-header { min-height: 62px; padding: 8px 12px; }
+  .fan-entry .fan-entry-account-dialog {
+    padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
   .fan-entry .a11y-panel:not(.a11y-panel-inline) { left: 12px; right: 12px; }
   .fan-entry .fan-entry-logo .ihype-mark { --ihype-mark-size: clamp(16px, 5vw, 24px) !important; }
 }
