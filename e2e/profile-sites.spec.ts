@@ -717,12 +717,12 @@ test('public sharing opens the real published site, exact released track and app
     await visitor.goto(trackUrl);
     await expect(visitor).toHaveURL(trackUrl);
     const fragment = 'track-' + trackHex;
-    // The exact #1247 Workerd trace showed Next temporarily streaming an
-    // identical copy into BODY > DIV#S:1[hidden], outside the real page.
-    // Wait for the actual navigation target: exactly one visible anchor in
-    // main-content, every other matching ID only in hidden streaming staging,
-    // and the document's native fragment resolution pointing to that anchor.
-    // A persistent visible duplicate or incorrect fragment must still fail.
+    // The exact #1247 Workerd traces show Next can consume the incoming
+    // fragment before the streamed page mounts, leaving a duplicate in
+    // BODY > DIV#S:1[hidden]. The published site's real mount handler must
+    // land on the visible, eligible anchor and focus it without starting audio.
+    // The URL and document's ID lookup must still resolve the one visible main
+    // anchor; other matching IDs are permitted only in hidden streaming staging.
     await expect.poll(() => visitor.evaluate(id => {
       const nodes = Array.from(document.querySelectorAll('[id]')).filter(node => node.id === id);
       const visible = nodes.filter(node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden'
@@ -732,10 +732,11 @@ test('public sharing opens the real published site, exact released track and app
         visibleCount: visible.length,
         inMain: Boolean(anchor?.closest('#main-content #music')),
         onlyHiddenStaging: nodes.every(node => node === anchor || Boolean(node.closest('div[hidden][id^="S:"]'))),
-        fragmentTarget: Boolean(anchor && location.hash === '#' + id &&
-          document.getElementById(id) === anchor && document.querySelector(':target') === anchor),
+        exactHash: location.hash === '#' + id,
+        documentTarget: Boolean(anchor && document.getElementById(id) === anchor),
+        focusedTarget: Boolean(anchor && document.activeElement === anchor),
       };
-    }, fragment)).toEqual({ visibleCount: 1, inMain: true, onlyHiddenStaging: true, fragmentTarget: true });
+    }, fragment)).toEqual({ visibleCount: 1, inMain: true, onlyHiddenStaging: true, exactHash: true, documentTarget: true, focusedTarget: true });
     const track = visitor.locator('#main-content #' + fragment);
     await expect(track).toHaveCount(1);
     await expect(track).toBeVisible();
@@ -751,6 +752,37 @@ test('public sharing opens the real published site, exact released track and app
     await expect.poll(() => audio.evaluate(node => (node as HTMLAudioElement).currentTime)).toBeGreaterThan(0);
     await expect(music).not.toContainText('Unreleased private fixture');
     await expect(music).not.toContainText('Unpublished private fixture');
+
+    // The same already-published eligible track is the featured release.
+    // A fresh document (via the venue) proves #release also lands without
+    // autoplay or test-driven scrolling, not just a same-page hash change.
+    await visitor.goto(venueUrl);
+    const releaseUrl = artistUrl + '#release';
+    await visitor.goto(releaseUrl);
+    await expect(visitor).toHaveURL(releaseUrl);
+    const release = visitor.locator('#main-content #release');
+    await expect.poll(() => visitor.evaluate(() => {
+      const nodes = Array.from(document.querySelectorAll('[id="release"]'));
+      const visible = nodes.filter(node => node.getClientRects().length > 0 &&
+        getComputedStyle(node).visibility !== 'hidden' && !node.closest('[hidden]'));
+      const anchor = visible.length === 1 ? visible[0] : null;
+      return {
+        visibleCount: visible.length,
+        inMain: Boolean(anchor?.closest('#main-content')),
+        onlyHiddenStaging: nodes.every(node => node === anchor || Boolean(node.closest('div[hidden][id^="S:"]'))),
+        exactHash: location.hash === '#release',
+        documentTarget: Boolean(anchor && document.getElementById('release') === anchor),
+        focusedTarget: Boolean(anchor && document.activeElement === anchor),
+      };
+    })).toEqual({ visibleCount: 1, inMain: true, onlyHiddenStaging: true, exactHash: true, documentTarget: true, focusedTarget: true });
+    await expect(release).toHaveCount(1);
+    await expect(release).toBeInViewport();
+    await expect(release).toContainText(trackTitle);
+    const releaseAudio = release.locator('audio');
+    await expect(releaseAudio).toHaveCount(1);
+    await expect(releaseAudio).toHaveAttribute('src', '/api/public-media/' + trackHex);
+    expect(await releaseAudio.evaluate(node => (node as HTMLAudioElement).paused)).toBe(true);
+    expect(await visitor.locator('#main-content #music audio').evaluate(node => (node as HTMLAudioElement).paused)).toBe(true);
 
     await page.goto('/app/shows/' + showSlug);
     await page.locator('.public-share-button:visible').click();
