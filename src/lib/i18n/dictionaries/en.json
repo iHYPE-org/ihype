@@ -1,4 +1,9 @@
 {
+  "mmmMap.resultsLoading": "Updating shows in this map area…",
+  "mmmMap.resultsFailed": "Shows could not be loaded in this map area.",
+  "mmmMap.resultsZoom": "Zoom in to see individual shows",
+  "mmmMap.resultsEmpty": "No upcoming shows in this map area",
+  "mmmMap.resultsCount": "Shows in this map area: {count}",
   "siteAuto.modes": "Page creator views",
   "siteAuto.appearance": "Appearance",
   "siteAuto.automatic": "Automatic",
