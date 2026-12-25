@@ -3,6 +3,8 @@
 import { useCallback, useRef } from 'react';
 import { usePlayIntent } from '@/components/mmm/MmmPlayIntent';
 import { useDataSavingPlayback } from '@/lib/playback-data-saving';
+import { useMediaPlayerClock } from '@/components/GlobalMediaPlayer';
+import './music-map-improvements.css';
 import { useI18n } from '@/components/I18nProvider';
 
 /**
@@ -88,6 +90,14 @@ export type MmmNowPlayingTrack = {
   artworkUrl: string | null;
 };
 
+/** Clock ticks update only this tiny decorative indicator, never the map or shell. */
+function MiniProgress() {
+  const { currentTime, duration } = useMediaPlayerClock();
+  if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(currentTime)) return null;
+  const fraction = Math.max(0, Math.min(1, currentTime / duration));
+  return <span aria-hidden="true" className="mmm-mini-progress"><span style={{ transform: `scaleX(${fraction})` }} /></span>;
+}
+
 export function MmmNowPlaying({
   canTogglePlay,
   onExpand,
@@ -171,6 +181,7 @@ export function MmmNowPlaying({
           <path d="M3 10l5-5 5 5" />
         </svg>
       </button>
+      <MiniProgress />
       <div className="mmm-mini-transport">
         <button
           aria-label={t('mmmNowPlaying.previous', 'Previous')}
