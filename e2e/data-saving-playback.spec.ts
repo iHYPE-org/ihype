@@ -1,4 +1,6 @@
 import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { parseRangeHeader } from '../src/lib/http-range';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { applySessionCookie, canSeedSession, databaseUrl, seedPlayableStation } from './fixtures/session';
@@ -33,9 +35,24 @@ test('data-saving playback is optional, prevents speculative requests and keeps 
       if (!localStorage.getItem('ihype-global-media-player')) localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
     });
     await page.setViewportSize({ width: 393, height: 720 });
+    // The Workerd static fixture answers a Range request with plain 200 and
+    // no Accept-Ranges, unlike the real /cdn media endpoint. As in the
+    // retained-player browser regression, serve the exact checked-in fixture
+    // bytes with production's single-range parser and real 200/206/416 semantics.
+    // No media element, setter, clock, or transport is mocked.
+    const chime = readFileSync('public/audio/samples/signal-chime.wav');
     await page.route(/\/audio\/samples\/signal-chime\.wav\?.*playback-data-saver=/, async route => {
       mediaRequests.push(new URL(route.request().url()).searchParams.get('playback-data-saver') ?? '');
-      await route.continue();
+      const requested = parseRangeHeader(route.request().headers().range ?? null, chime.length);
+      const headers = { 'content-type': 'audio/wav', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+      if (requested.kind === 'unsatisfiable') {
+        await route.fulfill({ status: 416, headers: { ...headers, 'content-range': `bytes */${chime.length}` } });
+      } else if (requested.kind === 'partial') {
+        const { start, end } = requested;
+        await route.fulfill({ status: 206, headers: { ...headers, 'content-range': `bytes ${start}-${end}/${chime.length}`, 'content-length': String(end - start + 1) }, body: chime.subarray(start, end + 1) });
+      } else {
+        await route.fulfill({ status: 200, headers: { ...headers, 'content-length': String(chime.length) }, body: chime });
+      }
     });
     await page.route(/\/icons\/icon-512\.png\?playback-data-saver=cover/, async route => {
       artworkRequests.push(route.request().url());
@@ -56,6 +73,8 @@ test('data-saving playback is optional, prevents speculative requests and keeps 
     const box = await toggle.boundingBox();
     expect(box?.height).toBeGreaterThanOrEqual(44);
     expect(box?.width).toBeGreaterThanOrEqual(44);
+    expect(await toggle.evaluate(el => parseFloat(getComputedStyle(el).minHeight))).toBeGreaterThanOrEqual(48);
+    expect(await toggle.evaluate(el => parseFloat(getComputedStyle(el).minWidth))).toBeGreaterThanOrEqual(48);
     await toggle.focus();
     await page.keyboard.press('Space');
     await expect(toggle).toHaveAttribute('aria-checked', 'true');
@@ -65,7 +84,7 @@ test('data-saving playback is optional, prevents speculative requests and keeps 
     await page.getByRole('button', { name: `Play ${seeded.title}`, exact: true }).click();
     const audio = page.locator('audio').first();
     const preload = page.locator('audio').nth(1);
-    await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => !el.paused)).toBe(true);
+    await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => !el.paused && el.readyState >= 2)).toBe(true);
     await expect.poll(() => mediaRequests.includes('current')).toBe(true);
     await expect(preload).toHaveAttribute('preload', 'none');
     await expect(preload).not.toHaveAttribute('src', /./);
@@ -88,8 +107,26 @@ test('data-saving playback is optional, prevents speculative requests and keeps 
     await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => el.paused)).toBe(true);
     const duration = await audio.evaluate((el: HTMLAudioElement) => el.duration);
     expect(duration).toBeGreaterThan(0);
-    await full.getByRole('slider', { name: 'Seek', exact: true }).fill('50');
-    await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => el.currentTime)).toBeCloseTo(duration / 2, 1);
+    expect(Number.isFinite(duration)).toBe(true);
+    const currentUrl = await audio.getAttribute('src');
+    expect(currentUrl).toMatch(/playback-data-saver=current/);
+    const seek = full.getByRole('slider', { name: 'Seek', exact: true });
+    // Drive two distinct real seeks while paused so a naturally paused
+    // midpoint cannot accidentally satisfy the check. The native decoder
+    // must actually offer the requested range before using the control.
+    for (const percent of [20, 50]) {
+      const seconds = duration * percent / 100;
+      await expect.poll(() => audio.evaluate((el: HTMLAudioElement, target) =>
+        el.readyState >= 2 && [...Array(el.seekable.length).keys()].some(i => el.seekable.start(i) <= target && el.seekable.end(i) >= target), seconds)).toBe(true);
+      await seek.fill(String(percent));
+      await expect.poll(() => audio.evaluate((el: HTMLAudioElement, target) => !el.seeking && el.paused && Math.abs(el.currentTime - target) < 0.05, seconds)).toBe(true);
+    }
+    await expect(audio).toHaveAttribute('src', currentUrl!);
+    await expect(audio).toHaveAttribute('data-data-saving-probe', 'same');
+    await expect(audio).toHaveAttribute('data-data-saving-loads', '0');
+    await full.getByRole('tab', { name: /Up next/ }).click();
+    await expect(full.getByRole('region', { name: 'Up next' }).getByText(seeded.neighbourTitle)).toBeVisible();
+    await full.getByRole('tab', { name: 'Cover' }).click();
     await full.getByRole('button', { name: 'Play', exact: true }).click();
     await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => !el.paused)).toBe(true);
     await full.getByRole('button', { name: 'Load cover artwork' }).click();

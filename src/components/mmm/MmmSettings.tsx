@@ -915,7 +915,7 @@ export function MmmSettings() {
         .settings-toggle input:checked ~ .settings-toggle-thumb { background: var(--bg); transform: translateX(18px); }
 
         .settings-btn { min-height: 44px; padding: 9px 18px; border-radius: 9px; font-size: 0.9375rem; font-weight: 600; cursor: pointer; transition: all 150ms; border: none; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
-        .settings-data-saving-toggle { min-height: 48px; min-width: 48px; flex-shrink: 0; }
+        .settings-btn.settings-data-saving-toggle { min-height: 48px; min-width: 48px; flex-shrink: 0; }
         .settings-btn-ghost { background: rgba(var(--surface-tint-rgb), .08); color: var(--ink); }
         .settings-btn-ghost:hover { background: rgba(var(--surface-tint-rgb), .14); }
         .settings-btn-danger { background: rgba(239,68,68,.12); color: var(--danger-text); }
