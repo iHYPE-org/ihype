@@ -534,7 +534,7 @@ export function PagesHome({
                     </Link>
                     {(selectedProfile.type === 'ARTIST' || selectedProfile.type === 'VENUE') && (
                       <Link href={`/app/me/sites/${selectedProfile.id}`} style={bGhost} onClick={event => { if (editorDirty && !window.confirm(t('pagesHome.discardEdits', 'You have unsaved changes. Switch pages and discard them?'))) event.preventDefault(); }}>
-                        {t('pagesHome.websiteAndVideo', 'Website + video')}
+                        {t('siteDraw.builder', 'Page builder')}
                       </Link>
                     )}
                     <button onClick={() => editorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })} style={bSolid} type="button">

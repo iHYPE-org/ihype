@@ -170,6 +170,10 @@ export function ProfileSiteBuilder({ profileId, profiles, fanMail }: { profileId
       setSite(current => {
         if (action === 'publish-section' && section) return publishSiteSection(current, json.site, section);
         if (action === 'unpublish' || action === 'undo') return { ...current, published: json.site.published };
+        // A pointer gesture can finish during an automatic draft save. Keep
+        // edits newer than the submitted snapshot; the next save will use the
+        // returned revision and persist them instead of silently reverting.
+        if (action === 'draft' && siteHasChanges(current, submittedSite)) return { ...current, published: json.site.published };
         return json.site;
       });
       if (json.warning) setError(json.warning);
@@ -550,6 +554,45 @@ export function ProfileSiteBuilder({ profileId, profiles, fanMail }: { profileId
           label={t('artistsSlugDashboardPage.sendFanMail', 'Email my followers')} />
       </section>}
       <div className="ih-builder-grid">
+        <SiteCreatorCanvas
+          profile={profile}
+          site={site}
+          content={content}
+          videos={videos}
+          disabled={editingLocked || uploading}
+          onReorder={reorderSection}
+          onVisibility={updateSection}
+          onGeometry={(id, rect) => setSite(current => {
+            const sectionGeometry = { ...current.sectionGeometry };
+            if (rect) sectionGeometry[id] = rect; else delete sectionGeometry[id];
+            return { ...current, sectionGeometry };
+          })}
+          featureSettings={section => (
+            <FeatureSchedule key={`${section}-${saved.revision}`} section={section} disabled={editingLocked || uploading}
+              pinned={Boolean(section === 'shows' ? site.featuredShowId : site.featuredReleaseId)}
+              schedule={site.featureSchedules[section]} onChange={schedule => setSite(current => {
+                const featureSchedules = { ...current.featureSchedules };
+                if (schedule) featureSchedules[section] = schedule;
+                else delete featureSchedules[section];
+                return { ...current, featureSchedules };
+              })} />
+          )}
+          onFeaturedShow={featuredShowId => setSite(current => ({ ...current, featuredShowId }))}
+          onFeaturedRelease={featuredReleaseId => setSite(current => ({ ...current, featuredReleaseId }))}
+          onModuleLayout={(module, layout) => setSite(current => ({
+            ...current, moduleLayouts: { ...current.moduleLayouts, [module]: layout },
+          }))}
+          onModuleBackground={(id, background) => setSite(current => ({
+            ...current, moduleBackgrounds: { ...current.moduleBackgrounds, [id]: background },
+          }))}
+          onFrame={updateBackgroundFrame}
+          uploadingBackground={uploadingBackground}
+          onUploadBackground={uploadBackground}
+          onRemoveBackground={removeBackground}
+          onContactChange={contactUrl => setSite(current => ({ ...current, contactUrl }))}
+          onHousePlaylistChange={value => setSite(current => ({ ...current, housePlaylistUrl: value }))}
+          onLinksChange={(links) => setSite(current => ({ ...current, links }))}
+        />
         <details className="ih-builder-editor ih-builder-appearance" id="ih-builder-appearance">
           <summary>{t('siteBuilder.appearancePanel', 'Appearance')}</summary>
           <div className="ih-builder-step"><h2>{t("siteBuilder.chooseYourLook", "Choose your look")}</h2></div>
@@ -629,40 +672,6 @@ export function ProfileSiteBuilder({ profileId, profiles, fanMail }: { profileId
           onUploadHero={file => uploadBackground('hero', file)}
           onRemoveHero={() => removeBackground('hero')}
           onUploadGallery={file => uploadBackground('gallery', file, true)} />
-        <SiteCreatorCanvas
-          profile={profile}
-          site={site}
-          content={content}
-          videos={videos}
-          disabled={editingLocked || uploading}
-          onReorder={reorderSection}
-          onVisibility={updateSection}
-          featureSettings={section => (
-            <FeatureSchedule key={`${section}-${saved.revision}`} section={section} disabled={editingLocked || uploading}
-              pinned={Boolean(section === 'shows' ? site.featuredShowId : site.featuredReleaseId)}
-              schedule={site.featureSchedules[section]} onChange={schedule => setSite(current => {
-                const featureSchedules = { ...current.featureSchedules };
-                if (schedule) featureSchedules[section] = schedule;
-                else delete featureSchedules[section];
-                return { ...current, featureSchedules };
-              })} />
-          )}
-          onFeaturedShow={featuredShowId => setSite(current => ({ ...current, featuredShowId }))}
-          onFeaturedRelease={featuredReleaseId => setSite(current => ({ ...current, featuredReleaseId }))}
-          onModuleLayout={(module, layout) => setSite(current => ({
-            ...current, moduleLayouts: { ...current.moduleLayouts, [module]: layout },
-          }))}
-          onModuleBackground={(id, background) => setSite(current => ({
-            ...current, moduleBackgrounds: { ...current.moduleBackgrounds, [id]: background },
-          }))}
-          onFrame={updateBackgroundFrame}
-          uploadingBackground={uploadingBackground}
-          onUploadBackground={uploadBackground}
-          onRemoveBackground={removeBackground}
-          onContactChange={contactUrl => setSite(current => ({ ...current, contactUrl }))}
-          onHousePlaylistChange={value => setSite(current => ({ ...current, housePlaylistUrl: value }))}
-          onLinksChange={(links) => setSite(current => ({ ...current, links }))}
-        />
       </div>
 
       <details className="ih-builder-editor ih-builder-publication-options">

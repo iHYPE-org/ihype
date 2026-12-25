@@ -90,6 +90,12 @@ export const siteConfigSchema = z.object({
   moduleBackgrounds: z.partialRecord(z.enum(siteSectionIds), z.enum(siteBackgrounds)).default({}),
   backgroundImages: z.partialRecord(z.enum(siteGraphicTargets), siteGraphicFile).default({}),
   backgroundFrames: z.partialRecord(z.enum(siteGraphicTargets), siteFrameSchema).default({}),
+  sectionGeometry: z.partialRecord(z.enum(siteSectionIds), z.object({
+    x: z.number().int().min(0).max(40),
+    width: z.number().int().min(60).max(100),
+    height: z.number().int().min(96).max(640),
+    gap: z.number().int().min(0).max(160),
+  }).strict().refine(rect => rect.x + rect.width <= 100)).default({}),
   sectionOrder: z.array(z.enum(siteSectionIds)).max(siteSectionIds.length)
     .refine((ids) => new Set(ids).size === ids.length).default([...siteSectionIds]),
   links: z.array(siteLinkSchema).max(MAX_SITE_LINKS).default([]),
@@ -141,6 +147,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   moduleBackgrounds: {},
   backgroundImages: {},
   backgroundFrames: {},
+  sectionGeometry: {},
   sectionOrder: [...siteSectionIds],
   links: [],
   sections: {
@@ -214,8 +221,12 @@ export function publishSiteSection(live: SiteConfig, draft: SiteConfig, section:
     backgroundImages: { ...live.backgroundImages },
     backgroundFrames: { ...live.backgroundFrames },
     moduleLayouts: { ...live.moduleLayouts },
+    sectionGeometry: { ...live.sectionGeometry },
     featureSchedules: { ...live.featureSchedules },
   };
+  delete next.sectionGeometry[section];
+  const geometry = draft.sectionGeometry[section];
+  if (geometry) next.sectionGeometry[section] = geometry;
   for (const key of ['moduleBackgrounds', 'backgroundImages', 'backgroundFrames'] as const) {
     delete next[key][section];
     const value = draft[key][section];

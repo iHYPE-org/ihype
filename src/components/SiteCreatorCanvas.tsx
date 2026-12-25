@@ -2,6 +2,8 @@
 
 import Link from 'next/link';
 import { useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
+import { SiteDrawGeometry } from '@/components/SiteDrawGeometry';
+import { geometryStyle, type SiteGeometry } from '@/lib/site-geometry';
 import { SiteFeaturedShow } from '@/components/SiteFeaturedShow';
 import { SiteFeaturedRelease } from '@/components/SiteFeaturedRelease';
 import { SiteBackgroundArt } from '@/components/SiteBackgroundArt';
@@ -34,7 +36,7 @@ function TrackCard({ track, artwork = true }: { track: PreviewTrack; artwork?: b
   );
 }
 
-export function SiteCreatorCanvas({ profile, site, content, videos, disabled, onReorder, onVisibility, featureSettings, onFeaturedShow, onFeaturedRelease, onModuleLayout, onModuleBackground, onFrame, uploadingBackground, onUploadBackground, onRemoveBackground, onContactChange, onHousePlaylistChange, onLinksChange }: {
+export function SiteCreatorCanvas({ profile, site, content, videos, disabled, onReorder, onVisibility, onGeometry, featureSettings, onFeaturedShow, onFeaturedRelease, onModuleLayout, onModuleBackground, onFrame, uploadingBackground, onUploadBackground, onRemoveBackground, onContactChange, onHousePlaylistChange, onLinksChange }: {
   profile: {
     id: string; name: string; type: string; heroImage: string | null; headline: string | null;
     capacity: number | null; roomType: string | null; addressLine1: string | null; city: string | null; stateRegion: string | null; country: string | null; postalCode: string | null; hoursText: string | null;
@@ -47,6 +49,7 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
   disabled: boolean;
   onReorder: (from: SiteSectionId, to: SiteSectionId) => void;
   onVisibility: (id: SiteSectionId, checked: boolean) => void;
+  onGeometry: (id: SiteSectionId, rect?: SiteGeometry) => void;
   featureSettings?: (section: 'shows' | 'release') => ReactNode;
   onFeaturedShow: (id: string) => void;
   onFeaturedRelease: (id: string) => void;
@@ -63,10 +66,19 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
   const { locale, t } = useI18n();
   const returnTo = useRef<{ element: HTMLButtonElement; scroller: Element; top: number } | null>(null);
   const drag = useRef<SiteSectionId | null>(null);
-  const [canvasSize, setCanvasSize] = useState<'phone' | 'desktop'>('desktop');
+  const [canvasSize, setCanvasSize] = useState<'phone' | 'desktop'>('phone');
   const [announcement, setAnnouncement] = useState('');
   const [target, setTarget] = useState<{ id: SiteSectionId; list: 'organizer' | 'canvas' } | null>(null);
   const order = orderedSiteSections(site.sectionOrder, profile.type);
+  const [chosen, setChosen] = useState<SiteSectionId>(order[0] ?? 'about');
+  const [drawing, setDrawing] = useState<SiteSectionId | null>(null);
+  const [draftGeometry, setDraftGeometry] = useState<SiteGeometry>();
+  function selectDraw(id: SiteSectionId) {
+    setDraftGeometry(undefined);
+    setDrawing(id);
+    if (!site.sections[id]) onVisibility(id, true);
+    requestAnimationFrame(() => document.getElementById(`edit-site-${id}`)?.scrollIntoView({ block: 'start' }));
+  }
   const label = (id: SiteSectionId) => id === 'shows' && profile.type === 'ARTIST'
     ? t('siteBuilder.upcomingTour', 'Upcoming tour') : siteSectionLabels[id];
 
@@ -308,6 +320,14 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
         <button type="button" aria-pressed={canvasSize === 'desktop'} onClick={() => setCanvasSize('desktop')}>{t('siteBuilder.desktopPreview', 'Desktop')}</button>
         <button type="button" aria-pressed={canvasSize === 'phone'} onClick={() => setCanvasSize('phone')}>{t('siteBuilder.phonePreview', 'Phone')}</button>
       </div>
+      <div className="site-draw-chooser">
+        <label>{t('siteDraw.component', 'Component')}<select value={chosen} onChange={event => setChosen(event.target.value as SiteSectionId)} disabled={disabled}>
+          {order.map(id => <option value={id} key={id}>{label(id)}</option>)}
+        </select></label>
+        <button type="button" disabled={disabled} onClick={() => selectDraw(chosen)}>{t('siteDraw.draw', 'Draw component')}</button>
+      </div>
+      <details className="ih-builder-organizer">
+        <summary>{t('siteBuilder.sectionOrganizer', 'Section organizer')}</summary>
       <div className="ih-builder-component-tray" aria-label={t('siteBuilder.sectionOrganizer', 'Section organizer')}>
         {order.map(id => <div key={id} className="ih-builder-component-card"><button type="button" className="ih-builder-component" onClick={() => {
           const section = document.getElementById(`edit-site-${id}`);
@@ -315,9 +335,6 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
           section?.scrollIntoView({ block: 'start', behavior: 'auto' });
         }}><span aria-hidden="true" className="ih-builder-component-icon">{({ music: '♫', videos: '▶︎', gallery: '▧', shows: '◷', release: '◉', links: '↗', about: '✦', contact: '✉', merch: '◇', request: '✎', hype: '♥' } as Partial<Record<SiteSectionId, string>>)[id] ?? '◇'}</span><span>{label(id)}<small>{site.sections[id] ? t('siteBuilder.visibleSection', 'Visible') : t('siteBuilder.hiddenSection', 'Hidden')}</small></span></button><button type="button" className="ih-builder-component-toggle" disabled={disabled} aria-pressed={site.sections[id]} aria-label={`${site.sections[id] ? t('siteBuilder.hideSection', 'Hide section') : t('siteBuilder.addSection', 'Add section')}: ${label(id)}`} onClick={() => onVisibility(id, !site.sections[id])}>{site.sections[id] ? '−' : '+'}</button></div>)}
       </div>
-      {!content && <p role="status">{t('siteBuilder.previewContentUnavailable', 'Music and tour content could not be loaded. Reload to try again.')}</p>}
-      <details className="ih-builder-organizer">
-        <summary>{t('siteBuilder.sectionOrganizer', 'Section organizer')}</summary>
         <ol data-site-sort-list="organizer">
           {order.map((id, index) => (
             <li key={id} data-sort-section={id} data-drop-target={target?.list === 'organizer' && target.id === id || undefined}>
@@ -335,6 +352,7 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
           ))}
         </ol>
       </details>
+      {!content && <p role="status">{t('siteBuilder.previewContentUnavailable', 'Music and tour content could not be loaded. Reload to try again.')}</p>}
       <div className="ih-site ih-builder-canvas" data-canvas-size={canvasSize} data-custom-accent={site.accentColor || undefined} data-site-background={site.pageBackground} data-typography={site.typography} data-align={site.textAlign} data-spacing={site.spacing} data-site-sort-list="canvas" style={{ ...micrositeThemeVars(site.theme), '--site-custom-accent': site.accentColor || undefined } as CSSProperties}>
         <SiteBackgroundArt site={site} profile={profile} target="page" />
         <header className="ih-site-hero" data-layout={site.heroLayout}>
@@ -351,8 +369,7 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
             <section key={id} id={`edit-site-${id}`} tabIndex={-1} data-site-module={id} data-sort-section={id}
               data-drop-target={target?.list === 'canvas' && target.id === id || undefined}
               data-hidden-section={!site.sections[id] || undefined}
-              data-site-background={site.moduleBackgrounds[id] ?? 'theme'} className="ih-builder-module">
-              <SiteBackgroundArt site={site} profile={profile} target={id} />
+              className="ih-builder-module">
               <div className="ih-builder-module-toolbar">
                 {dragHandle(id, 'canvas')}
                 <h3><button type="button" onClick={event => {
@@ -369,6 +386,7 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
                 }}>{label(id)}</button></h3>
                 {visibility(id)}
                 {arrows(id, index)}
+                <button type="button" disabled={disabled} aria-expanded={drawing === id} onClick={() => { if (drawing === id) { setDrawing(null); setDraftGeometry(undefined); } else selectDraw(id); }}>{t('siteDraw.draw', 'Draw component')}</button>
               </div>
               <details className="ih-builder-module-settings" id={`site-settings-${id}`}>
                 <summary>{t('siteBuilder.moduleSettings', 'Settings')}</summary>
@@ -400,7 +418,13 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
                   onChange={background => onModuleBackground(id, background)}
                 />
               </details>
-              {modules[id] ?? <p className="ih-site-copy">{t('siteBuilder.sectionEmpty', 'No content in this section yet.')}</p>}
+              {drawing === id && <SiteDrawGeometry key={id} value={site.sectionGeometry[id]} label={label(id)} disabled={disabled}
+                onPreview={setDraftGeometry} onChange={rect => onGeometry(id, rect)} />}
+              <div className="site-draw-content" data-drawing={drawing === id || undefined} data-site-background={site.moduleBackgrounds[id] ?? 'theme'}
+                style={geometryStyle(drawing === id ? draftGeometry ?? site.sectionGeometry[id] : site.sectionGeometry[id])}>
+                <SiteBackgroundArt site={site} profile={profile} target={id} />
+                {modules[id] ?? <p className="ih-site-copy">{t('siteBuilder.sectionEmpty', 'No content in this section yet.')}</p>}
+              </div>
             </section>
           );
         })}

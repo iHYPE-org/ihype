@@ -83,6 +83,7 @@ test.describe('One-page site navigation and privacy', () => {
     await expect(canvas.locator('.ih-builder-canvas')).toHaveAttribute('data-canvas-size', 'phone');
     await canvas.getByRole('button', { name: 'Desktop', exact: true }).click();
     await expect(canvas.locator('.ih-builder-canvas')).toHaveAttribute('data-canvas-size', 'desktop');
+    await canvas.locator('details.ih-builder-organizer > summary').click();
     const addContact = canvas.getByRole('button', { name: 'Add section: Contact us' });
     await expect(addContact).toBeVisible();
     await addContact.click();
