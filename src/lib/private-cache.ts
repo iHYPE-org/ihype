@@ -139,7 +139,7 @@ const CLEAR_READY_TIMEOUT_MS = 1_500;
 export async function clearPrivateCaches(): Promise<boolean> {
   // Preserve non-redeemable evidence from unsynced scans, but clear all
   // account-scoped ticket credentials before leaving a shared device.
-  try { if (typeof window !== 'undefined') { window.localStorage.removeItem(DOOR_VIEWER_KEY); quarantineDoorStorage(window.localStorage); } } catch { /* sign-out must still proceed */ }
+  try { if (typeof window !== 'undefined') { window.localStorage.removeItem(DOOR_VIEWER_KEY); window.localStorage.removeItem('ihype-night-out-viewer'); quarantineDoorStorage(window.localStorage); } } catch { /* sign-out must still proceed */ }
   if (typeof navigator === 'undefined' || !navigator.serviceWorker) return false;
   /* The fast path: on any page that is already controlled — which is every
      page after the first load of a session — this sends synchronously and the

@@ -823,17 +823,17 @@ async function main() {
     // Private night-out planning uses the same real approved-show read as the
     // map; never changes RSVP/attendance counts or purchases a ticket.
     const venueBefore = await prisma.profile.findUniqueOrThrow({ where: { id: venueProfile.id }, select: { latitude: true, longitude: true, discoverable: true } });
-    const savedHeaders = { 'content-type': 'application/json', Origin: new URL(BASE).origin };
+    const savedHeaders = { 'content-type': 'application/json', Origin: new URL(BASE).origin, 'x-ihype-saved-viewer': fan.user.id };
     try {
       await prisma.profile.update({ where: { id: venueProfile.id }, data: { latitude: 43.65, longitude: -70.25, discoverable: true } });
       await prisma.show.update({ where: { id: showId }, data: { moderationStatus: 'APPROVED' } });
       const save = await api('/api/saved-shows', { method: 'PUT', cookie: fan.cookie, headers: savedHeaders, body: JSON.stringify({ showId, saved: true }) });
       assert(save.status === 200 && save.body.saved, 'private approved show could not be saved');
-      const list = await api('/api/saved-shows', { cookie: fan.cookie });
+      const list = await api('/api/saved-shows', { cookie: fan.cookie, headers: savedHeaders });
       assert(list.status === 200 && list.body.shows.some((row: { id: string }) => row.id === showId), 'saved show missing');
-      const calendar = await api('/api/saved-shows?calendar=' + showId, { cookie: fan.cookie });
+      const calendar = await api('/api/saved-shows?calendar=' + showId, { cookie: fan.cookie, headers: savedHeaders });
       assert(calendar.status === 200 && calendar.text.includes('BEGIN:VCALENDAR') && calendar.text.includes('DTSTART:'), 'calendar export missing');
-      assert((await api('/api/saved-shows?calendar=' + showId, { cookie: creator.cookie })).status === 404, 'another account could export private plan');
+      assert((await api('/api/saved-shows?calendar=' + showId, { cookie: creator.cookie, headers: { 'x-ihype-saved-viewer': creator.user.id } })).status === 404, 'another account could export private plan');
       assert(await prisma.showRsvp.count({ where: { showId, userId: fan.user.id } }) === 0, 'save created a public RSVP');
       const remove = await api('/api/saved-shows', { method: 'PUT', cookie: fan.cookie, headers: savedHeaders, body: JSON.stringify({ showId, saved: false }) });
       assert(remove.status === 200 && remove.body.saved === false, 'private plan could not be removed');

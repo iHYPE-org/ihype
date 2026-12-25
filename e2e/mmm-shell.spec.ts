@@ -1688,28 +1688,51 @@ test.describe('Music · Map · Me shell', () => {
       await expect(planner.locator('li').first()).toContainText(earlier.title);
       await expect(planner.locator('li').last()).toContainText(later.title);
       expect(await planner.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
-      const calendar = await page.request.get('/api/saved-shows?calendar=' + earlier.showId);
+      const bound = { headers: { 'x-ihype-saved-viewer': member.user.id } };
+      const download = page.waitForEvent('download');
+      await planner.locator('li').first().getByRole('button', { name: 'Calendar file' }).click();
+      expect((await download).suggestedFilename()).toBe('ihype-show.ics');
+      const calendar = await page.request.get('/api/saved-shows?calendar=' + earlier.showId, bound);
       expect(calendar.status()).toBe(200);
       expect(calendar.headers()['content-type']).toContain('text/calendar');
       expect(await calendar.text()).toContain('SUMMARY:' + earlier.title);
       expect(await prisma.showRsvp.count({ where: { userId: member.user.id, showId: { in: [earlier.showId, later.showId] } } })).toBe(0);
       const outsider = await browser.newContext({ baseURL: new URL(page.url()).origin });
       try {
-        await applySessionCookie(outsider, 'e2e-night-out-outsider-' + stamp + '@ihype.test');
-        expect((await outsider.request.get('/api/saved-shows?calendar=' + earlier.showId)).status()).toBe(404);
-        expect((await (await outsider.request.get('/api/saved-shows')).json()).shows).toEqual([]);
+        const other = await applySessionCookie(outsider, 'e2e-night-out-outsider-' + stamp + '@ihype.test');
+        const otherBound = { headers: { 'x-ihype-saved-viewer': other.user.id } };
+        expect((await outsider.request.get('/api/saved-shows?calendar=' + earlier.showId, otherBound)).status()).toBe(404);
+        expect((await (await outsider.request.get('/api/saved-shows', otherBound)).json()).shows).toEqual([]);
       } finally { await outsider.close(); }
       const origin = new URL(page.url()).origin;
       await prisma.show.update({ where: { id: earlier.showId }, data: { startsAt: new Date(Date.now() + 72 * 3600000) } });
       await page.reload();
       await expect(planner.locator('li').first()).toContainText(later.title);
       await prisma.show.update({ where: { id: earlier.showId }, data: { status: 'CANCELED' } });
-      expect((await page.request.get('/api/saved-shows?calendar=' + earlier.showId)).status()).toBe(404);
-      expect((await page.request.put('/api/saved-shows', { headers: { Origin: origin }, data: { showId: earlier.showId, saved: true } })).status()).toBe(404);
+      expect((await page.request.get('/api/saved-shows?calendar=' + earlier.showId, bound)).status()).toBe(404);
+      expect((await page.request.put('/api/saved-shows', { headers: { Origin: origin, ...bound.headers }, data: { showId: earlier.showId, saved: true } })).status()).toBe(404);
+      await prisma.profile.update({ where: { slug: later.venueSlug }, data: { discoverable: false } });
+      expect((await page.request.get('/api/saved-shows?calendar=' + later.showId, bound)).status()).toBe(404);
+      await prisma.profile.update({ where: { slug: later.venueSlug }, data: { discoverable: true } });
       await page.reload();
       await expect(planner.locator('li')).toHaveCount(1);
       await planner.getByRole('button', { name: 'Remove' }).click();
       await expect(planner.getByText('Save a show on the map to start your plans.')).toBeVisible();
+      // Keep an actual private save in the old page while another tab signs out.
+      expect((await page.request.put('/api/saved-shows', { headers: { Origin: origin, ...bound.headers }, data: { showId: later.showId, saved: true } })).status()).toBe(200);
+      await page.reload();
+      await expect(planner.locator('li')).toHaveCount(1);
+      const signout = await context.newPage();
+      await signout.goto('/app/me/settings');
+      const logout = signout.waitForResponse(r => new URL(r.url()).pathname === '/api/auth/signout');
+      await signout.getByRole('link', { name: 'Sign out', exact: true }).click();
+      expect((await logout).status()).toBe(307);
+      await signout.waitForURL(url => url.pathname === '/');
+      await expect(planner).toHaveCount(0);
+      const switched = await applySessionCookie(context, 'e2e-night-out-switched-' + stamp + '@ihype.test');
+      expect((await page.request.get('/api/saved-shows', bound)).status()).toBe(403);
+      expect((await (await page.request.get('/api/saved-shows', { headers: { 'x-ihype-saved-viewer': switched.user.id } })).json()).shows).toEqual([]);
+      await signout.close();
     } finally {
       await prisma.savedShow.deleteMany({ where: { userId: member.user.id } });
       await prisma.$disconnect();
