@@ -183,3 +183,70 @@ test('data-saving playback is optional, prevents speculative requests and keeps 
     await prisma.$disconnect();
   }
 });
+
+// A targeted transport interruption, not a claim of a physical handset
+// radio outage: keep the app and its authorized scratch API available while
+// the selected audio request fails, then restore it for an explicit retry.
+test('an interrupted audio request advances to available music and explicit replay recovers', async ({ page, context }) => {
+  const stamp = Date.now().toString(36);
+  const member = await applySessionCookie(context, `e2e-network-walk-${stamp}@ihype.test`, { profiles: [] });
+  const seeded = await seedPlayableStation({ fanUserId: member.user.id, key: `network-walk-${stamp}`, includeNeighbour: true });
+  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+  const items = await prisma.fanPlaylistItem.findMany({ where: { playlistId: seeded.playlistId }, orderBy: { position: 'asc' } });
+  const chime = readFileSync('public/audio/samples/signal-chime.wav');
+  let interrupted = true;
+  const attempted: string[] = [];
+  try {
+    expect(items).toHaveLength(2);
+    for (const [index, item] of items.entries()) {
+      const url = new URL(item.url);
+      url.searchParams.set('qa-network-walk', index === 0 ? 'first' : 'next');
+      await prisma.fanPlaylistItem.update({ where: { id: item.id }, data: { url: url.toString() } });
+    }
+    await context.addInitScript(() => {
+      localStorage.setItem('ihype_cookie_consent', 'accepted');
+      localStorage.setItem('ihype-data-saving-playback', '1');
+      if (!localStorage.getItem('ihype-global-media-player')) localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+    });
+    await page.route(/\/audio\/samples\/signal-chime\.wav\?.*qa-network-walk=/, async route => {
+      const tag = new URL(route.request().url()).searchParams.get('qa-network-walk') ?? '';
+      attempted.push(tag);
+      if (tag === 'first' && interrupted) return route.abort('internetdisconnected');
+      const range = parseRangeHeader(route.request().headers().range ?? null, chime.length);
+      const headers = { 'content-type': 'audio/wav', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+      if (range.kind === 'unsatisfiable') return route.fulfill({ status: 416, headers: { ...headers, 'content-range': `bytes */${chime.length}` } });
+      if (range.kind === 'partial') return route.fulfill({ status: 206, headers: { ...headers, 'content-range': `bytes ${range.start}-${range.end}/${chime.length}`, 'content-length': String(range.end - range.start + 1) }, body: chime.subarray(range.start, range.end + 1) });
+      return route.fulfill({ status: 200, headers: { ...headers, 'content-length': String(chime.length) }, body: chime });
+    });
+    await page.setViewportSize({ width: 393, height: 720 });
+    await page.goto(`/app/playlists/${seeded.playlistId}`);
+    const first = page.getByRole('button', { name: `Play ${seeded.title}`, exact: true });
+    await expect(first).toBeVisible();
+    const audio = page.locator('audio').first();
+    const mini = page.locator('.mmm-mini:visible');
+    await expect(mini).toHaveCount(0);
+    expect(attempted).toEqual([]);
+    // No speculative loads, then an actual user selection and network failure.
+    await first.click();
+    await expect(mini).toContainText(seeded.neighbourTitle);
+    await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => !el.paused && el.readyState >= 2 && el.currentTime > 0.05)).toBe(true);
+    expect(attempted[0]).toBe('first');
+    expect(attempted).toContain('next');
+    await audio.evaluate(el => { (el as HTMLElement).dataset.networkWalkProbe = 'same'; });
+    interrupted = false;
+    const firstRequests = attempted.filter(tag => tag === 'first').length;
+    await first.click();
+    await expect(mini).toContainText(seeded.title);
+    await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => !el.paused && el.readyState >= 2 && el.currentTime > 0.05)).toBe(true);
+    expect(attempted.filter(tag => tag === 'first').length).toBeGreaterThan(firstRequests);
+    await expect(audio).toHaveAttribute('data-network-walk-probe', 'same');
+    await expect(audio).toHaveAttribute('src', /qa-network-walk=first/);
+    await mini.getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => el.paused)).toBe(true);
+    await mini.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => !el.paused)).toBe(true);
+  } finally {
+    for (const item of items) await prisma.fanPlaylistItem.update({ where: { id: item.id }, data: { url: item.url } });
+    await prisma.$disconnect();
+  }
+});
