@@ -86,7 +86,17 @@ test('listen, swipe views, follow and discover approved shows without leaving pl
     expect((await scene.locator('summary').boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await player.getByRole('button', { name: 'Shrink back to the mini player' }).click();
     await page.goto('/app/music/playlists');
-    const extras = page.locator('.mmm-library-extras');
+    // Workerd's Next stream can retain a hidden S: transport copy briefly.
+    // Require exactly one visible live library and no other visible copy.
+    const extras = page.locator('#main-content .mmm-library-extras:visible');
+    await expect(extras).toHaveCount(1);
+    await expect(extras).toBeVisible();
+    const duplicateCheck = await extras.evaluate(el => {
+      const all = [...document.querySelectorAll('.mmm-library-extras')];
+      return { visible: all.filter(node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden').length,
+        onlyHiddenStaging: all.every(node => node === el || Boolean(node.closest('div[hidden][id^="S:"]'))) };
+    });
+    expect(duplicateCheck).toEqual({ visible: 1, onlyHiddenStaging: true });
     await extras.locator('summary').click();
     await expect(extras.getByRole('region', { name: 'Followed artists' })).toContainText(seed.artistName);
     await expect(extras.getByRole('region', { name: 'Recently played' })).toContainText(seed.title);
