@@ -249,6 +249,119 @@ test.describe('Public application smoke', () => {
     }
   });
 
+  test.describe('public account dimmed modal on a phone', () => {
+    test.use({ isMobile: true, hasTouch: true, deviceScaleFactor: 3, reducedMotion: 'reduce' });
+    test('dims the full viewport, keeps account choices reachable and restores the page on dismiss', async ({ page }) => {
+      await page.addInitScript(() => {
+        localStorage.setItem('ihype_cookie_consent', 'accepted');
+        localStorage.setItem('ihype-accessibility-settings', JSON.stringify({ textScale: 1.4, largeText: true, reduceMotion: true }));
+      });
+      for (const width of [320, 393]) {
+        const height = width === 320 ? 568 : 600;
+        await page.setViewportSize({ width, height });
+        await page.goto('/mission');
+        await expect(page.locator('html')).toHaveClass(/a11y-large-text/);
+        const trigger = page.locator('.fan-entry-account > button');
+        const dialog = page.getByRole('dialog', { name: 'Account', exact: true });
+        const nav = dialog.getByRole('navigation', { name: 'Account', exact: true });
+        const close = dialog.getByRole('button', { name: 'Close', exact: true });
+        const signIn = nav.getByRole('link', { name: 'Sign In', exact: true });
+        const join = nav.getByRole('link', { name: 'Sign Up to Join', exact: true });
+        const logo = page.getByRole('link', { name: 'iHYPE home' });
+        const logoBox = await logo.boundingBox();
+        expect(logoBox).not.toBeNull();
+        const initialOverflow = await page.evaluate(() => getComputedStyle(document.documentElement).overflowY);
+        await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+        await trigger.tap();
+        await expect(dialog).toBeVisible();
+        await expect(dialog).toHaveAttribute('aria-modal', 'true');
+        await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+        await expect(close).toBeFocused();
+        const scrim = await dialog.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          const style = getComputedStyle(el);
+          const color = style.backgroundColor;
+          const channels = color.match(/[\d.]+/g)?.map(Number) ?? [];
+          const viewport = { width: innerWidth, height: visualViewport?.height ?? innerHeight };
+          return {
+            modal: el.matches(':modal'), color, alpha: channels[3],
+            left: box.left, top: box.top, width: box.width, height: box.height, viewport,
+            blocksBackground: document.elementFromPoint(2, viewport.height / 2) === el,
+            documentOverflow: getComputedStyle(document.documentElement).overflowY,
+          };
+        });
+        expect(scrim.modal).toBe(true);
+        expect(scrim.alpha, scrim.color).toBeGreaterThanOrEqual(0.5);
+        expect(scrim.alpha).toBeLessThan(1);
+        expect(scrim.left).toBe(0);
+        expect(scrim.top).toBe(0);
+        expect(Math.abs(scrim.width - scrim.viewport.width)).toBeLessThanOrEqual(1);
+        expect(Math.abs(scrim.height - scrim.viewport.height)).toBeLessThanOrEqual(1);
+        expect(scrim.blocksBackground).toBe(true);
+        expect(scrim.documentOverflow).toBe('hidden');
+        await expect(signIn).toHaveAttribute('href', '/login');
+        await expect(join).toHaveAttribute('href', '/register');
+        for (const target of [close, signIn, join]) {
+          await expect(target).toBeVisible();
+          const fit = await target.evaluate((el) => {
+            const r = el.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+            return { r: { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }, hit: hit === el || el.contains(hit) };
+          });
+          expect(fit.r.width).toBeGreaterThanOrEqual(44);
+          expect(fit.r.height).toBeGreaterThanOrEqual(44);
+          expect(fit.r.left).toBeGreaterThanOrEqual(0);
+          expect(fit.r.top).toBeGreaterThanOrEqual(0);
+          expect(fit.r.right).toBeLessThanOrEqual(width);
+          expect(fit.r.bottom).toBeLessThanOrEqual(height);
+          expect(fit.hit).toBe(true);
+        }
+        // Native inertness prevents even attempted programmatic background focus.
+        await page.locator('.fan-entry-logo').evaluate((el: HTMLElement) => el.focus());
+        await expect(close).toBeFocused();
+        await page.keyboard.press('Shift+Tab');
+        await expect(join).toBeFocused();
+        await page.keyboard.press('Tab');
+        await expect(close).toBeFocused();
+        await page.keyboard.press('Tab');
+        await expect(signIn).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(dialog).toBeHidden();
+        await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+        await expect(trigger).toBeFocused();
+        expect(await page.evaluate(() => getComputedStyle(document.documentElement).overflowY)).toBe(initialOverflow);
+        await trigger.tap();
+        // Tap over the underlying home link: dismiss but never activate it.
+        await page.touchscreen.tap(logoBox!.x + logoBox!.width / 2, logoBox!.y + logoBox!.height / 2);
+        await expect(dialog).toBeHidden();
+        await expect(page).toHaveURL(/\/mission$/);
+        await expect(trigger).toBeFocused();
+        await trigger.tap();
+        await close.tap();
+        await expect(dialog).toBeHidden();
+        await expect(trigger).toBeFocused();
+        await page.mouse.move(8, height - 16);
+        await page.mouse.wheel(0, 240);
+        await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+        await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+        const rail = page.getByRole('navigation', { name: 'Explore iHYPE' });
+        const next = rail.locator('[data-carousel-position="next"] a');
+        await next.focus();
+        await page.keyboard.press('Enter');
+        await expect(page).toHaveURL(/\/info\?tab=transparency$/);
+        await expect(rail.locator('[data-carousel-position="center"] a')).toHaveAttribute('aria-current', 'page');
+        await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+        expect(await page.evaluate(() => getComputedStyle(document.documentElement).overflowY)).toBe(initialOverflow);
+        await trigger.tap();
+        await expect(dialog).toBeVisible();
+        await page.goBack();
+        await expect(page).toHaveURL(/\/mission$/);
+        await expect(dialog).toBeHidden();
+        await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      }
+    });
+  });
+
   test('the play account control reaches both authentication routes', async ({ page }) => {
     await page.setViewportSize({ width: 393, height: 852 });
     await page.goto('/');

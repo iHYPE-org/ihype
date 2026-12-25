@@ -1,5 +1,5 @@
 import { test, expect, type BrowserContext } from '@playwright/test';
-import { applySessionCookie, canSeedSession } from './fixtures/session';
+import { applySessionCookie, canSeedSession, seedPlayableStation } from './fixtures/session';
 
 /**
  * THE DESTRUCTIVE FLOWS — rename and delete, the paths where a silent bug
@@ -28,6 +28,169 @@ async function signIn(context: BrowserContext, email = EMAIL) {
 }
 
 test.describe('playlist rename and delete', () => {
+  test('mobile playlist actions and automatic stations stay readable at 320/393 and 140% text', async ({ context, page }, testInfo) => {
+    test.skip(!canSeedSession(), 'AUTH_SECRET and a scratch DATABASE_URL are required.');
+    const stamp = Date.now().toString(36);
+    const viewer = await applySessionCookie(context, `e2e-playlist-space-${stamp}@ihype.org`);
+    const warmed = await seedPlayableStation({ fanUserId: viewer.user.id, key: `playlist-space-${stamp}`, includeNeighbour: true });
+    const playlistPath = `/api/fan-playlists/${warmed.playlistId}`;
+    const longName = 'Long local scene collection for late shows and weekend listening';
+    expect((await page.request.patch(playlistPath, { data: { name: longName, isPublic: true } })).ok()).toBe(true);
+    await context.addInitScript(() => {
+      localStorage.setItem('ihype_cookie_consent', 'accepted');
+      localStorage.setItem('ihype-accessibility-settings', JSON.stringify({ textScale: 1.4 }));
+    });
+    await page.setViewportSize({ width: 320, height: 600 });
+    await page.goto('/app/music/playlists');
+    const row = page.locator('.mmm-own-playlist').filter({ has: page.getByText(longName, { exact: true }) });
+    const title = row.locator('.mmm-row-title');
+    const count = row.locator('.mmm-row-sub');
+    const trigger = row.getByRole('button', { name: `Actions for ${longName}` });
+    const stations = page.getByRole('region', { name: 'Automatically assembled' });
+    await expect(title).toHaveText(longName);
+    await expect(count).toHaveText('2 tracks');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(row.getByRole('button')).toHaveCount(1);
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ihype-text-scale').trim())).toBe('1.4');
+
+    for (const width of [320, 393]) {
+      await page.setViewportSize({ width, height: 600 });
+      await title.scrollIntoViewIfNeeded();
+      const textBox = await title.boundingBox(), subBox = await count.boundingBox(), actionBox = await trigger.boundingBox();
+      expect(actionBox!.width).toBeGreaterThanOrEqual(48);
+      expect(actionBox!.height).toBeGreaterThanOrEqual(48);
+      expect(textBox!.x + textBox!.width).toBeLessThanOrEqual(actionBox!.x);
+      expect(subBox!.x + subBox!.width).toBeLessThanOrEqual(actionBox!.x);
+      for (const text of [title, count]) {
+        const fit = await text.evaluate(el => ({ x: el.scrollWidth - el.clientWidth, y: el.scrollHeight - el.clientHeight }));
+        expect(fit.x).toBeLessThanOrEqual(1);
+        expect(fit.y).toBeLessThanOrEqual(1);
+      }
+      await testInfo.attach(`playlist-closed-${width}x600-140pct`, { body: await page.screenshot(), contentType: 'image/png' });
+      await expect(stations.getByRole('heading')).toContainText('Auto stations');
+      await expect(stations.getByRole('heading')).toContainText('8');
+      await expect(stations.getByRole('button')).toHaveCount(8);
+      const radioBox = await stations.getByRole('link', { name: 'Radio', exact: true }).boundingBox();
+      expect(radioBox!.width).toBeGreaterThanOrEqual(48);
+      expect(radioBox!.height).toBeGreaterThanOrEqual(48);
+      for (const station of await stations.getByRole('button').all()) {
+        await station.scrollIntoViewIfNeeded();
+        const box = await station.boundingBox();
+        expect(box!.width).toBeGreaterThanOrEqual(48);
+        expect(box!.height).toBeGreaterThanOrEqual(48);
+        expect(box!.x).toBeGreaterThanOrEqual(0);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+        for (const label of await station.locator('.mmm-auto-station-main > *').all()) {
+          expect(await label.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+          expect(await label.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+        }
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+
+    // The compact menu does not replace any of the real actions. Keyboard
+    // focus enters it by Tab, Escape closes it, and a failed write must not
+    // rename the playlist or hide the error.
+    await trigger.scrollIntoViewIfNeeded();
+    await trigger.focus();
+    await page.keyboard.press('Space');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    for (const action of await row.locator('.mmm-own-playlist-controls button').all()) {
+      const box = await action.boundingBox();
+      expect(box!.width).toBeGreaterThanOrEqual(48);
+      expect(box!.height).toBeGreaterThanOrEqual(48);
+    }
+    await testInfo.attach('playlist-open-393x600-140pct', { body: await page.screenshot(), contentType: 'image/png' });
+    await page.keyboard.press('Tab');
+    const rename = row.getByRole('button', { name: `Rename ${longName}` });
+    await expect(rename).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await page.keyboard.press('Space');
+    await rename.click();
+    const field = row.getByRole('textbox', { name: `Rename ${longName}` });
+    await expect(field).toBeFocused();
+    const renamed = 'Weekend collection renamed from the compact mobile editor';
+    await field.fill(renamed);
+    await page.route(`**${playlistPath}`, route => route.request().method() === 'PATCH'
+      ? route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }) : route.continue());
+    await row.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(row.getByRole('status')).toHaveText('That name could not be saved.');
+    await expect(row.locator('.mmm-row-link .mmm-row-title')).toHaveText(longName);
+    await page.unroute(`**${playlistPath}`);
+    const write = page.waitForResponse(r => new URL(r.url()).pathname === playlistPath && r.request().method() === 'PATCH');
+    await row.getByRole('button', { name: 'Save', exact: true }).click();
+    expect((await write).ok()).toBe(true);
+    const renamedRow = page.locator('.mmm-own-playlist').filter({ has: page.getByText(renamed, { exact: true }) });
+    const renamedTrigger = renamedRow.getByRole('button', { name: `Actions for ${renamed}` });
+    await expect(renamedTrigger).toBeFocused();
+    await expect(renamedTrigger).toHaveAttribute('aria-expanded', 'false');
+
+    await renamedTrigger.click();
+    await page.route(`**${playlistPath}`, route => route.request().method() === 'PATCH'
+      ? route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }) : route.continue());
+    await renamedRow.getByRole('button', { name: `Make private ${renamed}` }).click();
+    await expect(renamedRow.getByRole('status')).toHaveText('That setting could not be saved.');
+    await expect(renamedRow.locator('.mmm-row-sub')).toHaveText('2 tracks');
+    await expect(renamedRow.getByRole('button', { name: `Make private ${renamed}` })).toBeFocused();
+    await page.unroute(`**${playlistPath}`);
+    const privacy = page.waitForResponse(r => new URL(r.url()).pathname === playlistPath && r.request().method() === 'PATCH');
+    await renamedRow.getByRole('button', { name: `Make private ${renamed}` }).click();
+    expect((await privacy).ok()).toBe(true);
+    await page.reload();
+    await expect(renamedRow.locator('.mmm-row-sub')).toHaveText('2 tracks · Private');
+    await renamedTrigger.click();
+    const publicWrite = page.waitForResponse(r => new URL(r.url()).pathname === playlistPath && r.request().method() === 'PATCH');
+    await renamedRow.getByRole('button', { name: `Make public ${renamed}` }).click();
+    expect((await publicWrite).ok()).toBe(true);
+    await expect(renamedRow.locator('.mmm-row-sub')).toHaveText('2 tracks');
+
+    // Play the real seeded For you station; the compact row uses the same
+    // authorized endpoint and the independently mounted mini player.
+    const emptyStation = page.waitForResponse(r => new URL(r.url()).pathname === '/api/stations/friends/tracks');
+    await stations.getByRole('button', { name: /Play Recommended by friends/ }).click();
+    expect((await emptyStation).ok()).toBe(true);
+    await expect(stations.getByRole('status')).toContainText('no playable tracks yet');
+    await expect(page.locator('.mmm-mini:visible')).toHaveCount(0);
+    const playback = page.waitForResponse(r => new URL(r.url()).pathname === '/api/stations/for-you/tracks');
+    await stations.getByRole('button', { name: /Play For you/ }).click();
+    expect((await playback).ok()).toBe(true);
+    await expect(page.locator('.mmm-mini:visible')).toHaveCount(1);
+    await page.route('**/api/stations/local/tracks?*', route => route.fulfill({ status: 500, body: '{}' }));
+    await stations.getByRole('button', { name: /Play Local/ }).click();
+    await expect(stations.getByRole('status')).toContainText('could not be loaded');
+    await expect(page.locator('.mmm-mini:visible')).toHaveCount(1);
+    await page.unroute('**/api/stations/local/tracks?*');
+
+    // First destructive tap only arms. Cancel is safe and focused; a second
+    // explicit Delete must be the only request that removes server data.
+    await renamedTrigger.scrollIntoViewIfNeeded();
+    await renamedTrigger.click();
+    await renamedRow.getByRole('button', { name: `Delete ${renamed}` }).click();
+    await expect(renamedRow.getByText('Delete this playlist? This cannot be undone.')).toBeVisible();
+    await expect(renamedRow.getByRole('button', { name: 'Keep', exact: true })).toBeFocused();
+    const saved = await page.request.get('/api/fan-playlists');
+    const before = (await saved.json()).playlists;
+    expect(before.some((p: { id: string; isPublic: boolean }) => p.id === warmed.playlistId && p.isPublic)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(renamedTrigger).toBeFocused();
+    await renamedTrigger.click();
+    await renamedRow.getByRole('button', { name: `Delete ${renamed}` }).click();
+    await page.route(`**${playlistPath}`, route => route.request().method() === 'DELETE'
+      ? route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }) : route.continue());
+    await renamedRow.getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(renamedRow.getByRole('status')).toHaveText('That playlist could not be deleted.');
+    await expect(renamedRow.getByRole('button', { name: 'Keep', exact: true })).toBeFocused();
+    await page.unroute(`**${playlistPath}`);
+    const deletion = page.waitForResponse(r => new URL(r.url()).pathname === playlistPath && r.request().method() === 'DELETE');
+    await renamedRow.getByRole('button', { name: 'Delete', exact: true }).click();
+    expect((await deletion).ok()).toBe(true);
+    await expect(renamedRow).toHaveCount(0);
+    const after = (await (await page.request.get('/api/fan-playlists')).json()).playlists;
+    expect(after.some((p: { id: string }) => p.id === warmed.playlistId)).toBe(false);
+  });
+
   test('renaming a playlist persists across a reload', async ({ context, page }) => {
     /* Run-unique, so a rerun against the same database does not find last
        run's "Renamed For Good" rows and pass the first check below before

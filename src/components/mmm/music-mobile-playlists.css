@@ -1,0 +1,169 @@
+/* Playlists keep the name/count on their own flexible line. The phone uses
+   one 48px ellipsis to disclose the same server-confirmed actions; no popover
+   can cover a neighbouring row or be clipped by the scrolling pane. */
+.mmm-own-playlist { min-width: 0; }
+.mmm-own-playlist-line.mmm-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 10px;
+  align-items: center;
+  cursor: default;
+}
+.mmm-own-playlist-line .mmm-row-link { min-height: 48px; min-width: 0; }
+.mmm-own-playlist-line .mmm-row-title,
+.mmm-own-playlist-line .mmm-row-sub {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.mmm-own-playlist-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.mmm-own-playlist-controls[data-mode='rename'],
+.mmm-own-playlist-controls[data-mode='confirm'] { grid-column: 1 / -1; }
+.mmm-own-playlist-controls input.mmm-row-title {
+  flex: 1 1 160px;
+  min-height: 48px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--plate-border);
+  border-radius: 8px;
+  background: var(--pill-bg);
+  font-size: 1rem;
+  color: var(--ink);
+}
+.mmm-playlist-confirm-copy {
+  flex: 1 1 150px;
+  margin: 0;
+  color: var(--ink);
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+.mmm-playlist-error {
+  margin: 6px 2px;
+  color: var(--danger-text);
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+.mmm-playlist-actions-trigger, .mmm-auto-stations-mobile { display: none; }
+
+@media (max-width: 768px) {
+  .mmm-own-playlist-line.mmm-row { padding: 4px 2px; }
+  .mmm-playlist-actions-trigger {
+    grid-column: 2;
+    grid-row: 1;
+    width: 48px;
+    height: 48px;
+    min-width: 48px;
+    min-height: 48px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border-radius: 50%;
+    border: 1px solid var(--plate-border);
+    background: var(--pill-bg);
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .mmm-playlist-actions-trigger[aria-expanded='true'] {
+    border-color: var(--accent-text);
+    color: var(--accent-text);
+  }
+  .mmm-own-playlist-line[data-open='false'] .mmm-own-playlist-controls { display: none; }
+  .mmm-own-playlist-controls {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+    padding: 4px 0 6px;
+  }
+  .mmm-own-playlist-controls .mmm-btn-ghost {
+    width: 100%;
+    min-width: 48px;
+    min-height: 48px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .mmm-own-playlist-controls[data-mode='rename'],
+  .mmm-own-playlist-controls[data-mode='confirm'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .mmm-own-playlist-controls input.mmm-row-title,
+  .mmm-playlist-confirm-copy { grid-column: 1 / -1; }
+  .mmm-own-playlist-controls input.mmm-row-title { width: 100%; }
+  .mmm-auto-stations-desktop { display: none; }
+  .mmm-auto-stations-mobile { display: block; min-width: 0; margin-block: 6px 12px; }
+  .mmm-auto-stations-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-inline: 2px;
+  }
+  .mmm-auto-stations-head h3 {
+    margin: 0;
+    min-width: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+  .mmm-auto-stations-head h3 span { color: var(--ink-3); white-space: nowrap; }
+  .mmm-auto-stations-radio {
+    display: inline-flex;
+    flex: 0 0 auto;
+    min-width: 48px;
+    min-height: 48px;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.9375rem;
+    color: var(--accent-text);
+    font-weight: 650;
+    padding: 0 4px;
+    text-decoration: none;
+  }
+  .mmm-auto-station-row {
+    display: flex;
+    align-items: center;
+    text-align: start;
+    gap: 9px;
+    box-sizing: border-box;
+    min-height: 48px;
+    min-width: 48px;
+    width: 100%;
+    padding: 6px 2px;
+    border: 0;
+    border-bottom: 1px solid var(--hair-100);
+    background: none;
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .mmm-auto-station-row[aria-busy='true'] .mmm-auto-station-icon {
+    color: var(--accent-text);
+    border-color: var(--accent-text);
+  }
+  .mmm-auto-station-icon {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    border: 1px solid var(--plate-border);
+    background: var(--pill-bg);
+    color: var(--accent-text);
+  }
+  .mmm-auto-station-main { min-width: 0; overflow-wrap: anywhere; }
+  .mmm-auto-station-main strong, .mmm-auto-station-main > span { display: block; white-space: normal; font-size: .9375rem; }
+  .mmm-auto-station-main > span { color: var(--ink-3); margin-top: 1px; }
+  .mmm-playlist-actions-trigger:focus-visible,
+  .mmm-own-playlist-line .mmm-row-link:focus-visible,
+  .mmm-auto-station-row:focus-visible,
+  .mmm-auto-stations-radio:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+}

@@ -108,8 +108,9 @@ async function withAdBreaks(tracks: StationTrack[], listenerId: string | null): 
     .filter((clip) => clip.clipId.startsWith('mkt_'));
   if (!clips.length) return tracks;
 
-  /* A track with no stored audio keeps its place (the client drops it) but
-     contributes no time, so it cannot pull a break forward. */
+  /* stationWhere has already excluded null/empty storage URLs before
+     pagination. Keep the defensive duration mapping for the nullable schema;
+     placement and the paid-ad receipt contract are unchanged. */
   const items: StationItemLike[] = tracks.map((track) => ({
     hexId: track.hexId,
     title: track.title,

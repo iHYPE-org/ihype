@@ -103,8 +103,8 @@ export type StationContext = {
  * Builds the Prisma `where` that resolves one station at request time.
  *
  * Every kind is ANDed with the eligibility rule, so no station can serve an
- * unpublished, unreleased, or non-discoverable track regardless of its own
- * predicate. A kind with no signal to work from returns a clause that matches
+ * unpublished, unreleased, non-discoverable, or missing-audio row regardless
+ * of its own predicate. A kind with no signal to work from returns a clause that matches
  * nothing rather than silently falling back to "everything" — an empty For You
  * is honest, whereas For You quietly meaning New is not.
  */
@@ -115,6 +115,11 @@ export function stationWhere(
   const eligible: Prisma.ArtistMediaAssetWhereInput = {
     ...releasedMediaWhere(context.now),
     profile: { discoverable: true },
+    // The computed station API returns storageUrl directly as mediaUrl, and
+    // toQueue drops null/empty URLs. Filter before both count and pagination
+    // so an unavailable row cannot advertise a track or consume a music slot.
+    // This does not change legacy /api/media playback of database-backed bytes.
+    storageUrl: { not: null, notIn: [''] },
   };
 
   const wantedIds = context.wantedAtVenue.map((entry) => entry.profileId);
@@ -134,7 +139,7 @@ export function stationWhere(
     }
     case 'local':
       return context.localProfileWhere
-        ? { AND: [eligible, { profile: context.localProfileWhere, storageUrl: { not: null } }] }
+        ? { AND: [eligible, { profile: context.localProfileWhere }] }
         : { AND: [eligible, { id: { in: [] } }] };
     case 'new':
       return {

@@ -312,7 +312,33 @@ test('profile quick actions reveal actual shows and real released media', async 
   }
   await page.goto(`/app/artists/${show.artistSlug}`);
   await expect(quick.getByRole('button', { name: /^Play/ })).toHaveCount(0);
+  // Exercise real account switching instead of replacing a cookie while the
+  // previous authenticated document is still active. Keep the owner-only
+  // Analytics/Edit assertions unchanged and prove the fresh server session.
+  await page.goto('/app/me/settings');
+  await page.unroute('**/audio/samples/signal-chime.wav');
+  const logout = page.waitForResponse(response => response.request().method() === 'GET'
+    && response.request().isNavigationRequest() && new URL(response.url()).pathname === '/api/auth/signout');
+  await page.getByRole('link', { name: 'Sign out', exact: true }).click();
+  const logoutResponse = await logout;
+  if (logoutResponse.status() === 307) {
+    expect(new URL(logoutResponse.headers().location, logoutResponse.url()).pathname).toBe('/');
+  } else {
+    // Chromium/Workerd can expose the followed home document on the original
+    // navigation request (the CI trace has status 200 and x-pathname: /).
+    expect(logoutResponse.status()).toBe(200);
+    expect(logoutResponse.headers()['x-pathname']).toBe('/');
+  }
+  await page.waitForURL(url => url.pathname === '/', { timeout: 15_000 });
+  await expect(page.getByRole('button', { name: 'Account', exact: true })).toBeVisible();
+  const signedOut = await page.request.get('/api/auth/session');
+  expect(signedOut.ok()).toBe(true);
+  expect((await signedOut.json())?.user?.id ?? null).toBeNull();
   const own = await applySessionCookie(context, 'e2e-profile-quick-owner@ihype.test', { profiles: [{ type: 'ARTIST', name: 'Quick owner', verified: true }] });
+  expect(own.user.id).not.toBe(seeded.user.id);
+  const signedIn = await page.request.get('/api/auth/session');
+  expect(signedIn.ok()).toBe(true);
+  expect((await signedIn.json())?.user?.id).toBe(own.user.id);
   await page.goto(`/app/artists/${own.profiles[0].slug}`);
   await expect(quick.getByRole('link', { name: 'Analytics' })).toHaveAttribute('href', `/app/me/artists/${own.profiles[0].slug}/analytics`);
   await expect(quick.getByRole('link', { name: 'Edit page' })).toHaveAttribute('href', `/app/me/profiles?profile=${own.profiles[0].id}`);
