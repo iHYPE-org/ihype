@@ -101,8 +101,8 @@ function radioHasAudio(request: APIRequestContext): Promise<boolean> {
   radioAudio ??= (async () => {
     const list = await request.get('/api/stations');
     if (!list.ok()) return false;
-    const stations = ((await list.json()) as { stations?: { slug?: string }[] }).stations ?? [];
-    const slug = stations.find((station) => station.slug)?.slug;
+    const stations = ((await list.json()) as { stations?: { slug?: string; trackCount?: number | null }[] }).stations ?? [];
+    const slug = stations.find((station) => station.slug && typeof station.trackCount === 'number' && station.trackCount > 0)?.slug;
     if (!slug) return false;
     const tracks = await request.get(`/api/stations/${slug}/tracks`);
     if (!tracks.ok()) return false;

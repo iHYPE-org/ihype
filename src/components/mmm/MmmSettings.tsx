@@ -8,6 +8,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { PasskeyManager } from '@/components/AuthScreens';
 import { useI18n } from '@/components/I18nProvider';
+import { setDataSavingPlayback, useDataSavingPlayback } from '@/lib/playback-data-saving';
 import { openExternalUrl } from '@/lib/open-external';
 import { MoneyTermsDisclosure } from '@/components/MoneyTermsDisclosure';
 import { MONEY_TERMS_VERSION, isMoneyTermsRole } from '@/lib/money-terms';
@@ -169,6 +170,7 @@ function Row({ label, detail, action }: { label: string; detail: string; action?
 
 export function MmmSettings() {
   const { t } = useI18n();
+  const dataSaving = useDataSavingPlayback();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [emailVerified, setEmailVerified] = useState(true);
@@ -509,6 +511,14 @@ export function MmmSettings() {
       <Link className="mmm-charter-back" href="/app/me?panel=settings">‹ Me</Link>
       <h1>{t('settingsPage.title', 'Settings')}</h1>
       <p><Link href="/app/me/settings/experience">{t('myExperience.title', 'Appearance & Experience')} →</Link></p>
+      <section className="settings-section" aria-label={t('settingsPage.playback', 'Playback')}>
+        <h2 className="settings-section-title">{t('settingsPage.playback', 'Playback')}</h2>
+        <Row label={t('settingsPage.dataSavingPlayback', 'Data-saving playback')}
+          detail={t('settingsPage.dataSavingPlaybackDetail', 'On this browser, skip next-track preloads and show lightweight artwork placeholders in music shelves and players. Load full covers and artist videos when you choose. Audio quality and autoplay settings stay the same.')}
+          action={<button type="button" role="switch" aria-label={t('settingsPage.dataSavingPlayback', 'Data-saving playback')} aria-checked={dataSaving === true} disabled={dataSaving === null}
+            className={`settings-btn settings-data-saving-toggle ${dataSaving === true ? 'settings-btn-accent' : 'settings-btn-ghost'}`}
+            onClick={() => setDataSavingPlayback(dataSaving !== true)}>{dataSaving === true ? t('settingsPage.dataSavingOn', 'On') : t('settingsPage.dataSavingOff', 'Off')}</button>} />
+      </section>
 
       {loading ? (
         <p style={{ color: 'var(--ink-a65)', fontFamily: 'var(--font-mono)', fontSize: '0.9375rem' }}>{t('settingsPage.loading', 'Loading…')}</p>
@@ -905,6 +915,7 @@ export function MmmSettings() {
         .settings-toggle input:checked ~ .settings-toggle-thumb { background: var(--bg); transform: translateX(18px); }
 
         .settings-btn { min-height: 44px; padding: 9px 18px; border-radius: 9px; font-size: 0.9375rem; font-weight: 600; cursor: pointer; transition: all 150ms; border: none; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+        .settings-data-saving-toggle { min-height: 48px; min-width: 48px; flex-shrink: 0; }
         .settings-btn-ghost { background: rgba(var(--surface-tint-rgb), .08); color: var(--ink); }
         .settings-btn-ghost:hover { background: rgba(var(--surface-tint-rgb), .14); }
         .settings-btn-danger { background: rgba(239,68,68,.12); color: var(--danger-text); }

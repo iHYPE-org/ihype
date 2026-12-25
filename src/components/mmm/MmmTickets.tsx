@@ -187,13 +187,14 @@ function TicketSheet({ demo, onClose, ticket }: { demo?: boolean; onClose: () =>
         onPointerDown={(event) => event.stopPropagation()}
         role="dialog"
       >
-        <button aria-label={t('mmmTickets.close', 'Close ticket')} className="mmm-ticket-close" onClick={onClose} ref={closeRef} type="button">
-          ✕
-        </button>
-
-        <div className="mmm-ticket-eyebrow">
-          {demo ? `${t('mmmTickets.demoTicket', 'Demo ticket')} · ` : ''}{ticket.scannedAt ? t('mmmTickets.attended', 'Attended') : t('mmmTickets.upcoming', 'Upcoming')} · {when.full}
-        </div>
+        <header className="mmm-ticket-sheet-heading">
+          <div className="mmm-ticket-eyebrow">
+            {demo ? `${t('mmmTickets.demoTicket', 'Demo ticket')} · ` : ''}{ticket.scannedAt ? t('mmmTickets.attended', 'Attended') : t('mmmTickets.upcoming', 'Upcoming')} · {when.full}
+          </div>
+          <button aria-label={t('mmmTickets.close', 'Close ticket')} className="mmm-ticket-close" onClick={onClose} ref={closeRef} type="button">
+            ✕
+          </button>
+        </header>
         <h3 className="mmm-ticket-sheet-title" id="mmm-ticket-title">{ticket.title}</h3>
         {ticket.where && <div className="mmm-ticket-sheet-where">{ticket.where}</div>}
 

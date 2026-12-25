@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useDataSavingPlayback } from '@/lib/playback-data-saving';
 import { useEffect, useRef, useState } from 'react';
 
 /**
@@ -55,6 +56,7 @@ export type MmmShelfTile = {
   active?: boolean;
   /** Screen-reader action prefix, such as “Play”. */
   actionLabel?: string;
+  disabled?: boolean;
 };
 
 /** Which of the six walnut treatments this item gets, stable across sessions. */
@@ -79,6 +81,7 @@ export function MmmShelf({
   seeAllLabel?: string;
   tiles: readonly MmmShelfTile[];
 }) {
+  const dataSaving = useDataSavingPlayback();
   const railRef = useRef<HTMLDivElement>(null);
   const [overflowing, setOverflowing] = useState(false);
 
@@ -108,7 +111,7 @@ export function MmmShelf({
           {heading}
           {typeof count === 'number' && <span className="mmm-shelf-count"> · {count}</span>}
         </h3>
-        {seeAll && <Link className="mmm-shelf-more" href={seeAll}>{seeAllLabel}</Link>}
+        {seeAll && <Link className="mmm-shelf-more" href={seeAll} prefetch={dataSaving === false ? undefined : false}>{seeAllLabel}</Link>}
       </div>
       <div className="mmm-shelf-rail" data-overflow={overflowing} ref={railRef}>
         {tiles.map((tile) => {
@@ -116,7 +119,7 @@ export function MmmShelf({
             <>
               {tile.actionLabel && <span className="sr-only">{tile.actionLabel}{' '}</span>}
               <span aria-hidden="true" className="mmm-shelf-art" data-tone={toneFor(tile.id)}>
-                {tile.artworkUrl
+                {dataSaving === false && tile.artworkUrl
                   // eslint-disable-next-line @next/next/no-img-element -- uploader-sized remote artwork, same as the full player
                   ? <img alt="" decoding="async" loading="lazy" src={tile.artworkUrl} />
                   : (tile.title || '?').charAt(0).toUpperCase()}
@@ -131,9 +134,9 @@ export function MmmShelf({
             key: tile.id,
           };
           return tile.href
-            ? <Link {...shared} href={tile.href}>{art}</Link>
+            ? <Link {...shared} href={tile.href} prefetch={dataSaving === false ? undefined : false}>{art}</Link>
             : (
-              <button {...shared} onClick={tile.onSelect} type="button">
+              <button {...shared} disabled={tile.disabled} onClick={tile.onSelect} type="button">
                 {art}
               </button>
             );
