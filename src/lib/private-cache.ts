@@ -1,3 +1,4 @@
+import { quarantineDoorStorage } from '@/lib/door-local-storage';
 /**
  * The page's half of the service worker's private-cache handling.
  *
@@ -136,6 +137,9 @@ const CLEAR_READY_TIMEOUT_MS = 1_500;
  * Resolves true when the message was handed to a worker.
  */
 export async function clearPrivateCaches(): Promise<boolean> {
+  // Preserve non-redeemable evidence from unsynced scans, but clear all
+  // account-scoped ticket credentials before leaving a shared device.
+  try { if (typeof window !== 'undefined') quarantineDoorStorage(window.localStorage); } catch { /* sign-out must still proceed */ }
   if (typeof navigator === 'undefined' || !navigator.serviceWorker) return false;
   /* The fast path: on any page that is already controlled — which is every
      page after the first load of a session — this sends synchronously and the

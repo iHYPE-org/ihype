@@ -2618,7 +2618,8 @@ async function main() {
     assert(!list.text.includes(doorCode.slice(2)), 'the door list carries a ticket code without its prefix');
     const expectValid = await hashTicketCode(showId, doorCode);
     const expectUsed = await hashTicketCode(showId, serializedId);
-    assert(Array.isArray(list.body?.valid) && list.body.valid.some((row: { h: string; name: string }) => row.h === expectValid && row.name === `Door Guest ${run}`), 'the unscanned ticket is not on the list under its hash and name');
+    assert(Array.isArray(list.body?.valid) && list.body.valid.some((row: { h: string }) => row.h === expectValid), 'the unscanned ticket is not on the list under its hash');
+    assert(!list.text.includes(`Door Guest ${run}`), 'door manifest exposed holder name');
     assert(Array.isArray(list.body?.scanned) && list.body.scanned.includes(expectUsed), 'the ticket item 19 scanned is not listed as already used');
     assert(list.body.valid.every((row: { h: string }) => row.h !== expectUsed), 'a used ticket is still listed as admissible');
 

@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
-import { canWorkTheDoor, DOOR_SHOW_SELECT } from '@/lib/door-access';
-import { DOOR_MANIFEST_VERSION, hashTicketCode, type DoorManifest } from '@/lib/door-manifest';
+import { DOOR_SHOW_SELECT } from '@/lib/door-access';
+import { doorAccess } from '@/lib/door-staff';
+import { DOOR_MANIFEST_VERSION, DOOR_DOWNLOAD_TTL_MS, hashTicketCode, type DoorManifest } from '@/lib/door-manifest';
 import { consumeRateLimit, rateLimitKey } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
@@ -38,7 +39,8 @@ export async function GET(
   if (!show) {
     return NextResponse.json({ error: 'Show not found.' }, { status: 404 });
   }
-  if (!canWorkTheDoor(session, show)) {
+  const access = await doorAccess(session, show);
+  if (!access) {
     return NextResponse.json({ error: 'Only the show\'s organizer can download the door list.' }, { status: 403 });
   }
 
@@ -52,7 +54,7 @@ export async function GET(
 
   const tickets = await db.ticket.findMany({
     where: { showId: show.id, status: { in: ['VALID', 'SCANNED'] } },
-    select: { serializedId: true, holderName: true, status: true },
+    select: { serializedId: true, status: true },
     orderBy: { createdAt: 'asc' },
   });
 
@@ -60,17 +62,19 @@ export async function GET(
   const scanned: string[] = [];
   for (const ticket of tickets) {
     const h = await hashTicketCode(show.id, ticket.serializedId);
-    if (ticket.status === 'VALID') valid.push({ h, name: ticket.holderName });
+    if (ticket.status === 'VALID') valid.push({ h });
     else scanned.push(h);
   }
 
+  const now = Date.now();
   const manifest: DoorManifest = {
     v: DOOR_MANIFEST_VERSION,
     showId: show.id,
     showSlug: show.slug,
     title: show.title,
     startsAt: show.startsAt.toISOString(),
-    fetchedAt: new Date().toISOString(),
+    fetchedAt: new Date(now).toISOString(),
+    expiresAt: new Date(now + DOOR_DOWNLOAD_TTL_MS).toISOString(),
     valid,
     scanned,
   };

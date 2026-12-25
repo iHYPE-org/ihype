@@ -5,12 +5,14 @@ vi.mock('@/lib/auth', () => ({ auth: vi.fn() }));
 vi.mock('@/lib/hype-ledger', () => ({ awardHype: vi.fn().mockResolvedValue({ applied: false }) }));
 vi.mock('@/lib/logger', () => ({ log: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }));
 
+const grantFindFirst = vi.fn();
 const showFindUnique = vi.fn();
 const ticketFindFirst = vi.fn();
 const ticketUpdateMany = vi.fn();
 const userFindUnique = vi.fn().mockResolvedValue(null);
 vi.mock('@/lib/db', () => ({
   db: {
+    doorScannerGrant: { findFirst: (...a: unknown[]) => grantFindFirst(...a) },
     show: { findUnique: (...a: unknown[]) => showFindUnique(...a) },
     ticket: { findFirst: (...a: unknown[]) => ticketFindFirst(...a), updateMany: (...a: unknown[]) => ticketUpdateMany(...a) },
     user: { findUnique: (...a: unknown[]) => userFindUnique(...a) },
@@ -22,7 +24,7 @@ import { POST } from './route';
 
 const SHOW = {
   id: 'show_1', slug: 'night', title: 'Night', startsAt: new Date(),
-  creatorId: 'promoter',
+  creatorId: 'promoter', venueProfileId: 'venue-profile', isTicketed: true, status: 'SCHEDULED',
   venueProfile: { ownerId: 'venue' },
   headlinerProfile: { ownerId: 'act' },
 };
@@ -42,6 +44,7 @@ function signedInAs(id: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  grantFindFirst.mockResolvedValue(null);
   showFindUnique.mockResolvedValue(SHOW);
   ticketFindFirst.mockResolvedValue({ id: 'tk_1', status: 'VALID', holderName: 'Ada', holderEmail: 'ada@example.com', scannedAt: null });
   ticketUpdateMany.mockResolvedValue({ count: 1 });
@@ -100,4 +103,17 @@ describe('POST /api/shows/[showId]/scan — the offline door syncing later', () 
     expect(res.status).toBe(409);
     expect((await res.json()).scannedAt).toBe(usedAt.toISOString());
   });
+});
+
+it('permits scoped staff atomically but hides names and denies revoked access', async () => {
+  signedInAs('staff');
+  grantFindFirst.mockResolvedValue({ id: 'grant' });
+  const result = await POST(post({ ticketId: CODE }), params);
+  expect(result.status).toBe(200);
+  expect((await result.json()).ticket).not.toHaveProperty('holderName');
+  expect(ticketUpdateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ show: expect.objectContaining({ doorScannerGrants: { some: { userId: 'staff', venueProfileId: 'venue-profile', venueOwnerId: 'venue' } } }) }) }));
+  grantFindFirst.mockResolvedValue(null);
+  ticketUpdateMany.mockClear();
+  expect((await POST(post({ ticketId: CODE }), params)).status).toBe(403);
+  expect(ticketUpdateMany).not.toHaveBeenCalled();
 });

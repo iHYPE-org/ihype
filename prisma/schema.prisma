@@ -119,6 +119,8 @@ model User {
   profileHypeEvents       ProfileHypeEvent[]
   passwordResetCodes      PasswordResetCode[]
   venueConnectionRequests VenueConnectionRequest[]
+  doorScannerGrants       DoorScannerGrant[] @relation("DoorStaffRecipient")
+  grantedDoorScannerAccess DoorScannerGrant[] @relation("DoorStaffOwner")
   scannedTickets          Ticket[]                 @relation("TicketScans")
   reassignedTickets       Ticket[]                 @relation("TicketReassignments")
   ticketTransfersMinted   TicketTransferCode[]     @relation("TicketTransferCodesCreated")
@@ -730,6 +732,7 @@ model Show {
   tags                    String[]
   hypes                   HypeEvent[]
   showListens             ShowListen[]
+  doorScannerGrants       DoorScannerGrant[]
   ticketOrders            TicketOrder[]
   tickets                 Ticket[]
   accountsPayableEntries  AccountsPayableEntry[]
@@ -1738,4 +1741,24 @@ model MusicQuizResponse {
 
   @@unique([userId, quizId])
   @@index([quizId, score])
+}
+
+
+// A venue owner delegates only operation of one event's door, never profile,
+// financial or ticket-order administration. Venue/owner snapshots invalidate
+// the grant when the event moves or ownership changes.
+model DoorScannerGrant {
+  id             String @id @default(cuid())
+  showId         String
+  userId         String
+  venueProfileId String
+  venueOwnerId   String
+  createdAt      DateTime @default(now())
+  show           Show @relation(fields: [showId], references: [id], onDelete: Cascade)
+  user           User @relation("DoorStaffRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  venueOwner     User @relation("DoorStaffOwner", fields: [venueOwnerId], references: [id], onDelete: Cascade)
+
+  @@unique([showId, userId])
+  @@index([userId])
+  @@index([venueOwnerId])
 }

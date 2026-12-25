@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test';
-import { applySessionCookie, canSeedSession, seedShowWithTicket } from './fixtures/session';
+import { applySessionCookie, canSeedSession, databaseUrl, seedShowWithTicket } from './fixtures/session';
+import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
 
 /**
  * The venue's side of the basement: a door phone that downloaded the guest
@@ -41,7 +43,7 @@ test.describe('the door with no signal', () => {
     await expect(page.getByText(/1 ticket on the list/)).toBeVisible();
 
     // The list on the phone holds a hash of the code, never the code.
-    const stored = await page.evaluate((showId) => window.localStorage.getItem(`ihype-door:${showId}:manifest`), seeded.showId);
+    const stored = await page.evaluate(({ showId, userId }) => window.localStorage.getItem(`ihype-door:v2:${userId}:${showId}:manifest`), { showId: seeded.showId, userId: session.user.id });
     expect(stored).toBeTruthy();
     expect(stored!.includes(seeded.serializedId)).toBe(false);
     expect(stored!.includes(seeded.serializedId.slice(2))).toBe(false);
@@ -85,7 +87,7 @@ test.describe('the door with no signal', () => {
       await page.getByRole('button', { name: /^check$/i }).click();
       const verdict = page.getByRole('status').filter({ hasText: /admit/i });
       await expect(verdict).toBeVisible();
-      await expect(verdict).toContainText(/syncs when you are back online/i);
+      await expect(verdict).toContainText(/Provisional offline admission/i);
       await expect(page.getByText(/1 waiting to sync/)).toBeVisible();
 
       // The same code again is a duplicate on THIS phone, with no server asked.
@@ -123,4 +125,69 @@ test.describe('the door with no signal', () => {
     await expect(page.locator('.mmm-door')).toHaveCount(0);
     await expect(page.getByLabel(/ticket code/i)).toHaveCount(0);
   });
+});
+
+test('venue owner grants and revokes only one event scanner; disconnected staff must reconcile', async ({ browser, page, context }) => {
+  test.skip(!canSeedSession(), 'needs scratch database and AUTH_SECRET');
+  test.setTimeout(120_000);
+  const stamp = Date.now().toString(36);
+  const owner = await applySessionCookie(context, `e2e-door-owner-${stamp}@ihype.org`, { profiles: [] });
+  const seeded = await seedShowWithTicket({ buyerUserId: owner.user.id, buyerEmail: owner.user.email, key: 'delegated-door' });
+  const other = await seedShowWithTicket({ buyerUserId: owner.user.id, buyerEmail: owner.user.email, key: 'other-door' });
+  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+  const staffContext = await browser.newContext({ baseURL: process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3000' });
+  try {
+    const show = await prisma.show.findUniqueOrThrow({ where: { id: seeded.showId }, select: { venueProfileId: true } });
+    await prisma.profile.update({ where: { id: show.venueProfileId! }, data: { ownerId: owner.user.id } });
+    const staff = await applySessionCookie(staffContext, `e2e-door-staff-${stamp}@ihype.org`, { profiles: [] });
+    const member = await prisma.user.findUniqueOrThrow({ where: { id: staff.user.id }, select: { username: true } });
+    const staffPage = await staffContext.newPage();
+    const scanner = `/app/me/shows/${seeded.slug}/scan`;
+    const api = `/api/shows/${seeded.showId}`;
+    expect((await staffContext.request.get(`${api}/door-manifest`)).status()).toBe(403);
+    await page.goto(scanner);
+    await page.getByRole('link', { name: 'Manage scanner access' }).click();
+    await page.getByLabel('Staff username').fill(member.username);
+    await page.getByRole('button', { name: 'Grant access' }).click();
+    await expect(page.getByText(member.username, { exact: true })).toBeVisible();
+    await staffPage.goto(scanner);
+    await expect(staffPage.getByRole('heading', { name: seeded.title })).toBeVisible();
+    await expect(staffPage.getByRole('link', { name: 'Manage scanner access' })).toHaveCount(0);
+    expect((await staffContext.request.get(`/api/shows/${other.showId}/door-manifest`)).status()).toBe(403);
+    const manifest = await staffContext.request.get(`${api}/door-manifest`);
+    expect(manifest.status()).toBe(200);
+    const data = await manifest.json();
+    expect(data.valid).toHaveLength(1);
+    expect(Object.keys(data.valid[0])).toEqual(['h']);
+    expect(JSON.stringify(data)).not.toContain(owner.user.email);
+    await staffPage.getByRole('button', { name: 'Download for the door' }).click();
+    await expect(staffPage.getByText(/1 ticket on the list/)).toBeVisible();
+    await staffContext.setOffline(true);
+    await page.getByRole('button', { name: 'Revoke access' }).click();
+    await expect(page.getByText(member.username, { exact: true })).toHaveCount(0);
+    await staffPage.getByLabel('Ticket code').fill(seeded.serializedId);
+    await staffPage.getByRole('button', { name: /^check$/i }).click();
+    await expect(staffPage.getByText(/Provisional offline admission/)).toBeVisible();
+    await staffContext.setOffline(false);
+    await expect(staffPage.locator('.mmm-door-log-row[data-sync="refused"]')).toHaveCount(1, { timeout: 45_000 });
+    expect((await prisma.ticket.findUniqueOrThrow({ where: { serializedId: seeded.serializedId } })).status).toBe('VALID');
+    expect((await staffContext.request.get(`${api}/door-manifest`)).status()).toBe(403);
+    await page.getByLabel('Staff username').fill(member.username);
+    await page.getByRole('button', { name: 'Grant access' }).click();
+    await expect(page.getByText(member.username, { exact: true })).toBeVisible();
+    const origin = new URL(page.url()).origin;
+    const scan = () => staffContext.request.post(`${api}/scan`, { headers: { Origin: origin }, data: { ticketId: seeded.serializedId } });
+    const accepted = await scan();
+    expect(accepted.status()).toBe(200);
+    expect((await accepted.json()).ticket).not.toHaveProperty('holderName');
+    expect((await scan()).status()).toBe(409);
+    // Refund/void is represented by the existing secure status, no payment.
+    await prisma.ticket.update({ where: { serializedId: seeded.serializedId }, data: { status: 'VOID' } });
+    expect((await scan()).status()).toBe(410);
+  } finally {
+    await staffContext.setOffline(false);
+    await prisma.doorScannerGrant.deleteMany({ where: { showId: seeded.showId } });
+    await prisma.$disconnect();
+    await staffContext.close();
+  }
 });

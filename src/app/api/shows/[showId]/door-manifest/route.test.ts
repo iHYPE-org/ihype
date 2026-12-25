@@ -12,10 +12,12 @@ vi.mock('@/lib/rate-limit', () => ({
   rateLimitKey: vi.fn().mockReturnValue('door-manifest:user'),
 }));
 
+const grantFindFirst = vi.fn();
 const showFindFirst = vi.fn();
 const ticketFindMany = vi.fn();
 vi.mock('@/lib/db', () => ({
   db: {
+    doorScannerGrant: { findFirst: (...a: unknown[]) => grantFindFirst(...a) },
     show: { findFirst: (...a: unknown[]) => showFindFirst(...a) },
     ticket: { findMany: (...a: unknown[]) => ticketFindMany(...a) },
   },
@@ -29,7 +31,7 @@ const SHOW = {
   slug: 'night',
   title: 'Night',
   startsAt: new Date('2026-10-01T02:00:00.000Z'),
-  creatorId: 'promoter',
+  creatorId: 'promoter', venueProfileId: 'venue-profile', isTicketed: true, status: 'SCHEDULED',
   venueProfile: { ownerId: 'venue' },
   headlinerProfile: { ownerId: 'act' },
 };
@@ -44,6 +46,7 @@ function signedInAs(id: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  grantFindFirst.mockResolvedValue(null);
   showFindFirst.mockResolvedValue(SHOW);
   ticketFindMany.mockResolvedValue([
     { serializedId: VALID, holderName: 'Ada', status: 'VALID' },
@@ -71,7 +74,8 @@ describe('GET /api/shows/[showId]/door-manifest', () => {
     expect(text.includes(VALID.slice(2))).toBe(false);
     const body = JSON.parse(text);
     expect(body.showId).toBe('show_1');
-    expect(body.valid).toEqual([{ h: await hashTicketCode('show_1', VALID), name: 'Ada' }]);
+    expect(body.valid).toEqual([{ h: await hashTicketCode('show_1', VALID), }]);
+    expect(text).not.toContain('Ada');
     expect(body.scanned).toEqual([await hashTicketCode('show_1', USED)]);
     // Void tickets are not asked for at all — nothing at the door can admit one.
     expect(ticketFindMany.mock.calls[0][0].where.status).toEqual({ in: ['VALID', 'SCANNED'] });
@@ -89,4 +93,15 @@ describe('GET /api/shows/[showId]/door-manifest', () => {
     signedInAs('venue');
     expect((await GET(request, params)).status).toBe(404);
   });
+});
+
+it('permits only an event and current-venue scoped delegated member; no names', async () => {
+  signedInAs('staff');
+  grantFindFirst.mockResolvedValue({ id: 'grant' });
+  const result = await GET(request, params);
+  expect(result.status).toBe(200);
+  expect(grantFindFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { showId: 'show_1', userId: 'staff', venueProfileId: 'venue-profile', venueOwnerId: 'venue' } }));
+  expect(await result.text()).not.toContain('Ada');
+  grantFindFirst.mockResolvedValue(null);
+  expect((await GET(request, params)).status).toBe(403);
 });

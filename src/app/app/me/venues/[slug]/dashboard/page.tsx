@@ -130,7 +130,7 @@ export default async function VenueDashboardPage({ params }: { params: Promise<{
                   ? `${formatNumber(locale, show.ticketsSoldCount)} / ${formatNumber(locale, show.ticketCapacity)} ${t('venuesSlugDashboardPage.sold', 'sold')}`
                   : `${formatNumber(locale, show.ticketsSoldCount)} ${t('venuesSlugDashboardPage.sold', 'sold')}`;
                 return (
-                  <Link className="vdash-show-row" href={show.status === 'DRAFT' ? `/app/me/shows/${show.slug}/lineup` : `/app/shows/${show.slug}`} key={show.id}>
+                  <div key={show.id}><Link className="vdash-show-row" href={show.status === 'DRAFT' ? `/app/me/shows/${show.slug}/lineup` : `/app/shows/${show.slug}`}>
                     <div>
                       <div className="vdash-show-title">{show.title}</div>
                       <div className="vdash-show-meta">
@@ -139,6 +139,8 @@ export default async function VenueDashboardPage({ params }: { params: Promise<{
                     </div>
                     <span className="vdash-pill">{show.status === 'LIVE' ? t('venuesSlugDashboardPage.statusLive', 'Live') : show.status === 'DRAFT' ? t('venuesSlugDashboardPage.statusDraft', 'Draft') : t('venuesSlugDashboardPage.statusOnSale', 'On sale')}</span>
                   </Link>
+                  {show.isTicketed && show.status !== 'DRAFT' && <Link className="vdash-action" href={`/app/me/shows/${encodeURIComponent(show.slug)}/scan`}>{t('venuesSlugDashboardPage.doorCheckInScanner', 'Door check-in scanner')}</Link>}
+                  </div>
                 );
               })}
             </div>
