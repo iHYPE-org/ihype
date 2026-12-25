@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { MmmPlayerTrack } from '@/components/mmm/MmmShell';
+import { PlayerScene } from './PlayerScene';
 import { TrackLyrics } from '@/components/TrackLyrics';
 import { useI18n } from '@/components/I18nProvider';
 import { useDataSavingPlayback } from '@/lib/playback-data-saving';
@@ -264,6 +265,7 @@ export function MmmFullPlayer({
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const modeId = useId();
+  const swipe = useRef<{ x: number; y: number } | null>(null);
   type Mode = 'art' | 'lyrics' | 'queue' | 'videos';
   type ArtistVideo = { id: string; title: string; muxPlaybackId: string };
   const [mode, setMode] = useState<Mode>('art');
@@ -422,7 +424,21 @@ export function MmmFullPlayer({
         ))}
       </div>
 
-      <div className="mmm-full-scroll">
+      <div className="mmm-full-scroll"
+        onTouchStart={event => {
+          const node = event.target as Element;
+          if (event.touches.length !== 1 || !node.closest('.mmm-immersive-stage') || node.closest('button,a,input,iframe,[role="button"]')) { swipe.current = null; return; }
+          swipe.current = { x: event.touches[0].clientX, y: event.touches[0].clientY };
+        }}
+        onTouchCancel={() => { swipe.current = null; }}
+        onTouchEnd={event => {
+          const start = swipe.current; swipe.current = null;
+          if (!start || event.changedTouches.length !== 1) return;
+          const dx = event.changedTouches[0].clientX - start.x, dy = event.changedTouches[0].clientY - start.y;
+          if (Math.abs(dx) < 56 || Math.abs(dx) <= Math.abs(dy) * 1.5) return;
+          const index = modes.findIndex(item => item.id === mode);
+          chooseMode(modes[(index + (dx < 0 ? 1 : modes.length - 1)) % modes.length].id);
+        }}>
         <section aria-labelledby={`${modeId}-art-tab`} className="mmm-immersive-stage" id={`${modeId}-art-panel`} role="tabpanel" hidden={mode !== 'art'}>
           <span className="mmm-full-art">
             {track.artworkUrl && (dataSaving === false || (mode === 'art' && requestedCover === track.artworkUrl))
@@ -480,6 +496,8 @@ export function MmmFullPlayer({
               : null}
           </p>
         </div>
+
+        {validMediaId && <PlayerScene key={mediaId} mediaId={mediaId} />}
 
         <div className="mmm-full-seek">
           <span className="mmm-full-clock">{clock(progress, durationSeconds)}</span>

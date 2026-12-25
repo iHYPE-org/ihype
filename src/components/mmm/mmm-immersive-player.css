@@ -78,7 +78,7 @@
   overflow-wrap: anywhere;
 }
 .mmm-immersive [hidden] { display: none; }
-.mmm-immersive-stage { min-width: 0; }
+.mmm-immersive-stage { min-width: 0; touch-action: pan-y pinch-zoom; }
 .mmm-immersive .mmm-full-art {
   width: min(100%, 49vh, 34rem);
   width: min(100%, 49dvh, 34rem);
@@ -131,3 +131,8 @@
   .mmm-immersive .mmm-full-play,
   .mmm-immersive .mmm-full-step { transition: none; }
 }
+
+.mmm-player-scene { border: 1px solid var(--rule-on-walnut); border-radius: var(--radius-card); padding: 8px; color: var(--ink-on-walnut); }
+.mmm-player-scene summary { min-height: 48px; align-content: center; cursor: pointer; }
+.mmm-player-scene .follow-btn { min-height: 48px; }
+.mmm-player-scene-show { display: grid; gap: 4px; padding: 8px; min-height: 48px; color: var(--ink-on-walnut); overflow-wrap: anywhere; }
