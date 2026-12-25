@@ -218,14 +218,17 @@ test.describe('Music · Map · Me shell', () => {
       await page.goto('/app/music/radio');
       await expect(page.locator('.mmm-frame:visible')).toHaveCount(1);
       await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ihype-text-scale').trim())).toBe(String(textScale));
-      const category = page.getByRole('combobox', { name: 'Station category' });
+      await expect(page).toHaveURL(/\/app\/music\/radio$/);
+      const radioFilters = page.locator('.mmm-frame:visible .mmm-mobile-radio-filters:visible');
+      await expect(radioFilters).toHaveCount(1);
+      const category = radioFilters.getByRole('combobox', { name: 'Station category' });
       await checkTarget(category);
       const categoryBox = (await category.boundingBox())!;
       expect(categoryBox.y).toBeGreaterThanOrEqual(0);
       expect(categoryBox.y + categoryBox.height).toBeLessThanOrEqual(601);
       await expect(category.locator('option')).toHaveText(['Genre', 'New', 'Local', 'From others', 'Your history']);
       await expect(category).toHaveValue('genre');
-      await expect(page.locator('.mmm-desktop-radio-filters')).toBeHidden();
+      await expect(page.locator('.mmm-desktop-radio-filters:visible')).toHaveCount(0);
       const stationsResponse = await page.request.get('/api/stations');
       expect(stationsResponse.ok()).toBe(true);
       const { stations } = await stationsResponse.json() as { stations: { title: string; kind: string; trackCount: number | null }[] };
@@ -242,14 +245,16 @@ test.describe('Music · Map · Me shell', () => {
       await page.goto('/app/music/charts');
       await expect(page.locator('.mmm-frame:visible')).toHaveCount(1);
       await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ihype-text-scale').trim())).toBe(String(textScale));
-      const filters = page.locator('.mmm-mobile-chart-filters:visible');
+      await expect(page).toHaveURL(/\/app\/music\/charts$/);
+      const filters = page.locator('.mmm-frame:visible .mmm-mobile-chart-filters:visible');
+      await expect(filters).toHaveCount(1);
       const summary = filters.locator('summary');
       await checkTarget(summary);
       const summaryBox = (await summary.boundingBox())!;
       expect(summaryBox.y).toBeGreaterThanOrEqual(0);
       expect(summaryBox.y + summaryBox.height).toBeLessThanOrEqual(601);
       await expect(summary).toContainText('Area · Local');
-      await expect(page.locator('.mmm-desktop-chart-filters')).toBeHidden();
+      await expect(page.locator('.mmm-desktop-chart-filters:visible')).toHaveCount(0);
       await summary.click();
       await expect(filters).toHaveAttribute('open', '');
       const dataset = filters.getByRole('combobox', { name: 'Chart type' });
@@ -291,7 +296,9 @@ test.describe('Music · Map · Me shell', () => {
       // At desktop width, the same state is selected in the existing chips.
       await page.setViewportSize({ width: 1024, height: 768 });
       await expect(filters).toHaveCount(0);
-      await expect(page.locator('.mmm-desktop-chart-filters').getByRole('button', { name: 'Friends', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      const desktopFilters = page.locator('.mmm-frame:visible .mmm-desktop-chart-filters:visible');
+      await expect(desktopFilters).toHaveCount(1);
+      await expect(desktopFilters.getByRole('button', { name: 'Friends', exact: true })).toHaveAttribute('aria-pressed', 'true');
     });
   }
 

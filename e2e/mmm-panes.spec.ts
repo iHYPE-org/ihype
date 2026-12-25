@@ -316,10 +316,21 @@ test('profile quick actions reveal actual shows and real released media', async 
   // previous authenticated document is still active. Keep the owner-only
   // Analytics/Edit assertions unchanged and prove the fresh server session.
   await page.goto('/app/me/settings');
-  const logout = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/signout');
+  await page.unroute('**/audio/samples/signal-chime.wav');
+  const logout = page.waitForResponse(response => response.request().method() === 'GET'
+    && response.request().isNavigationRequest() && new URL(response.url()).pathname === '/api/auth/signout');
   await page.getByRole('link', { name: 'Sign out', exact: true }).click();
-  expect((await logout).status()).toBe(307);
+  const logoutResponse = await logout;
+  if (logoutResponse.status() === 307) {
+    expect(new URL(logoutResponse.headers().location, logoutResponse.url()).pathname).toBe('/');
+  } else {
+    // Chromium/Workerd can expose the followed home document on the original
+    // navigation request (the CI trace has status 200 and x-pathname: /).
+    expect(logoutResponse.status()).toBe(200);
+    expect(logoutResponse.headers()['x-pathname']).toBe('/');
+  }
   await page.waitForURL(url => url.pathname === '/', { timeout: 15_000 });
+  await expect(page.getByRole('button', { name: 'Account', exact: true })).toBeVisible();
   const signedOut = await page.request.get('/api/auth/session');
   expect(signedOut.ok()).toBe(true);
   expect((await signedOut.json())?.user?.id ?? null).toBeNull();
