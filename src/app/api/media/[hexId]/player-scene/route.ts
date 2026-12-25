@@ -22,6 +22,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ hex
       OR: [{ headlinerProfileId: profile.id }, { lineupSlots: { some: { profileId: profile.id, status: 'ACCEPTED' } } }],
       ...getDemoCreatorExclusion(), status: { in: ['SCHEDULED', 'LIVE'] }, moderationStatus: 'APPROVED', startsAt: { gte: now }, canceledAt: null,
       AND: [{ OR: [{ endsAt: null }, { endsAt: { gt: now } }] }],
+      venueProfile: { is: { type: 'VENUE', discoverable: true, verificationStatus: 'VERIFIED', ...getDemoOwnerExclusion() } },
     },
     orderBy: [{ startsAt: 'asc' }, { id: 'asc' }], take: 3,
     select: { slug: true, title: true, startsAt: true, timeZone: true, venueProfile: { select: { name: true } } },

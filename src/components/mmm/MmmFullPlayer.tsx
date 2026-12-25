@@ -265,7 +265,8 @@ export function MmmFullPlayer({
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const modeId = useId();
-  const swipe = useRef<{ x: number; y: number } | null>(null);
+  const swipe = useRef<{ x: number; y: number; control: boolean } | null>(null);
+  const suppressSwipeClickUntil = useRef(0);
   type Mode = 'art' | 'lyrics' | 'queue' | 'videos';
   type ArtistVideo = { id: string; title: string; muxPlaybackId: string };
   const [mode, setMode] = useState<Mode>('art');
@@ -425,10 +426,17 @@ export function MmmFullPlayer({
       </div>
 
       <div className="mmm-full-scroll"
+        onClickCapture={event => {
+          if (Date.now() > suppressSwipeClickUntil.current) return;
+          suppressSwipeClickUntil.current = 0;
+          if (event.detail !== 0) { event.preventDefault(); event.stopPropagation(); }
+        }}
         onTouchStart={event => {
           const node = event.target as Element;
-          if (event.touches.length !== 1 || !node.closest('.mmm-immersive-stage') || node.closest('button,a,input,iframe,[role="button"]')) { swipe.current = null; return; }
-          swipe.current = { x: event.touches[0].clientX, y: event.touches[0].clientY };
+          suppressSwipeClickUntil.current = 0;
+          const lyricCue = Boolean(node.closest('.track-lyrics-lines button'));
+          if (event.touches.length !== 1 || !node.closest('.mmm-immersive-stage') || (!lyricCue && node.closest('button,a,input,iframe,[role="button"]'))) { swipe.current = null; return; }
+          swipe.current = { x: event.touches[0].clientX, y: event.touches[0].clientY, control: lyricCue };
         }}
         onTouchCancel={() => { swipe.current = null; }}
         onTouchEnd={event => {
@@ -436,6 +444,7 @@ export function MmmFullPlayer({
           if (!start || event.changedTouches.length !== 1) return;
           const dx = event.changedTouches[0].clientX - start.x, dy = event.changedTouches[0].clientY - start.y;
           if (Math.abs(dx) < 56 || Math.abs(dx) <= Math.abs(dy) * 1.5) return;
+          suppressSwipeClickUntil.current = start.control ? Date.now() + 400 : 0;
           const index = modes.findIndex(item => item.id === mode);
           chooseMode(modes[(index + (dx < 0 ? 1 : modes.length - 1)) % modes.length].id);
         }}>

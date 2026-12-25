@@ -1,13 +1,14 @@
 'use client';
 
+import { useSession } from 'next-auth/react';
 import { useEffect, useState } from 'react';
 import { FollowButton } from '@/components/FollowButton';
 import { useI18n } from '@/components/I18nProvider';
 import { formatDoorTime } from '@/lib/format-locale';
 
-type Scene = { artist: { id: string; name: string; canFollow: boolean } | null; shows: { slug: string; title: string; startsAt: string; timeZone: string; venueProfile: { name: string } | null }[] };
+type Scene = { artist: { id: string; name: string; canFollow: boolean } | null; shows: { slug: string; title: string; startsAt: string; timeZone: string | null; venueProfile: { name: string } | null }[] };
 
-export function PlayerScene({ mediaId }: { mediaId: string }) {
+function MemberPlayerScene({ mediaId }: { mediaId: string }) {
   const { t, locale } = useI18n();
   const [open, setOpen] = useState(false);
   const [scene, setScene] = useState<Scene | null>(null);
@@ -38,4 +39,9 @@ export function PlayerScene({ mediaId }: { mediaId: string }) {
             </>}
     </>}
   </details>;
+}
+
+export function PlayerScene({ mediaId }: { mediaId: string }) {
+  const { data: session } = useSession();
+  return session?.user?.id ? <MemberPlayerScene key={session.user.id + ':' + mediaId} mediaId={mediaId} /> : null;
 }
