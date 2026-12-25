@@ -5,6 +5,7 @@ import { db } from '@/lib/db';
 import { log } from '@/lib/logger';
 import { awardHype } from '@/lib/hype-ledger';
 import { consumeRateLimit, rateLimitHeaders, rateLimitKey } from '@/lib/rate-limit';
+import { getDemoOwnerExclusion } from '@/lib/runtime-flags';
 import { releasedMediaWhere } from '@/lib/media-release';
 
 const schema = z.object({
@@ -47,21 +48,24 @@ export async function GET() {
     });
     const assets = listens.length
       ? await db.artistMediaAsset.findMany({
-          where: { hexId: { in: listens.map((row) => row.mediaId) } },
-          select: { hexId: true, artworkUrl: true },
+          where: { hexId: { in: listens.map((row) => row.mediaId) }, ...releasedMediaWhere(),
+            profile: { type: 'ARTIST', discoverable: true, verificationStatus: 'VERIFIED', ...getDemoOwnerExclusion() },
+            AND: [{ OR: [{ storageUrl: { not: null, notIn: [''] } }, { fileDataBase64: { not: null, notIn: [''] } }] }],
+          },
+          select: { hexId: true, artworkUrl: true, storageUrl: true, profile: { select: { slug: true, name: true } }, title: true },
         })
       : [];
     const assetByHexId = new Map(assets.map((asset) => [asset.hexId, asset]));
     const recents = listens.map((row) => ({
       id: row.mediaId,
       hexId: row.mediaId,
-      title: row.title,
-      artistName: row.artistName,
-      artistSlug: row.artistProfileSlug,
-      mediaUrl: row.mediaUrl,
+      title: assetByHexId.get(row.mediaId)?.title ?? row.title,
+      artistName: assetByHexId.get(row.mediaId)?.profile.name ?? row.artistName,
+      artistSlug: assetByHexId.get(row.mediaId)?.profile.slug ?? null,
+      mediaUrl: assetByHexId.has(row.mediaId) ? assetByHexId.get(row.mediaId)?.storageUrl || `/api/media/${encodeURIComponent(row.mediaId)}` : null,
       artworkUrl: assetByHexId.get(row.mediaId)?.artworkUrl ?? null,
     }));
-    return NextResponse.json({ recents });
+    return NextResponse.json({ recents }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (err) {
     log.error('[media-listens] read failed', err instanceof Error ? err : { error: String(err) });
     return NextResponse.json({ error: 'Could not read listens' }, { status: 500 });
