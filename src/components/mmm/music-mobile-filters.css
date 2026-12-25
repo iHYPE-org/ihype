@@ -19,11 +19,11 @@
   .mmm-mobile-chart-filters[open] summary::after { content: '−'; }
   .mmm-mobile-chart-options { display: grid; gap: 8px; padding-top: 8px; }
   .mmm-mobile-chart-options > label { display: grid; gap: 4px; min-width: 0; color: var(--ink); font-size: 1rem; }
-  .mmm-mobile-radio-filters select, .mmm-mobile-chart-options select {
+  .mmm-music-filter-select {
     display: block; flex: 1 1 0; min-width: 0; width: 100%; min-height: 48px; padding: 8px 10px;
     background: var(--pill-bg); color: var(--ink); border: 1px solid var(--plate-border);
     border-radius: 12px; box-sizing: border-box; font-family: var(--font-body); font-size: 1rem; font-weight: 600;
   }
-  .mmm-mobile-radio-filters select:focus-visible, .mmm-mobile-chart-options select:focus-visible,
+  .mmm-music-filter-select:focus-visible,
   .mmm-mobile-chart-filters summary:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 }

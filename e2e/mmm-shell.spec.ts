@@ -206,6 +206,7 @@ test.describe('Music · Map · Me shell', () => {
       await page.setViewportSize({ width, height: 600 });
       const checkTarget = async (target: Locator) => {
         await expect(target).toBeVisible();
+        await expect.poll(() => target.evaluate(element => Number.parseFloat(getComputedStyle(element).minHeight))).toBeGreaterThanOrEqual(48);
         const box = await target.boundingBox();
         expect(box).not.toBeNull();
         expect(box!.width).toBeGreaterThanOrEqual(44);

@@ -757,7 +757,7 @@ function RadioTab() {
     <>
       <label className="mmm-mobile-radio-filters">
         <MusicFilterGlyph />
-        <select aria-label={t('mmmMusic.stationCategory', 'Station category')} value={filter} onChange={(event) => setFilter(event.currentTarget.value)}>
+        <select className="mmm-music-filter-select" aria-label={t('mmmMusic.stationCategory', 'Station category')} value={filter} onChange={(event) => setFilter(event.currentTarget.value)}>
           {RADIO_FILTERS.map(entry => <option key={entry.id} value={entry.id}>{radioFilterLabel(t, entry.label)}</option>)}
         </select>
       </label>
@@ -1033,19 +1033,19 @@ function ChartsTab() {
         <div className="mmm-mobile-chart-options">
           <label>
             <span>{t('mmmMusic.chartType', 'Chart type')}</span>
-            <select aria-label={t('mmmMusic.chartType', 'Chart type')} value={dataset} onChange={event => setDataset(event.currentTarget.value as ChartDatasetId)}>
+            <select className="mmm-music-filter-select" aria-label={t('mmmMusic.chartType', 'Chart type')} value={dataset} onChange={event => setDataset(event.currentTarget.value as ChartDatasetId)}>
               {CHART_DATASETS.map(entry => <option key={entry.id} value={entry.id}>{chartLabel(t, entry.label)}</option>)}
             </select>
           </label>
           {dataset === 'area' && <label>
             <span>{t('mmmMusic.areaScope', 'Area scope')}</span>
-            <select aria-label={t('mmmMusic.areaScope', 'Area scope')} value={scope} onChange={event => setScope(event.currentTarget.value as ChartScopeId)}>
+            <select className="mmm-music-filter-select" aria-label={t('mmmMusic.areaScope', 'Area scope')} value={scope} onChange={event => setScope(event.currentTarget.value as ChartScopeId)}>
               {CHART_SCOPES.map(entry => <option key={entry.id} value={entry.id}>{chartLabel(t, entry.label)}</option>)}
             </select>
           </label>}
           {dataset === 'genre' && <label>
             <span>{t('mmmMusic.filterGenre', 'Genre')}</span>
-            <select aria-label={t('mmmMusic.filterGenre', 'Genre')} value={genre} onChange={event => setGenre(event.currentTarget.value)} disabled={genreOptions.length === 0}>
+            <select className="mmm-music-filter-select" aria-label={t('mmmMusic.filterGenre', 'Genre')} value={genre} onChange={event => setGenre(event.currentTarget.value)} disabled={genreOptions.length === 0}>
               <option value="">{t('mmmMusic.chartPickGenre', 'Pick a genre.')}</option>
               {genreOptions.map(entry => <option key={entry} value={entry}>{entry}</option>)}
             </select>
