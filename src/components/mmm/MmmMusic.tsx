@@ -8,6 +8,7 @@ import { useRouter } from 'next/navigation';
 import { useRegisterPlayIntent, useRegisterQueue } from '@/components/mmm/MmmPlayIntent';
 import { ReleasePlayButton } from '@/components/profile/ReleasePlayButton';
 import { defaultStationSlug, firstFilterStationSlug, firstPlayableRows, hasPlayableRow, resolveDefaultStation, toQueue, type PlayableRow } from '@/lib/mmm-play';
+import { LibraryExtras } from './LibraryExtras';
 import { MmmShelf } from '@/components/mmm/MmmShelf';
 import { MmmSeedDeck, type MmmSeedItem } from './MmmSeedDeck';
 import type { StationSummary } from '@/app/api/stations/route';
@@ -1581,6 +1582,7 @@ function PlaylistsTab() {
   if (nothing && unreadable) {
     return (
       <div ref={musicList} className="mmm-music-list" tabIndex={-1}>
+        <LibraryExtras />
         <Empty>
           {t('mmmMusic.libraryUnreadable', 'Your library could not be read just now. Nothing has been lost — try again in a moment.')}
         </Empty>
@@ -1596,6 +1598,7 @@ function PlaylistsTab() {
        so this cannot become an empty state followed by a second empty state. */
     return (
       <div ref={musicList} className="mmm-music-list" tabIndex={-1}>
+        <LibraryExtras />
         <Empty>
           {t('mmmMusic.nothingSaved', 'Nothing saved yet. The heart on the player saves a track here; the hearts on artist and venue pages save them here too — everything stays until you unlike it.')}
         </Empty>
@@ -1606,6 +1609,7 @@ function PlaylistsTab() {
 
   return (
     <div ref={musicList} className="mmm-music-list" tabIndex={-1}>
+        <LibraryExtras />
       {/* Above the list, not below it: a member scanning for a playlist that is
           missing needs to know the list may be short BEFORE they conclude it is
           gone. */}

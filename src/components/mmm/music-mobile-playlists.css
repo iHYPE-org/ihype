@@ -167,3 +167,7 @@
   .mmm-auto-station-row:focus-visible,
   .mmm-auto-stations-radio:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 }
+
+.mmm-library-extras { border: 1px solid var(--hair-100); border-radius: var(--radius-card); padding: 8px; min-width: 0; overflow-wrap: anywhere; }
+.mmm-library-extras summary { min-height: 48px; align-content: center; cursor: pointer; }
+.mmm-library-extras p { margin: 8px; }
