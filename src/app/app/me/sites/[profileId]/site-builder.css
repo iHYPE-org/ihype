@@ -204,3 +204,10 @@
 .site-draw-geometry > p, .site-draw-geometry > small, .site-draw-actions { padding-inline: 8px; }
 
 .site-draw-content[data-drawing] { outline: 2px solid var(--site-accent); outline-offset: -2px; }
+
+/* On a phone the enlarged-text publication toolbar can cover the drawing
+   surface even when the browser reports it visible. Keep it in normal flow
+   here; the canvas has a keyboard/tap shortcut back to the same controls. */
+@media (max-width: 600px), (max-height: 600px) {
+  .ih-builder-publishing { position: static; scroll-margin-top: 8rem; }
+}

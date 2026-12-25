@@ -1,4 +1,5 @@
 {
+  "siteDraw.publishControls": "Guardar y previsualizar",
   "siteDraw.dimensions": "Dimensiones exactas",
   "siteDraw.readable": "Las pantallas estrechas conservan un ancho legible. Mira el componente en directo abajo.",
   "siteDraw.builder": "Editor de páginas",

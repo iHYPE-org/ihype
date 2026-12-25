@@ -463,7 +463,7 @@ export function ProfileSiteBuilder({ profileId, profiles, fanMail }: { profileId
           {nextScannableShow && nextScannableShow.kind === 'show' && <Link href={`/app/me/shows/${encodeURIComponent(nextScannableShow.slug)}/scan`} target="_blank" rel="noopener noreferrer">{t('siteBuilder.scanTickets', 'Scan tickets')} ↗</Link>}
         </div>
       </details>
-      <div className="ih-builder-publishing">
+      <div className="ih-builder-publishing" id="site-builder-publishing">
         {saved.draftSavedAt && <p className="ih-builder-note">{t('siteBuilder.lastDraftSave', 'Last draft save · {time}')
           .replace('{time}', formatDate(locale, saved.draftSavedAt, { dateStyle: 'medium', timeStyle: 'short' }))}</p>}
         <p role="status" className="ih-builder-status">
@@ -480,7 +480,7 @@ export function ProfileSiteBuilder({ profileId, profiles, fanMail }: { profileId
             const organizer = document.querySelector<HTMLDetailsElement>('.ih-builder-organizer');
             if (organizer) { organizer.open = true; organizer.querySelector('summary')?.focus(); organizer.scrollIntoView({ block: 'center' }); }
           }}>{t('siteBuilder.addOrRestoreSection', 'Add or restore section')}</button>
-          <button disabled={editingLocked || uploading} type="button" onClick={() => void saveSite('draft', true)}>{t('siteBuilder.previewWebsite', 'Preview')}</button>
+          <button id="site-builder-preview" disabled={editingLocked || uploading} type="button" onClick={() => void saveSite('draft', true)}>{t('siteBuilder.previewWebsite', 'Preview')}</button>
           <button disabled={editingLocked || uploading || !hasUnsavedChanges} type="button" onClick={() => void saveSite('draft')}>{t('siteBuilder.savePrivateDraft', 'Save draft')}</button>
           <button disabled={editingLocked || uploading || profile.verificationStatus !== 'VERIFIED' || !profile.discoverable}
             className="ih-builder-primary" type="button" onClick={openReview}>

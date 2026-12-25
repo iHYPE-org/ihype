@@ -58,6 +58,11 @@ export function SiteDrawGeometry({ value, label, disabled, onChange, onPreview }
       <div className="site-draw-actions">
         <button type="button" disabled={disabled || !undo} onClick={() => { onChange(undo?.value); setUndo(undefined); }}>{t('siteDraw.undo', 'Undo')}</button>
         <button type="button" disabled={disabled || !value} onClick={() => commit(undefined)}>{t('siteDraw.auto', 'Automatic layout')}</button>
+        <button type="button" onClick={() => {
+          const bar = document.getElementById('site-builder-publishing');
+          bar?.scrollIntoView({ block: 'start' });
+          document.getElementById('site-builder-preview')?.focus({ preventScroll: true });
+        }}>{t('siteDraw.publishControls', 'Save and preview')}</button>
       </div>
       <details className="site-draw-dimensions">
         <summary>{t('siteDraw.dimensions', 'Exact dimensions')}</summary>

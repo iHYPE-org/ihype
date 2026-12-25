@@ -1,4 +1,5 @@
 {
+  "siteDraw.publishControls": "Save and preview",
   "siteDraw.dimensions": "Exact dimensions",
   "siteDraw.readable": "Narrow screens keep a readable width. See the live component below.",
   "siteDraw.builder": "Page builder",

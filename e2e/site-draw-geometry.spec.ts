@@ -39,6 +39,7 @@ test('My Pages draws, moves and resizes persisted mobile geometry before explici
   const pad = module.getByTestId('site-draw-pad');
   await pad.scrollIntoViewIfNeeded();
   const bounds = (await pad.boundingBox())!;
+  expect(await pad.evaluate((el, point) => el.contains(document.elementFromPoint(point.x, point.y)), { x: bounds.x + bounds.width * .05, y: bounds.y + bounds.height * .1 })).toBe(true);
   // Real mouse drawing from the blank canvas.
   await page.mouse.move(bounds.x + bounds.width * .05, bounds.y + bounds.height * .1);
   await page.mouse.down();
@@ -52,8 +53,9 @@ test('My Pages draws, moves and resizes persisted mobile geometry before explici
   await module.locator('.site-draw-dimensions summary').click();
   await expect.poll(() => drawn.evaluate(el => el.style.width)).not.toBe('');
   const rectangle = module.locator('[data-geometry-rectangle]');
-  await rectangle.scrollIntoViewIfNeeded();
+  await rectangle.evaluate(el => el.scrollIntoView({ block: 'center' }));
   const moved = (await rectangle.boundingBox())!;
+  expect(await rectangle.evaluate((el, point) => el.contains(document.elementFromPoint(point.x, point.y)), { x: moved.x + moved.width / 2, y: moved.y + moved.height / 2 })).toBe(true);
   const originalLeft = Number(await module.getByLabel('Left (%)').inputValue());
   await page.mouse.move(moved.x + moved.width / 2, moved.y + moved.height / 2);
   await page.mouse.down();
@@ -66,12 +68,13 @@ test('My Pages draws, moves and resizes persisted mobile geometry before explici
   // Real touch resizing via Chromium's input protocol, not a synthetic DOM
   // handler call. The pointer capture keeps the action independent of scrolling.
   const handle = module.locator('[data-geometry-handle]');
-  await handle.scrollIntoViewIfNeeded();
+  await handle.evaluate(el => el.scrollIntoView({ block: 'center' }));
   const rect = (await handle.boundingBox())!;
   expect(rect.width).toBeGreaterThanOrEqual(44);
   expect(rect.height).toBeGreaterThanOrEqual(44);
   const session = await context.newCDPSession(page);
   const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+  expect(await handle.evaluate((el, point) => el.contains(document.elementFromPoint(point.x, point.y)), { x, y })).toBe(true);
   await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
   await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - 35 }] });
   await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
@@ -90,6 +93,8 @@ test('My Pages draws, moves and resizes persisted mobile geometry before explici
   await module.getByLabel('Space above (px)').fill('32');
   const expected = { x: 10, width: 80, height: 320, gap: 32 };
   await expect.poll(async () => (await saved()).about, { timeout: 20_000 }).toEqual(expected);
+  await module.getByRole('button', { name: 'Save and preview' }).click();
+  await expect(page.locator('#site-builder-preview')).toBeFocused();
   await page.reload();
   await expect(module).toBeVisible();
   await expect.poll(() => drawn.evaluate(el => el.style.minHeight)).toBe('320px');

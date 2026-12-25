@@ -1,4 +1,5 @@
 {
+  "siteDraw.publishControls": "Сохранение и просмотр",
   "siteDraw.dimensions": "Точные размеры",
   "siteDraw.readable": "На узких экранах сохраняется читаемая ширина. Компонент показан ниже.",
   "siteDraw.builder": "Конструктор страницы",

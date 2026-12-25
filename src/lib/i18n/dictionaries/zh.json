@@ -1,4 +1,5 @@
 {
+  "siteDraw.publishControls": "保存与预览",
   "siteDraw.dimensions": "精确尺寸",
   "siteDraw.readable": "窄屏保留易读的宽度。请查看下方实时组件。",
   "siteDraw.builder": "页面构建器",
