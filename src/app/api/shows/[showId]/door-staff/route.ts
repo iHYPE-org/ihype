@@ -22,24 +22,29 @@ export async function POST(request: Request, { params }: { params: Promise<{ sho
   if (body?.action === 'grant' && typeof body.username === 'string' && body.username.trim().length <= 80 && body.username.trim()) {
     const member = await db.user.findUnique({ where: { username: body.username.trim() }, select: { id: true, emailVerified: true } });
     if (!member?.emailVerified || member.id === venueOwnerId) return NextResponse.json({ error: 'Choose an existing staff username other than your own.' }, { status: 400 });
-    await db.$transaction(async tx => {
+    const granted = await db.$transaction(async tx => {
+      const live = await tx.show.findUnique({ where: { id: showId }, select: DOOR_SHOW_SELECT });
+      if (!live || live.venueProfileId !== venueProfileId || !canManageDoorStaff(session, live)) return false;
       await tx.doorScannerGrant.upsert({
         where: { showId_userId: { showId, userId: member.id } },
         create: { showId, userId: member.id, venueProfileId, venueOwnerId },
         update: { venueProfileId, venueOwnerId },
       });
       await tx.auditLog.create({ data: { actorUserId: venueOwnerId, action: 'door_staff.granted', entityType: 'Show', entityId: showId, metadata: { staffUserId: member.id } } });
-    });
-    return NextResponse.json({ ok: true });
+      return true;
+    }, { isolationLevel: 'Serializable' });
+    return NextResponse.json({ ok: granted }, { status: granted ? 200 : 403 });
   }
   if (body?.action === 'revoke' && typeof body.grantId === 'string' && body.grantId.length <= 100) {
     const removed = await db.$transaction(async tx => {
+      const live = await tx.show.findUnique({ where: { id: showId }, select: DOOR_SHOW_SELECT });
+      if (!live || live.venueProfileId !== venueProfileId || !canManageDoorStaff(session, live)) return false;
       const grant = await tx.doorScannerGrant.findFirst({ where: { id: body.grantId as string, showId, venueProfileId, venueOwnerId }, select: { id: true, userId: true } });
       if (!grant) return false;
       await tx.doorScannerGrant.deleteMany({ where: { id: grant.id, showId, venueProfileId, venueOwnerId } });
       await tx.auditLog.create({ data: { actorUserId: venueOwnerId, action: 'door_staff.revoked', entityType: 'Show', entityId: showId, metadata: { staffUserId: grant.userId } } });
       return true;
-    });
+    }, { isolationLevel: 'Serializable' });
     return NextResponse.json({ ok: removed }, { status: removed ? 200 : 404 });
   }
   return NextResponse.json({ error: 'Invalid request.' }, { status: 400 });

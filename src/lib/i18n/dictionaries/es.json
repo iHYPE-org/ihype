@@ -3049,6 +3049,7 @@
   "adReadiness.unknown": "Desconocido",
   "adReadiness.unknownRefund": "El reembolso exacto se desconoce hasta la liquidación.",
   "adReadiness.legacySettlementNote": "Las autorizaciones antiguas pueden ser retenciones, no cobros. La liquidación confirma los importes retenidos y reembolsados.",
+  "doorStaff.accountChanged": "Vuelve a abrir el escáner del evento en línea con tu cuenta actual.",
   "doorStaff.manage": "Gestionar acceso al escáner",
   "doorStaff.scope": "Concede acceso solo a este evento a un miembro verificado. Comparte el enlace; debe iniciar sesión y descargar en su teléfono.",
   "doorStaff.open": "Abrir escáner del evento",

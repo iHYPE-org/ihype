@@ -3049,6 +3049,7 @@
   "adReadiness.unknown": "Desconhecido",
   "adReadiness.unknownRefund": "O reembolso exato é desconhecido até a liquidação.",
   "adReadiness.legacySettlementNote": "Autorizações antigas podem ser bloqueios, não cobranças. A liquidação confirma os valores retidos e reembolsados.",
+  "doorStaff.accountChanged": "Reabra o leitor do evento online com a sua conta atual.",
   "doorStaff.manage": "Gerenciar acesso ao scanner",
   "doorStaff.scope": "Conceda acesso a um membro verificado somente para este evento. Compartilhe o link; ele deve entrar e baixar no próprio celular.",
   "doorStaff.open": "Abrir scanner do evento",

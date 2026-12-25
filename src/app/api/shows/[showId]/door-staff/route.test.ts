@@ -8,6 +8,7 @@ vi.mock('@/lib/db', () => ({
     show: { findUnique: (...args: unknown[]) => showFind(...args) },
     user: { findUnique: (...args: unknown[]) => userFind(...args) },
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({
+      show: { findUnique: showFind },
       doorScannerGrant: { upsert: grantUpsert, findFirst: grantFind, deleteMany: grantDelete },
       auditLog: { create: auditCreate },
     }),
@@ -56,4 +57,12 @@ describe('venue owner scanner delegation', () => {
     grantFind.mockResolvedValue(null);
     expect((await POST(request({ action: 'revoke', grantId: 'other' }), params)).status).toBe(404);
   });
+});
+
+it('does not let a stale owner overwrite a grant after venue transfer', async () => {
+  member('owner');
+  const first = await showFind();
+  showFind.mockResolvedValueOnce(first).mockResolvedValueOnce({ ...first, venueProfile: { ownerId: 'new-owner' } });
+  expect((await POST(request({ action: 'grant', username: 'exact' }), params)).status).toBe(403);
+  expect(grantUpsert).not.toHaveBeenCalled();
 });

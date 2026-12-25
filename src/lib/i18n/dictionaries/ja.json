@@ -3048,6 +3048,7 @@
   "adReadiness.unknown": "不明",
   "adReadiness.unknownRefund": "精算まで正確な返金額は不明です。",
   "adReadiness.legacySettlementNote": "旧方式の承認は請求ではなく仮押さえの場合があります。精算記録で留保額と返金額を確認できます。",
+  "doorStaff.accountChanged": "現在のアカウントでオンラインのイベントスキャナーを開き直してください。",
   "doorStaff.manage": "スキャナーアクセス管理",
   "doorStaff.scope": "確認済みメンバーにこのイベントだけのスキャナーアクセスを許可します。リンクを共有し、本人の端末でログインしてダウンロードしてもらいます。",
   "doorStaff.open": "イベントスキャナーを開く",

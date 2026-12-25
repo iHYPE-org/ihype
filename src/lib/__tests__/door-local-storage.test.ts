@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { quarantineDoorStorage } from '@/lib/door-local-storage';
+import { DOOR_VIEWER_KEY, quarantineDoorStorage } from '@/lib/door-local-storage';
 import { clearPrivateCaches } from '@/lib/private-cache';
 
 const hash = 'a'.repeat(64);
@@ -40,9 +40,11 @@ describe('door cache isolation', () => {
 
   it('signout removes current cached manifest and preserves only fingerprint evidence even without SW', async () => {
     localStorage.clear();
+    localStorage.setItem(DOOR_VIEWER_KEY, 'current');
     localStorage.setItem('ihype-door:v2:current:show1:manifest', '{}');
     localStorage.setItem('ihype-door:v2:current:show1:scans', JSON.stringify([pending]));
     await clearPrivateCaches();
+    expect(localStorage.getItem(DOOR_VIEWER_KEY)).toBeNull();
     expect(localStorage.getItem('ihype-door:v2:current:show1:manifest')).toBeNull();
     expect(localStorage.getItem('ihype-door:v2:current:show1:scans')).toBeNull();
     expect(localStorage.getItem('ihype-door-quarantine:show1')).not.toContain('opaque-credential');

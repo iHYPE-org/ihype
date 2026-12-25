@@ -594,6 +594,7 @@
   "adReadiness.unknown": "Unknown",
   "adReadiness.unknownRefund": "The exact refund is unknown until settlement.",
   "adReadiness.legacySettlementNote": "Legacy authorizations may be holds, not charges. The settlement record confirms retained and refunded amounts.",
+  "doorStaff.accountChanged": "Reopen the event scanner online with your current account.",
   "doorStaff.manage": "Manage scanner access",
   "doorStaff.scope": "Grant an existing verified member scanner access for this event only. Share the scanner link with them; they must sign in and download on their own phone.",
   "doorStaff.open": "Open event scanner",

@@ -11,19 +11,19 @@ export const dynamic = 'force-dynamic';
 /**
  * The guest list a door phone downloads before it loses signal.
  *
- * Every ticket to the show, as a hash of its code plus the holder's name for
- * the ones still VALID, and hashes only for the ones already SCANNED. Never
+ * Each eligible ticket is represented only by a fingerprint of its code,
+ * whether VALID or already SCANNED. No holder names or other PII. Never
  * a `serializedId`: that is the credential, and this response lands on a
  * phone that gets handed around a doorway. See `src/lib/door-manifest.ts` for
  * the two rules.
  *
- * Gated to the people who may work the door (`canWorkTheDoor`), answered
+ * Gated to organizers and event-scoped delegated staff (`doorAccess`), answered
  * `private, no-store` because it is one show's whole attendance, and rate
  * limited because it reads every ticket row: a door refreshes its list a few
  * times a night, not a few times a second.
  */
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ showId: string }> },
 ) {
   const session = await auth();
@@ -31,6 +31,10 @@ export async function GET(
     return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
   }
 
+  const expectedViewer = request.headers.get('x-ihype-door-viewer');
+  if (expectedViewer !== session.user.id) {
+    return NextResponse.json({ error: 'Reopen the event scanner while signed in with your current account.', identityMismatch: true }, { status: 403 });
+  }
   const { showId } = await params;
   const show = await db.show.findFirst({
     where: { OR: [{ id: showId }, { slug: showId }] },
@@ -41,7 +45,7 @@ export async function GET(
   }
   const access = await doorAccess(session, show);
   if (!access) {
-    return NextResponse.json({ error: 'Only the show\'s organizer can download the door list.' }, { status: 403 });
+    return NextResponse.json({ error: 'Scanner access is required for this show.' }, { status: 403 });
   }
 
   const rate = await consumeRateLimit(rateLimitKey('door-manifest', session.user.id, null), {

@@ -3049,6 +3049,7 @@
   "adReadiness.unknown": "Inconnu",
   "adReadiness.unknownRefund": "Le remboursement exact est inconnu avant la clôture.",
   "adReadiness.legacySettlementNote": "Les anciennes autorisations peuvent être des préautorisations, pas des débits. La clôture confirme les montants conservés et remboursés.",
+  "doorStaff.accountChanged": "Rouvrez le scanner de l’événement en ligne avec votre compte actuel.",
   "doorStaff.manage": "Gérer les accès au scanner",
   "doorStaff.scope": "Accordez l’accès à un membre vérifié pour cet événement uniquement. Partagez le lien ; il doit se connecter et télécharger sur son téléphone.",
   "doorStaff.open": "Ouvrir le scanner de l’événement",

@@ -3049,6 +3049,7 @@
   "adReadiness.unknown": "Sconosciuto",
   "adReadiness.unknownRefund": "Il rimborso esatto sarà noto alla liquidazione.",
   "adReadiness.legacySettlementNote": "Le vecchie autorizzazioni possono essere preautorizzazioni, non addebiti. La liquidazione conferma gli importi trattenuti e rimborsati.",
+  "doorStaff.accountChanged": "Riapri lo scanner dell’evento online con il tuo account attuale.",
   "doorStaff.manage": "Gestisci accesso allo scanner",
   "doorStaff.scope": "Concedi accesso a un membro verificato solo per questo evento. Condividi il link; deve accedere e scaricare sul proprio telefono.",
   "doorStaff.open": "Apri scanner evento",

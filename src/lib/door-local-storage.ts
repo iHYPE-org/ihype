@@ -1,3 +1,4 @@
+export const DOOR_VIEWER_KEY = "ihype-door-active-viewer";
 type Evidence = { hash: string; at: string; sync: 'local-only'; code: ''; name: null; evidenceOnly: true };
 
 function safeRows(storage: Storage, key: string): Record<string, unknown>[] {

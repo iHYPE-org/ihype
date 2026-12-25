@@ -14,7 +14,7 @@ import {
   type LocalDoorScan,
 } from '@/lib/door-manifest';
 import { warmDoorCache } from '@/lib/private-cache';
-import { quarantineDoorStorage } from '@/lib/door-local-storage';
+import { DOOR_VIEWER_KEY, quarantineDoorStorage } from '@/lib/door-local-storage';
 
 /**
  * The venue's door: a camera that reads ticket QRs, a guest list that works
@@ -26,7 +26,7 @@ import { quarantineDoorStorage } from '@/lib/door-local-storage';
  *   ONLINE   — every code goes to `POST /api/shows/:id/scan`, which is the
  *              atomic VALID→SCANNED transition. The server's answer is shown.
  *   OFFLINE  — the code is hashed and looked up in the MANIFEST downloaded
- *              earlier (`GET /api/shows/:id/door-manifest`, hashes and names,
+ *              earlier (`GET /api/shows/:id/door-manifest`, hashes only,
  *              never a redeemable code — see src/lib/door-manifest.ts). An
  *              admission is recorded here as PENDING.
  *   BACK     — every pending scan is posted with the moment it happened. A 409
@@ -130,6 +130,8 @@ export function DoorScanner({ show, viewerId, canManageStaff }: { show: Show; vi
   const pagePath = `/app/me/shows/${show.slug}/scan`;
 
   const [legacyPending, setLegacyPending] = useState(0);
+  const [identityReady, setIdentityReady] = useState(false);
+  const [identityLoadFailed, setIdentityLoadFailed] = useState(false);
   const [manifest, setManifest] = useState<DoorManifest | null>(null);
   const [scans, setScans] = useState<LocalDoorScan[]>([]);
   const [online, setOnline] = useState(true);
@@ -150,22 +152,72 @@ export function DoorScanner({ show, viewerId, canManageStaff }: { show: Show; vi
   const manifestRef = useRef<DoorManifest | null>(null);
   const syncingRef = useRef(false);
   const handlingRef = useRef(false);
+  const identityActiveRef = useRef(false);
+  const identityLeaseRef = useRef<string | null>(null);
+  const invalidateIdentity = useCallback(() => {
+    identityActiveRef.current = false;
+    setIdentityReady(false);
+    setIdentityLoadFailed(true);
+    manifestRef.current = null;
+    scansRef.current = [];
+    setManifest(null); setScans([]); setManual(''); setVerdict(null); setLegacyPending(0);
+    // Never clear the new viewer's marker or queue.
+    try {
+      const active = window.localStorage.getItem(DOOR_VIEWER_KEY);
+      const lease = identityLeaseRef.current;
+      if (active && active === lease) window.localStorage.removeItem(DOOR_VIEWER_KEY);
+      quarantineDoorStorage(window.localStorage, active && active !== lease ? active.split(':')[0] : undefined);
+    } catch { /* no storage */ }
+  }, [viewerId]);
+  const hasOfflineIdentity = useCallback(() => {
+    try { return identityActiveRef.current && identityLeaseRef.current !== null && window.localStorage.getItem(DOOR_VIEWER_KEY) === identityLeaseRef.current; }
+    catch { return false; }
+  }, [viewerId]);
 
-  // Storage is read after mount, never during render: it is not on the server
-  // and a read in the body would desync hydration on the cached page.
+  // An offline cached document may only reopen an existing same-viewer
+  // lease. A missing/different marker requires a network-verified session.
   useEffect(() => {
-    // A different signed-in viewer (or an old unscoped cache) must never
-    // inherit another person's redeemable queue. Preserve fingerprints only.
-    try { quarantineDoorStorage(window.localStorage, viewerId); } catch { /* private mode */ }
-    setLegacyPending((readStored(`ihype-door-quarantine:${show.id}`, isScanList) ?? []).length);
-    const storedManifest = readStored(storageKey(viewerId, show.id, 'manifest'), (v): v is DoorManifest => isUsableManifest(v, show.id));
-    const storedScans = readStored(storageKey(viewerId, show.id, 'scans'), isScanList) ?? [];
-    manifestRef.current = storedManifest;
-    scansRef.current = storedScans;
-    setManifest(storedManifest);
-    setScans(storedScans);
-    setOnline(typeof navigator === 'undefined' ? true : navigator.onLine);
-  }, [show.id, viewerId]);
+    let cancelled = false;
+    const activate = (existingLease?: string) => {
+      if (cancelled) return;
+      identityActiveRef.current = true;
+      setIdentityReady(true);
+      setIdentityLoadFailed(false);
+      try {
+        quarantineDoorStorage(window.localStorage, viewerId);
+        const nonce = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+        const lease = existingLease ?? `${viewerId}:${nonce()}`;
+        window.localStorage.setItem(DOOR_VIEWER_KEY, lease);
+        identityLeaseRef.current = lease;
+      } catch { /* online scans remain available; offline fails closed */ }
+      setLegacyPending((readStored(`ihype-door-quarantine:${show.id}`, isScanList) ?? []).length);
+      const storedManifest = readStored(storageKey(viewerId, show.id, 'manifest'), (v): v is DoorManifest => isUsableManifest(v, show.id));
+      const storedScans = readStored(storageKey(viewerId, show.id, 'scans'), isScanList) ?? [];
+      manifestRef.current = storedManifest; scansRef.current = storedScans;
+      setManifest(storedManifest); setScans(storedScans);
+    };
+    const changed = (event: StorageEvent) => {
+      if (event.key === DOOR_VIEWER_KEY && identityLeaseRef.current && event.newValue !== identityLeaseRef.current) invalidateIdentity();
+      if (event.key === storageKey(viewerId, show.id, 'scans') && hasOfflineIdentity()) {
+        const current = readStored(storageKey(viewerId, show.id, 'scans'), isScanList) ?? [];
+        scansRef.current = current; setScans(current);
+      }
+    };
+    window.addEventListener('storage', changed);
+    setOnline(navigator.onLine);
+    let marker: string | null = null;
+    try { marker = window.localStorage.getItem(DOOR_VIEWER_KEY); } catch { /* private mode */ }
+    if (marker?.startsWith(`${viewerId}:`)) activate(marker);
+    else if (navigator.onLine) {
+      void fetch('/api/auth/session', { cache: 'no-store' }).then(response => response.ok ? response.json() : null).then(session => {
+        if (cancelled) return;
+        if (session?.user?.id !== viewerId) { setIdentityLoadFailed(true); return; }
+        try { if (window.localStorage.getItem(DOOR_VIEWER_KEY) !== marker) { setIdentityLoadFailed(true); return; } } catch { /* no storage */ }
+        activate();
+      }).catch(() => { if (!cancelled) setIdentityLoadFailed(true); });
+    } else setIdentityLoadFailed(true);
+    return () => { cancelled = true; window.removeEventListener('storage', changed); };
+  }, [show.id, viewerId, invalidateIdentity, hasOfflineIdentity]);
 
   useEffect(() => {
     const up = () => setOnline(true);
@@ -181,6 +233,7 @@ export function DoorScanner({ show, viewerId, canManageStaff }: { show: Show; vi
   }, []);
 
   const commitScans = useCallback((next: LocalDoorScan[]) => {
+    if (!identityActiveRef.current) return false;
     const stored = writeStored(storageKey(viewerId, show.id, 'scans'), next);
     if (!stored && next.some(row => row.sync === 'pending')) return false;
     scansRef.current = next;
@@ -189,6 +242,7 @@ export function DoorScanner({ show, viewerId, canManageStaff }: { show: Show; vi
   }, [show.id, viewerId]);
 
   const commitManifest = useCallback((next: DoorManifest | null) => {
+    if (!identityActiveRef.current) return;
     manifestRef.current = next;
     setManifest(next);
     writeStored(storageKey(viewerId, show.id, 'manifest'), next);
@@ -208,7 +262,7 @@ export function DoorScanner({ show, viewerId, canManageStaff }: { show: Show; vi
     try {
       response = await fetch(`/api/shows/${show.id}/scan`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', 'x-ihype-door-viewer': viewerId },
         body: JSON.stringify(at ? { ticketId: code, scannedAt: at } : { ticketId: code }),
       });
     } catch (error) {
@@ -221,15 +275,16 @@ export function DoorScanner({ show, viewerId, canManageStaff }: { show: Show; vi
       throw error;
     }
     setOnline(true);
-    let body: { ok?: boolean; error?: string; ticket?: { holderName?: string; scannedAt?: string }; scannedAt?: string } = {};
+    let body: { ok?: boolean; identityMismatch?: boolean; error?: string; ticket?: { holderName?: string; scannedAt?: string }; scannedAt?: string } = {};
     try { body = await response.json(); } catch { /* a non-JSON body is read as its status alone */ }
+    if (body.identityMismatch) invalidateIdentity();
     return { status: response.status, body };
-  }, [show.id, viewerId]);
+  }, [show.id, viewerId, invalidateIdentity]);
 
   /* ── Sync: every pending scan, in order, once there is a network ───────── */
 
   const syncPending = useCallback(async () => {
-    if (syncingRef.current) return;
+    if (syncingRef.current || !identityActiveRef.current) return;
     const pending = scansRef.current.filter((row) => row.sync === 'pending');
     if (!pending.length) return;
     syncingRef.current = true;
@@ -237,7 +292,9 @@ export function DoorScanner({ show, viewerId, canManageStaff }: { show: Show; vi
       for (const scan of [...pending].reverse()) {
         let result: Awaited<ReturnType<typeof postScan>>;
         try {
+          if (!identityActiveRef.current) return;
           result = await postScan(scan.code, scan.at);
+          if (!identityActiveRef.current) return;
         } catch {
           return; // Still offline. Leave the rest pending; the online event retries.
         }
@@ -279,6 +336,10 @@ export function DoorScanner({ show, viewerId, canManageStaff }: { show: Show; vi
 
   const handleCode = useCallback(async (raw: string) => {
     if (handlingRef.current) return;
+    if (!identityActiveRef.current) {
+      setVerdict({ tone: 'info', title: t('doorScanner.notYourDoor', 'Not your door'), detail: t('doorScanner.notYourDoorDetail', 'This account cannot check tickets in for this show.') });
+      return;
+    }
     const code = extractTicketCode(raw);
     if (!code) {
       setVerdict({ tone: 'info', title: t('doorScanner.notATicket', 'Not an iHYPE ticket'), detail: t('doorScanner.notATicketDetail', 'That code is not a ticket for this show.') });
@@ -293,6 +354,7 @@ export function DoorScanner({ show, viewerId, canManageStaff }: { show: Show; vi
     setBusy(true);
     try {
       const hash = await hashTicketCode(show.id, code);
+      if (!identityActiveRef.current) return;
       const at = new Date(readAt).toISOString();
 
       // Scanned on this phone already: the same answer online or off, and no
@@ -310,6 +372,7 @@ export function DoorScanner({ show, viewerId, canManageStaff }: { show: Show; vi
       if (online) {
         try {
           const result = await postScan(code);
+          if (!identityActiveRef.current) return;
           if (result.status === 200 && result.body.ok === true) {
             const name = result.body.ticket?.holderName ?? t('doorScanner.guest', 'Guest');
             recordScan({ code, hash, name, at, sync: 'synced' });
@@ -352,7 +415,7 @@ export function DoorScanner({ show, viewerId, canManageStaff }: { show: Show; vi
         }
       }
 
-      const fresh = isFreshManifest(manifestRef.current);
+      const fresh = hasOfflineIdentity() && isFreshManifest(manifestRef.current);
       const offline = judgeOffline(fresh ? manifestRef.current : null, scansRef.current, hash);
       if (offline.kind === 'admit') {
         // Never admit offline if pending evidence cannot be retained durably.
@@ -378,7 +441,7 @@ export function DoorScanner({ show, viewerId, canManageStaff }: { show: Show; vi
       handlingRef.current = false;
       setBusy(false);
     }
-  }, [online, postScan, recordScan, show.id, t, commitManifest]);
+  }, [online, postScan, recordScan, show.id, t, commitManifest, hasOfflineIdentity]);
 
   /* ── The camera ────────────────────────────────────────────────────────── */
 
@@ -502,9 +565,17 @@ export function DoorScanner({ show, viewerId, canManageStaff }: { show: Show; vi
     setDownloading(true);
     setDownloadNote(null);
     try {
-      const response = await fetch(`/api/shows/${show.id}/door-manifest`, { cache: 'no-store' });
+      if (!identityActiveRef.current) {
+        setDownloadNote(t('doorScanner.notYourDoorDetail', 'This account cannot check tickets in for this show.'));
+        return;
+      }
+      const response = await fetch(`/api/shows/${show.id}/door-manifest`, { cache: 'no-store', headers: { 'x-ihype-door-viewer': viewerId } });
       if (!response.ok) {
-        if (response.status === 401 || response.status === 403) commitManifest(null);
+        if (response.status === 401 || response.status === 403) {
+          const error = await response.json().catch(() => null);
+          if (error?.identityMismatch) invalidateIdentity();
+          else commitManifest(null);
+        }
         setDownloadNote(response.status === 403
           ? t('doorScanner.notYourDoorDetail', 'This account cannot check tickets in for this show.')
           : `${t('doorScanner.downloadFailed', 'The list could not be downloaded')} (${response.status}).`);
@@ -515,6 +586,7 @@ export function DoorScanner({ show, viewerId, canManageStaff }: { show: Show; vi
         setDownloadNote(t('doorScanner.downloadUnreadable', 'The list came back in a shape this page cannot read.'));
         return;
       }
+      if (!identityActiveRef.current) return;
       const stored = writeStored(storageKey(viewerId, show.id, 'manifest'), body);
       manifestRef.current = body;
       setManifest(body);
@@ -531,7 +603,7 @@ export function DoorScanner({ show, viewerId, canManageStaff }: { show: Show; vi
     } finally {
       setDownloading(false);
     }
-  }, [pagePath, show.id, viewerId, t, commitManifest]);
+  }, [pagePath, show.id, viewerId, t, commitManifest, invalidateIdentity]);
 
   const pendingCount = useMemo(() => scans.filter((row) => row.sync === 'pending').length, [scans]);
   const admittedHere = useMemo(() => scans.filter((row) => row.sync === 'pending' || row.sync === 'synced').length, [scans]);
@@ -563,6 +635,7 @@ export function DoorScanner({ show, viewerId, canManageStaff }: { show: Show; vi
         <div className="mmm-eyebrow">{t('doorScanner.eyebrow', 'Door')}</div>
         <h1 className="mmm-door-title">{show.title}</h1>
         <p className="mmm-door-sub">{[when, where].filter(Boolean).join(' · ')}</p>
+        {identityLoadFailed && <p role="status">{t('doorStaff.accountChanged', 'Reopen the event scanner online with your current account.')}</p>}
         {canManageStaff && <a className="mmm-btn-ghost" style={{ minHeight: 48 }} href={`${pagePath}/staff`}>{t('doorStaff.manage', 'Manage scanner access')}</a>}
         <p className="mmm-door-conn" data-online={online ? 'true' : 'false'} role="status">
           <span className="mmm-door-conn-dot" aria-hidden="true" />
@@ -599,7 +672,7 @@ export function DoorScanner({ show, viewerId, canManageStaff }: { show: Show; vi
                 <button type="button" className="mmm-btn-ghost" onClick={() => void startCamera()}>{t('doorScanner.tryCameraAgain', 'Try the camera again')}</button>
               </>
             ) : (
-              <button type="button" className="mmm-btn-primary mmm-door-open" onClick={openCamera} disabled={camera === 'starting'}>
+              <button type="button" className="mmm-btn-primary mmm-door-open" onClick={openCamera} disabled={!identityReady || camera === 'starting'}>
                 {camera === 'starting' ? t('doorScanner.startingCamera', 'Starting the camera…') : t('doorScanner.openCamera', 'Open the camera')}
               </button>
             )}
@@ -637,7 +710,7 @@ export function DoorScanner({ show, viewerId, canManageStaff }: { show: Show; vi
             spellCheck={false}
             value={manual}
           />
-          <button type="submit" className="mmm-btn-primary mmm-door-check" disabled={busy || !manual.trim()}>
+          <button type="submit" className="mmm-btn-primary mmm-door-check" disabled={!identityReady || busy || !manual.trim()}>
             {t('doorScanner.check', 'Check')}
           </button>
         </div>
@@ -651,7 +724,7 @@ export function DoorScanner({ show, viewerId, canManageStaff }: { show: Show; vi
               {t('doorScanner.beforeSignalCopy', 'Download on each staff phone before doors open. The list contains only ticket fingerprints, expires after 24 hours, and cannot detect refunds, revocation or scans on other offline phones until reconnecting.')}
             </p>
           </div>
-          <button type="button" className="mmm-btn-ghost mmm-door-download" onClick={() => void download()} disabled={downloading || !online}>
+          <button type="button" className="mmm-btn-ghost mmm-door-download" onClick={() => void download()} disabled={!identityReady || downloading || !online}>
             {downloading
               ? t('doorScanner.downloading', 'Downloading…')
               : manifest

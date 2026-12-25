@@ -3047,6 +3047,7 @@
   "adReadiness.unknown": "未知",
   "adReadiness.unknownRefund": "结算前无法确定准确退款金额。",
   "adReadiness.legacySettlementNote": "旧版授权可能是预授权冻结而非实际扣款。结算记录确认保留金额和退款金额。",
+  "doorStaff.accountChanged": "请使用当前账户联网重新打开活动验票器。",
   "doorStaff.manage": "管理扫码权限",
   "doorStaff.scope": "仅向已验证会员授予本活动扫码权限。分享链接；对方必须在自己的手机上登录并下载。",
   "doorStaff.open": "打开活动扫码器",

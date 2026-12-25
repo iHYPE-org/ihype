@@ -18,6 +18,10 @@ export async function POST(
     return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
   }
 
+  const expectedViewer = request.headers.get('x-ihype-door-viewer');
+  if (expectedViewer !== session.user.id) {
+    return NextResponse.json({ error: 'Reopen the event scanner while signed in with your current account.', identityMismatch: true }, { status: 403 });
+  }
   const { showId } = await params;
   const show = await db.show.findUnique({ where: { id: showId }, select: DOOR_SHOW_SELECT });
   if (!show) {

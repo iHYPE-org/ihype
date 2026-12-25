@@ -980,7 +980,7 @@ async function main() {
 
     const first = await api(`/api/shows/${showId}/scan`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-ihype-door-viewer': creator.user.id },
       body: JSON.stringify({ ticketId: serializedId }),
       cookie: creator.cookie,
     });
@@ -988,7 +988,7 @@ async function main() {
 
     const replay = await api(`/api/shows/${showId}/scan`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-ihype-door-viewer': creator.user.id },
       body: JSON.stringify({ ticketId: serializedId }),
       cookie: creator.cookie,
     });
@@ -2606,13 +2606,13 @@ async function main() {
       data: { serializedId: doorCode, ticketOrderId: paid.ticketOrderId, showId, venueProfileId: paid.venueProfileId, holderName: `Door Guest ${run}`, holderEmail: paid.holderEmail },
     });
 
-    const asFan = await api(`/api/shows/${showId}/door-manifest`, { cookie: fan.cookie });
+    const asFan = await api(`/api/shows/${showId}/door-manifest`, { cookie: fan.cookie, headers: { 'x-ihype-door-viewer': fan.user.id } });
     assert(asFan.status === 403, `a fan downloading the door list answered ${asFan.status}`);
 
     /* The creator here also owns the venue (the walk's seed gives one account
        both profiles), so this proves the list and not the widened gate; the
        venue-owner-who-is-not-the-creator case is the route's own unit test. */
-    const list = await api(`/api/shows/${showId}/door-manifest`, { cookie: creator.cookie });
+    const list = await api(`/api/shows/${showId}/door-manifest`, { cookie: creator.cookie, headers: { 'x-ihype-door-viewer': creator.user.id } });
     assert(list.status === 200, `the organiser downloading the door list answered ${list.status}: ${list.text.slice(0, 160)}`);
     assert(!list.text.includes(doorCode) && !list.text.includes(serializedId), 'THE DOOR LIST CARRIES A TICKET CODE — a stolen door phone would hold every ticket to the show');
     assert(!list.text.includes(doorCode.slice(2)), 'the door list carries a ticket code without its prefix');
@@ -2628,7 +2628,7 @@ async function main() {
     const walkedInAt = new Date(Date.now() - 10 * 60_000);
     walkedInAt.setMilliseconds(0);
     const synced = await api(`/api/shows/${showId}/scan`, {
-      method: 'POST', cookie: creator.cookie, headers: json,
+      method: 'POST', cookie: creator.cookie, headers: { ...json, 'x-ihype-door-viewer': creator.user.id },
       body: JSON.stringify({ ticketId: doorCode, scannedAt: walkedInAt.toISOString() }),
     });
     ok(synced);
@@ -2637,7 +2637,7 @@ async function main() {
     assert(row.scannedAt?.getTime() === walkedInAt.getTime(), `the synced scan was recorded at ${row.scannedAt?.toISOString()}, not the ${walkedInAt.toISOString()} the door reported`);
 
     const again = await api(`/api/shows/${showId}/scan`, {
-      method: 'POST', cookie: creator.cookie, headers: json,
+      method: 'POST', cookie: creator.cookie, headers: { ...json, 'x-ihype-door-viewer': creator.user.id },
       body: JSON.stringify({ ticketId: doorCode, scannedAt: walkedInAt.toISOString() }),
     });
     assert(again.status === 409, `a second door syncing the same ticket answered ${again.status}, expected 409 so the operator is told`);

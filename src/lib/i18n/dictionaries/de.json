@@ -3049,6 +3049,7 @@
   "adReadiness.unknown": "Unbekannt",
   "adReadiness.unknownRefund": "Die genaue Erstattung steht erst bei der Abrechnung fest.",
   "adReadiness.legacySettlementNote": "Alte Autorisierungen können Vormerkungen statt Abbuchungen sein. Der Abrechnungsbeleg bestätigt einbehaltene und erstattete Beträge.",
+  "doorStaff.accountChanged": "Öffne den Veranstaltungsscanner online mit deinem aktuellen Konto erneut.",
   "doorStaff.manage": "Scannerzugriff verwalten",
   "doorStaff.scope": "Gewähren Sie einem verifizierten Mitglied Zugriff nur für diese Veranstaltung. Teilen Sie den Link; das Mitglied muss sich anmelden und auf dem eigenen Handy herunterladen.",
   "doorStaff.open": "Veranstaltungsscanner öffnen",
