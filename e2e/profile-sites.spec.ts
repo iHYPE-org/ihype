@@ -45,6 +45,12 @@ async function signedIn(
   return seeded.profiles[0];
 }
 
+async function openAdvanced(page: import('@playwright/test').Page) {
+  const option = page.getByRole('button', { name: 'Advanced', exact: true });
+  if ((await option.getAttribute('aria-pressed')) !== 'true') await option.click();
+  await expect(page.locator('.ih-builder-grid')).toBeVisible();
+}
+
 async function publishWebsite(page: import('@playwright/test').Page) {
   await page.getByRole('button', { name: 'Publish changes', exact: true }).click();
   const review = page.getByRole('region', { name: 'Pre-publish check' });
@@ -77,7 +83,8 @@ test.describe('One-page site navigation and privacy', () => {
     await context.addInitScript(() => { localStorage.setItem('ihype_cookie_consent', 'accepted'); });
     const [artist, venue] = seeded.profiles;
     await page.goto(`/app/me/sites/${artist.id}`);
-    await expect(page.getByRole('button', { name: 'Artist', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await openAdvanced(page);
+    await expect(page.getByLabel('Choose profile')).toHaveValue(artist.id);
     const canvas = page.getByRole('region', { name: 'Page canvas' });
     await canvas.getByRole('button', { name: 'Phone', exact: true }).click();
     await expect(canvas.locator('.ih-builder-canvas')).toHaveAttribute('data-canvas-size', 'phone');
@@ -91,21 +98,23 @@ test.describe('One-page site navigation and privacy', () => {
     await expect(hideContact).toHaveAttribute('aria-pressed', 'true');
     await hideContact.click();
     await expect(canvas.getByRole('button', { name: 'Add section: Contact us' })).toHaveAttribute('aria-pressed', 'false');
-    await page.getByText('Appearance', { exact: true }).click();
+    await page.locator('.ih-builder-appearance > summary').click();
     await page.getByLabel('Headline or tagline').fill('Artist draft headline');
-    await expect(page.getByRole('button', { name: 'Venue', exact: true })).toBeDisabled();
+    await expect(page.getByLabel('Choose profile')).toBeDisabled();
     await page.getByRole('button', { name: 'Save draft', exact: true }).click();
     await expect(page.getByText('Private draft saved.', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'User view', exact: true }).click();
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
     await expect(page.frameLocator('iframe[title="Visitor preview"]').locator('.ih-site:visible')).toContainText('Artist draft headline');
-    await page.getByRole('button', { name: 'Page admin', exact: true }).click();
-    await page.getByRole('button', { name: 'Venue', exact: true }).click();
+    await page.getByRole('button', { name: 'Close preview', exact: true }).click();
+    await page.getByLabel('Choose profile').selectOption(venue.id);
     await expect(page).toHaveURL(new RegExp(`/app/me/sites/${venue.id}$`));
-    await page.getByText('Appearance', { exact: true }).click();
+    await openAdvanced(page);
+    await page.locator('.ih-builder-appearance > summary').click();
     await expect(page.getByLabel('Headline or tagline')).not.toHaveValue('Artist draft headline');
-    await page.getByRole('button', { name: 'Artist', exact: true }).click();
+    await page.getByLabel('Choose profile').selectOption(artist.id);
     await expect(page).toHaveURL(new RegExp(`/app/me/sites/${artist.id}$`));
-    await page.getByText('Appearance', { exact: true }).click();
+    await openAdvanced(page);
+    await page.locator('.ih-builder-appearance > summary').click();
     await expect(page.getByLabel('Headline or tagline')).toHaveValue('Artist draft headline');
   });
 
@@ -125,12 +134,13 @@ test.describe('One-page site navigation and privacy', () => {
       await prisma.$disconnect();
     }
     await page.goto(`/app/me/sites/${venue.id}`);
+    await openAdvanced(page);
     await page.getByText('Manage your profile', { exact: true }).click();
     const scanner = page.getByRole('link', { name: /Scan tickets/ });
     await expect(scanner).toHaveAttribute('href', `/app/me/shows/${showSlug}/scan`);
     await expect(scanner).toHaveAttribute('target', '_blank');
     await expect(scanner).toHaveAttribute('rel', 'noopener noreferrer');
-    await page.getByRole('button', { name: 'User view' }).click();
+    await page.getByRole('button', { name: 'Preview' }).click();
     await expect(scanner).toBeHidden();
   });
 
@@ -145,7 +155,8 @@ test.describe('One-page site navigation and privacy', () => {
     await expect(siteLink).toBeVisible();
     await siteLink.click();
     await expect(page).toHaveURL(new RegExp(`/app/me/sites/${artist.id}$`));
-    await expect(page.getByRole('heading', { name: /Website \+ Video/i })).toBeVisible();
+    await openAdvanced(page);
+    await expect(page.locator('.ih-builder-head h1')).toBeVisible();
     await expect(page.getByRole('link', { name: /Back to profiles/i })).toBeVisible();
     const fanMail = page.getByRole('region', { name: 'Email my followers' });
     await fanMail.getByRole('button', { name: 'Email my followers', exact: true }).click();
@@ -161,13 +172,14 @@ test.describe('One-page site navigation and privacy', () => {
     const contactSection = page.locator('#edit-site-contact');
     await expect(contactSection.getByRole('checkbox', { name: 'Show section: Contact us' })).not.toBeChecked();
 
-    await page.getByText('Appearance', { exact: true }).click();
+    await page.locator('.ih-builder-appearance > summary').click();
     await page.getByRole('button', { name: 'Paper', exact: true }).click();
     await page.getByLabel('Headline or tagline').fill('A new sound. Every night.');
     await page.getByRole('button', { name: 'Save draft', exact: true }).click();
     await expect(page.getByText('Private draft saved.', { exact: true })).toBeVisible();
     await page.reload();
-    await page.getByText('Appearance', { exact: true }).click();
+    await openAdvanced(page);
+    await page.locator('.ih-builder-appearance > summary').click();
     await expect(page.getByRole('button', { name: 'Paper', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByLabel('Headline or tagline')).toHaveValue('A new sound. Every night.');
 
@@ -177,7 +189,7 @@ test.describe('One-page site navigation and privacy', () => {
     await expect(preview.locator('.ih-site:visible')).toContainText('A new sound. Every night.');
     await expect(preview.locator('#contact')).toHaveCount(0);
     await expect(preview.getByRole('button', { name: 'Email my followers', exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Page admin', exact: true }).click();
+    await page.getByRole('button', { name: 'Close preview', exact: true }).click();
     await publishWebsite(page);
     await expect(page.locator(`.ih-builder-live a[href="/site/${artist.slug}"]:visible`)).toBeVisible();
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -211,17 +223,22 @@ test.describe('One-page site navigation and privacy', () => {
       .map(v => v.id)).toEqual([]);
 
     await page.goto(`/app/me/sites/${artist.id}`);
+
+    await openAdvanced(page);
     await contactSection.getByRole('checkbox', { name: 'Show section: Contact us' }).check();
     await contactSection.getByLabel(/External contact address/).fill(`mailto:${privateEmail}`);
     await publishWebsite(page);
     await page.goto(`/site/${artist.slug}`);
     await expect(page.locator('#contact:visible').getByRole('link')).toHaveAttribute('href', `mailto:${privateEmail}`);
     await page.goto(`/app/me/sites/${artist.id}`);
+    await openAdvanced(page);
     await unpublishWebsite(page);
     await page.goto(`/site/${artist.slug}`);
     await expect(page.locator('.ih-site:visible')).toHaveCount(0);
 
     await page.goto(`/app/me/sites/${artist.id}`);
+
+    await openAdvanced(page);
     await page.getByRole('link', { name: /Back to profiles/i }).click();
     await expect(page).toHaveURL(/\/app\/me\/profiles/);
   });
@@ -234,9 +251,10 @@ test.describe('One-page site navigation and privacy', () => {
       await applySessionCookie(visitorContext, `e2e-microsite-visitor-${RUN}@example.test`);
       const page = await venueContext.newPage();
       await page.goto(`/app/me/sites/${venue.id}`);
-      await expect(page.getByRole('heading', { name: /Website \+ Video/i })).toBeVisible();
+      await openAdvanced(page);
+      await expect(page.locator('.ih-builder-head h1')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Publish changes', exact: true })).toBeDisabled();
-      await page.getByText('Appearance', { exact: true }).click();
+      await page.locator('.ih-builder-appearance > summary').click();
       await page.getByLabel('Headline or tagline').fill('Private venue draft');
       await page.getByRole('button', { name: 'Save draft', exact: true }).click();
       await expect(page.getByText('Private draft saved.', { exact: true })).toBeVisible();
@@ -282,6 +300,7 @@ test.describe('One-page site navigation and privacy', () => {
         const playlist = await prisma.fanPlaylist.create({ data: { userId: ownerId, name: 'House set', isPublic: false }, select: { id: true } });
         const owner = await ownerContext.newPage();
         await owner.goto(`/app/me/sites/${venue.id}`);
+        await openAdvanced(owner);
         await owner.getByRole('checkbox', { name: 'Show section: House playlist' }).check();
         await owner.getByLabel('Playlist address').fill(`/app/playlists/${playlist.id}`);
         await publishWebsite(owner);
@@ -324,6 +343,7 @@ test.describe('One-page site navigation and privacy', () => {
       }
       const owner = await venueContext.newPage();
       await owner.goto(`/app/me/sites/${venue.id}`);
+      await openAdvanced(owner);
       await owner.getByRole('checkbox', { name: 'Show section: House playlist' }).check();
       await owner.getByLabel('Playlist address').fill(`/app/playlists/${playlistId}`);
       await publishWebsite(owner);
@@ -344,6 +364,8 @@ test.describe('One-page site navigation and privacy', () => {
       await setProfileFields(venue.id, { capacity: 250, roomType: 'Listening room', addressLine1: '10 Music Street', hoursText: 'Doors at 7' });
       const owner = await ownerContext.newPage();
       await owner.goto(`/app/me/sites/${venue.id}`);
+      await openAdvanced(owner);
+      await owner.getByRole('checkbox', { name: 'Show section: Venue details' }).uncheck();
       await publishWebsite(owner);
       const guest = await guestContext.newPage();
       await guest.goto(`/site/${venue.slug}`);
@@ -375,6 +397,7 @@ test.describe('One-page site navigation and privacy', () => {
       await signedIn(artistContext, 'pitch-artist', 'ARTIST', true);
       const owner = await venueContext.newPage();
       await owner.goto(`/app/me/sites/${venue.id}`);
+      await openAdvanced(owner);
       await owner.getByRole('checkbox', { name: 'Show section: Pitch a show' }).check();
       await publishWebsite(owner);
       const artist = await artistContext.newPage();
@@ -397,6 +420,7 @@ test.describe('One-page site navigation and privacy', () => {
       const artist = await signedIn(ownerContext, 'quick-dock', 'ARTIST', true);
       const owner = await ownerContext.newPage();
       await owner.goto(`/app/me/sites/${artist.id}`);
+      await openAdvanced(owner);
       await owner.getByRole('checkbox', { name: 'Show section: Hype' }).check();
       await publishWebsite(owner);
       const guest = await guestContext.newPage();
@@ -453,6 +477,7 @@ test.describe('One-page site navigation and privacy', () => {
       const visitor = await guest.newPage();
       for (const { ownerPage, profile } of [{ ownerPage: page, profile: artist }, { ownerPage: venuePage, profile: venue }]) {
         await ownerPage.goto(`/app/me/sites/${profile.id}`);
+        await openAdvanced(ownerPage);
         if (profile.type === 'ARTIST') {
           await ownerPage.getByText('Website content and media', { exact: true }).click();
           await ownerPage.getByLabel('Keep the latest published track in a bottom player').check();
@@ -523,6 +548,7 @@ test.describe('One-page site navigation and privacy', () => {
   test('hiding a previously published profile immediately hides its site', async ({ context, page }) => {
     const artist = await signedIn(context, 'private-artist', 'ARTIST', true);
     await page.goto(`/app/me/sites/${artist.id}`);
+    await openAdvanced(page);
     await expect(page.getByRole('button', { name: 'Publish changes', exact: true })).toBeEnabled();
     await publishWebsite(page);
     await page.goto(`/site/${artist.slug}`);
@@ -531,6 +557,7 @@ test.describe('One-page site navigation and privacy', () => {
     await page.reload();
     await expect(page.locator('.ih-site:visible')).toHaveCount(0);
     await page.goto(`/app/me/sites/${artist.id}`);
+    await openAdvanced(page);
     await expect(page.getByRole('button', { name: 'Publish changes', exact: true })).toBeDisabled();
     await page.getByText('Publication options', { exact: true }).click();
     await expect(page.locator('.ih-builder-note').filter({ hasText: /requires a verified profile with public discovery enabled/i })).toBeVisible();

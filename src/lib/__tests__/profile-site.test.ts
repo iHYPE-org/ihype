@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { getProfileCopy, publicProfileCopy } from "@/lib/profile-copy";
+import { automaticProfileSite, readSiteWorkspace } from "@/lib/profile-site";
 import { formatDoorTime } from '@/lib/format-locale';
 import { parseHousePlaylistUrl, publishSiteSection, siteVideoEmbed, activeSiteFeatures, DEFAULT_SITE_CONFIG, isPublicSiteEligible, isSafeSiteUrl, moveSiteSection, newProfileSite, orderedSiteSections, resolveSitePrimaryAction, readProfileSiteConfig, siteBackgroundImage, siteConfigSchema } from '@/lib/profile-site';
 
@@ -7,6 +9,31 @@ describe('artist and venue public sites', () => {
   it('starts unpublished with contact hidden', () => {
     expect(readProfileSiteConfig(null)).toEqual(DEFAULT_SITE_CONFIG);
     expect(readProfileSiteConfig(null).sections.contact).toBe(false);
+  });
+  it('composes only pristine artist and venue workspaces with safe links and distinct content order', () => {
+    const artist = { type: 'ARTIST', heroImage: null, links: 'https://example.test/listen\nhttps://example.test/listen\nhttp://example.test\nmailto:private@example.test' };
+    const automatic = automaticProfileSite(artist);
+    expect(automatic).toMatchObject({ published: false, heroLayout: 'compact', sections: { release: true, contact: false }, links: [{ label: 'example.test', url: 'https://example.test/listen' }] });
+    expect(automatic.sectionOrder.slice(0, 4)).toEqual(['release', 'shows', 'music', 'about']);
+    expect(readSiteWorkspace(null, artist.type, artist).draft).toEqual(automatic);
+    const venue = automaticProfileSite({ type: 'VENUE', heroImage: '/graphic.svg' });
+    expect(venue.heroLayout).toBe('banner');
+    expect(venue.sectionOrder.slice(0, 3)).toEqual(['shows', 'venueSpecs', 'about']);
+    expect(venue.sections).toMatchObject({ venueSpecs: true, contact: false, pitch: false });
+    const live = { ...newProfileSite('ARTIST'), published: true, tagline: 'Saved public layout', theme: 'paper' as const };
+    const draft = { ...live, tagline: 'Saved private draft', sectionGeometry: { about: { x: 10, width: 80, height: 320, gap: 32 } } };
+    const stored = { ...live, draft, hasPublished: true };
+    expect(readSiteWorkspace(stored, artist.type, artist)).toMatchObject({ live, draft, hasPublished: true });
+  });
+
+  it('does not display generated signup prompts as biographies, but preserves real existing copy', () => {
+    for (const type of ['ARTIST', 'VENUE']) {
+      const name = 'New creator';
+      const defaults = { type, name, ...getProfileCopy(type, name) };
+      expect(publicProfileCopy(defaults)).toEqual({ about: '', headline: '' });
+      expect(publicProfileCopy({ ...defaults, bio: 'Genuine bio', headline: 'Genuine headline' })).toEqual({ about: 'Genuine bio', headline: 'Genuine headline' });
+      expect(publicProfileCopy({ ...defaults, aboutContent: 'Genuine about', bio: 'Genuine bio' }).about).toBe('Genuine about');
+    }
   });
   it('never accepts arbitrary HTML or script settings', () => {
     expect(siteConfigSchema.safeParse({ ...DEFAULT_SITE_CONFIG, html: '<script />' }).success).toBe(false);

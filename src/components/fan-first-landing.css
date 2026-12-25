@@ -131,10 +131,10 @@ html:has(.fan-entry-account-dialog[open]) body { overflow: hidden; overscroll-be
   padding-inline: clamp(16px, 3vw, 32px);
 }
 
-.fan-entry .fan-entry-subnav {
+.fan-entry-subnav {
   padding: 8px 12px 0;
 }
-.fan-entry .fan-entry-subnav ul {
+.fan-entry-subnav ul {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: calc((100% - 2 * 3px) / 3);
@@ -156,14 +156,14 @@ html:has(.fan-entry-account-dialog[open]) body { overflow: hidden; overscroll-be
   background: var(--bg-2);
   list-style: none;
 }
-.fan-entry .fan-entry-subnav ul::-webkit-scrollbar { display: none; }
-.fan-entry .fan-entry-subnav ul[data-dragging="true"] { scroll-snap-type: none; cursor: grabbing; }
-.fan-entry .fan-entry-subnav li {
+.fan-entry-subnav ul::-webkit-scrollbar { display: none; }
+.fan-entry-subnav ul[data-dragging="true"] { scroll-snap-type: none; cursor: grabbing; }
+.fan-entry-subnav li {
   min-width: 44px;
   scroll-snap-align: center;
   scroll-snap-stop: always;
 }
-.fan-entry .fan-entry-subnav a {
+.fan-entry-subnav a, .fan-entry-subnav button {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -181,27 +181,27 @@ html:has(.fan-entry-account-dialog[open]) body { overflow: hidden; overscroll-be
   text-decoration: none;
   transition: color .16s ease, background .16s ease;
 }
-.fan-entry .fan-entry-subnav a span {
+.fan-entry-subnav a span, .fan-entry-subnav button span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.fan-entry .fan-entry-subnav a:focus-visible,
-.fan-entry .fan-entry-subnav a:hover { color: var(--accent-text); }
-.fan-entry .fan-entry-subnav li[data-carousel-active="true"] a {
+.fan-entry-subnav a:focus-visible, .fan-entry-subnav button:focus-visible,
+.fan-entry-subnav a:hover, .fan-entry-subnav button:hover { color: var(--accent-text); }
+.fan-entry-subnav li[data-carousel-active="true"] a {
   color: var(--ink-on-accent);
   background: var(--accent);
 }
 @media (prefers-reduced-motion: reduce) {
-  .fan-entry .fan-entry-subnav ul { overflow-x: hidden; touch-action: pan-y pinch-zoom; }
-  .fan-entry .fan-entry-subnav a,
+  .fan-entry-subnav ul { overflow-x: hidden; touch-action: pan-y pinch-zoom; }
+  .fan-entry-subnav a, .fan-entry-subnav button,
   .fan-entry .fan-entry-nav a { transition: none; }
 }
-html.a11y-underline-links .fan-entry .fan-entry-subnav a,
+html.a11y-underline-links .fan-entry-subnav a, html.a11y-underline-links .fan-entry-subnav button,
 html.a11y-underline-links .fan-entry .fan-entry-nav a { text-decoration: underline; }
-html.a11y-reduce-motion .fan-entry .fan-entry-subnav ul { overflow-x: hidden; touch-action: pan-y pinch-zoom; }
-html.a11y-reduce-motion .fan-entry .fan-entry-subnav a,
+html.a11y-reduce-motion .fan-entry-subnav ul { overflow-x: hidden; touch-action: pan-y pinch-zoom; }
+html.a11y-reduce-motion .fan-entry-subnav a, html.a11y-reduce-motion .fan-entry-subnav button,
 html.a11y-reduce-motion .fan-entry .fan-entry-nav a { transition: none; }
 
 .fan-entry #mission {
