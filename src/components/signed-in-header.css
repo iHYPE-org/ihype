@@ -75,3 +75,18 @@ html:has(.adaptive-site-header.is-app[data-nav-collapsed='true']) {
   outline: 2px solid var(--accent);
   outline-offset: -3px;
 }
+
+/* The authenticated website preview is an actual microsite document inside a
+   narrow iframe. Four enlarged nowrap text labels exceeded its 262px viewport.
+   Reuse the same named navigation icons as the member shell only on microsites;
+   leave desktop and signed-out chrome as they were. */
+.adaptive-site-header.is-microsite .member-nav-icon { display: none; }
+@media (max-width: 600px) {
+  .adaptive-site-header.is-microsite.has-nav .adaptive-site-header-inner { width: calc(100% - 12px); gap: 2px; }
+  .adaptive-site-header.is-microsite.has-nav .adaptive-site-header-spacer { display: none; }
+  .adaptive-site-header.is-microsite.has-nav .app-menu-logo { width: 48px; min-width: 48px; height: 48px; min-height: 48px; justify-content: center; }
+  .adaptive-site-header.is-microsite.has-nav .site-nav-links { flex: 1 1 0; min-width: 0; gap: 2px; }
+  .adaptive-site-header.is-microsite.has-nav .site-nav-link { flex: 1 1 44px; min-width: 44px; min-height: 48px; padding: 0; }
+  .adaptive-site-header.is-microsite.has-nav .member-nav-icon { display: block; width: 22px; height: 22px; flex: 0 0 auto; }
+  .adaptive-site-header.is-microsite.has-nav .member-nav-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}

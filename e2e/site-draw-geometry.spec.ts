@@ -153,6 +153,23 @@ test('My Pages draws, moves and resizes persisted mobile geometry before explici
       expect(dimensions.scroll).toBeLessThanOrEqual(0);
       expect(dimensions.doc).toBeLessThanOrEqual(viewportWidth ?? dimensions.viewport);
     }
+    const previewHeader = preview.locator('.adaptive-site-header.is-microsite.has-nav:visible');
+    await expect(previewHeader).toHaveCount(1);
+    const previewNav = previewHeader.getByRole('navigation', { name: 'Main' });
+    await expect(previewNav.getByRole('link')).toHaveCount(4);
+    for (const name of ['Listen', 'Map', 'Tickets', 'Me']) {
+      const link = previewNav.getByRole('link', { name, exact: true });
+      await expect(link.locator('.member-nav-icon')).toBeVisible();
+      const geometry = await link.evaluate(el => {
+        const box = el.getBoundingClientRect();
+        return { x: box.x, right: box.right, width: box.width, height: box.height, minHeight: parseFloat(getComputedStyle(el).minHeight), viewport: window.innerWidth };
+      });
+      expect(geometry.width).toBeGreaterThanOrEqual(44);
+      expect(geometry.height).toBeGreaterThanOrEqual(44);
+      expect(geometry.minHeight).toBeGreaterThanOrEqual(48);
+      expect(geometry.x).toBeGreaterThanOrEqual(0);
+      expect(geometry.right).toBeLessThanOrEqual(geometry.viewport);
+    }
     await assertRenderedGeometry(preview.locator('#main-content #about:visible'));
     await page.getByRole('button', { name: 'Close preview' }).click();
     await page.getByRole('button', { name: 'Publish changes', exact: true }).click();

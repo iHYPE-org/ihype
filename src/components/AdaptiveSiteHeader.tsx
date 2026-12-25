@@ -84,6 +84,7 @@ export function AdaptiveSiteHeader({
      bottom edge, and the document is locked, so this header is the only thing
      above the panes. */
   const inShell = pathname === '/app' || pathname.startsWith('/app/');
+  const inMicrosite = pathname.startsWith('/site/');
   const activeModule = moduleForPath(pathname);
   // Only ordinary scrolling content may fold the header. The map, ticket
   // wallet/door, checkout and other workflows keep their navigation visible.
@@ -191,6 +192,7 @@ export function AdaptiveSiteHeader({
   if (scrolled && !inShell) classes.push('is-scrolled');
   if (signedIn) classes.push('has-nav');
   if (inShell) classes.push('is-app');
+  if (inMicrosite) classes.push('is-microsite');
 
   return (
     <header ref={header} aria-label={label} className={classes.join(' ')} data-nav-collapsed={collapsed ? 'true' : undefined}>
@@ -230,8 +232,8 @@ export function AdaptiveSiteHeader({
                     key={module.id}
                     onClick={(event) => armCommitGuard(event, module.href)}
                   >
-                    {inShell && <svg className="member-nav-icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={NAV_GLYPHS[module.id]} /></svg>}
-                    <span className={inShell ? 'member-nav-label' : undefined}>{translateTabLabel(t, module.id, module.tabLabel)}</span>
+                    {(inShell || inMicrosite) && <svg className="member-nav-icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={NAV_GLYPHS[module.id]} /></svg>}
+                    <span className={inShell || inMicrosite ? 'member-nav-label' : undefined}>{translateTabLabel(t, module.id, module.tabLabel)}</span>
                   </Link>
                 );
               })}
