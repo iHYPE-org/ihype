@@ -240,6 +240,9 @@ describe('localStationQueue', () => {
   it('distinguishes empty from malformed or leading-break responses', () => {
     expect(localStationQueue({ tracks: [] })).toEqual([]);
     expect(() => localStationQueue({ error: 'unavailable' })).toThrow();
+    expect(() => localStationQueue({ tracks: [null] })).toThrow();
+    expect(() => localStationQueue({ tracks: [{ hexId: 'a', mediaUrl: '/signal.wav', title: 123 }] })).toThrow();
+    expect(() => localStationQueue({ tracks: [{ hexId: 'a', mediaUrl: '/signal.wav', loudnessLufs: 'loud' }] })).toThrow();
     expect(() => localStationQueue({ tracks: [{ hexId: 'ad', mediaUrl: '/spot.wav', adClipId: 'mkt_fixture' }] })).toThrow();
   });
 });

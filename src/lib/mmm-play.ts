@@ -184,6 +184,15 @@ export function localStationQueue(payload: unknown): MediaTrack[] {
   if (!payload || typeof payload !== 'object' || !('tracks' in payload) || !Array.isArray(payload.tracks)) {
     throw new Error('Invalid local station response');
   }
+  for (const row of payload.tracks) {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) throw new Error('Invalid local station row');
+    for (const field of ['id', 'hexId', 'mediaId', 'title', 'artistName', 'artistSlug', 'mediaUrl', 'url', 'artworkUrl', 'adClipId', 'adPlayToken']) {
+      if (row[field] != null && typeof row[field] !== 'string') throw new Error('Invalid local station row');
+    }
+    for (const field of ['loudnessLufs', 'truePeakDbtp']) {
+      if (row[field] != null && (typeof row[field] !== 'number' || !Number.isFinite(row[field]))) throw new Error('Invalid local station row');
+    }
+  }
   const queue = toQueue(payload.tracks);
   if (queue[0]?.adClipId) throw new Error('Invalid leading station break');
   return queue;

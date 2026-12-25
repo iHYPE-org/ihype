@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useLayoutEffect, useRef, useState, useTransition } from 'react';
+import { useSession } from 'next-auth/react';
+import { useLayoutEffect, useRef, useState, useTransition } from 'react';
 import { useMediaPlayer } from '@/components/GlobalMediaPlayer';
 import { localStationQueue } from '@/lib/mmm-play';
 import { useI18n } from '@/components/I18nProvider';
@@ -18,9 +19,16 @@ import './local-scene.css';
 function LocalListen({ hasSceneContent }: { hasSceneContent: boolean }) {
   const { t } = useI18n();
   const { currentTrack, playTrack } = useMediaPlayer();
+  const { data: session, status: sessionStatus } = useSession();
+  const memberId = session?.user?.id;
   const [status, setStatus] = useState<'idle' | 'loading' | 'empty' | 'failed'>('idle');
   const request = useRef<AbortController | null>(null);
-  useEffect(() => () => { request.current?.abort(); request.current = null; }, []);
+  // Never let a station response requested under a previous session reach
+  // the player, including an account switch before this pane unmounts.
+  useLayoutEffect(() => {
+    setStatus('idle');
+    return () => { request.current?.abort(); request.current = null; };
+  }, [memberId, sessionStatus]);
   useLayoutEffect(() => {
     if (currentTrack && request.current) {
       request.current.abort();
@@ -29,7 +37,7 @@ function LocalListen({ hasSceneContent }: { hasSceneContent: boolean }) {
     }
   }, [currentTrack]);
   const start = async () => {
-    if (currentTrack || request.current) return;
+    if (currentTrack || request.current || sessionStatus !== 'authenticated' || !memberId) return;
     const controller = new AbortController();
     request.current = controller;
     const timer = setTimeout(() => controller.abort(), 15_000);
@@ -52,7 +60,7 @@ function LocalListen({ hasSceneContent }: { hasSceneContent: boolean }) {
       if (request.current === controller) request.current = null;
     }
   };
-  if (currentTrack) return null;
+  if (currentTrack || sessionStatus !== 'authenticated' || !memberId) return null;
   return <>
     <button className="local-scene-action local-scene-listen" type="button"
       disabled={status === 'loading'} aria-busy={status === 'loading'} onClick={() => void start()}>

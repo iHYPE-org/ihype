@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   profiles: vi.fn(),
   resolveArea: vi.fn(),
   currentTrack: null as { id: string } | null,
+  sessionStatus: 'authenticated',
 }));
 vi.mock('@/lib/auth', () => ({ auth: async () => ({ user: { id: 'scratch-viewer' } }) }));
 vi.mock('@/lib/db', () => ({
@@ -25,6 +26,7 @@ vi.mock('@/lib/local-scene', async importOriginal => ({
 vi.mock('@/lib/runtime-flags', () => ({ getDemoCreatorExclusion: () => ({}), getDemoOwnerExclusion: () => ({}) }));
 vi.mock('@/lib/logger', () => ({ log: { warn: vi.fn() } }));
 vi.mock('@/components/I18nProvider', () => ({ useI18n: () => ({ locale: 'en', t: (_key: string, fallback: string) => fallback }) }));
+vi.mock('next-auth/react', () => ({ useSession: () => ({ data: { user: { id: 'scratch-viewer' } }, status: state.sessionStatus }) }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock('@/components/GlobalMediaPlayer', () => ({ useMediaPlayer: () => ({ currentTrack: state.currentTrack, playTrack: vi.fn() }) }));
 vi.mock('@/components/HypeButton', () => ({ HypeButton: () => null }));
@@ -41,6 +43,7 @@ const known: Area = {
 
 describe('local scene outcomes', () => {
   beforeEach(() => {
+    state.sessionStatus = 'authenticated';
     state.currentTrack = null;
     state.resolveArea.mockReset().mockResolvedValue(known);
     state.shows.mockReset().mockResolvedValue([]);
@@ -104,6 +107,9 @@ describe('local scene outcomes', () => {
     expect(html).toContain('Nearby act');
     expect(html.indexOf('Play local music')).toBeLessThan(html.indexOf('Nearby act'));
     state.currentTrack = { id: 'existing' };
+    expect(renderToStaticMarkup(<LocalScene feed={feed} />)).not.toContain('Play local music');
+    state.currentTrack = null;
+    state.sessionStatus = 'unauthenticated';
     expect(renderToStaticMarkup(<LocalScene feed={feed} />)).not.toContain('Play local music');
     expect(html).toContain('href="/app/artists/nearby-act"');
     expect(html).toContain('href="/app/map"');

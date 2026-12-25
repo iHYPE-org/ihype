@@ -387,6 +387,29 @@ test('instant local listening plays the actual queue and leaves existing playbac
   expect(box!.width).toBeGreaterThanOrEqual(44);
   await expect(page.locator('.mmm-mini:visible')).toHaveCount(0);
   expect(requests).toEqual([]);
+  // Hold a real eligible station response at the network boundary, then
+  // leave the pane. A late answer must not start music on the map.
+  let releaseResponse!: () => void;
+  const release = new Promise<void>(resolve => { releaseResponse = resolve; });
+  let responseReady!: () => void;
+  const ready = new Promise<void>(resolve => { responseReady = resolve; });
+  await page.route('**/api/stations/local/tracks', async route => {
+    const response = await route.fetch();
+    responseReady();
+    await release;
+    await route.fulfill({ response }).catch(() => undefined); // caller canceled on navigation
+  });
+  await play.click();
+  await ready;
+  await expect(scene.getByRole('button', { name: 'Loading…' })).toBeDisabled();
+  await scene.getByRole('link', { name: 'Explore the map' }).click();
+  await expect(page).toHaveURL(/\/app\/map$/);
+  releaseResponse();
+  await page.unroute('**/api/stations/local/tracks');
+  await page.getByRole('link', { name: 'Listen', exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/music\/discover$/);
+  await expect(play).toBeVisible();
+  await expect(page.locator('.mmm-mini:visible')).toHaveCount(0);
   // A fault does not silently broaden the search or claim an empty station.
   await page.route('**/api/stations/local/tracks', route => route.fulfill({ status: 503, body: '{}' }));
   await play.click();
@@ -409,5 +432,5 @@ test('instant local listening plays the actual queue and leaves existing playbac
   await audio.evaluate(el => { const a = el as HTMLAudioElement; a.currentTime = Math.max(0, a.duration - 0.15); });
   await expect(mini.locator('.mmm-mini-title')).toHaveText(titles[1]);
   await expect.poll(() => audio.evaluate(el => !(el as HTMLAudioElement).paused && (el as HTMLAudioElement).readyState >= 2)).toBe(true);
-  expect(requests).toEqual(['/api/stations/local/tracks', '/api/stations/local/tracks']);
+  expect(requests).toEqual(['/api/stations/local/tracks', '/api/stations/local/tracks', '/api/stations/local/tracks']);
 });
