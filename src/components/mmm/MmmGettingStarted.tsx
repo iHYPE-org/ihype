@@ -35,7 +35,7 @@ function stepCopy(t: T, step: GuideStep): { title: string; body: string } {
     };
     case 'advertiser-dashboard': return {
       title: t('gettingStarted.advertiserDashboardTitle', 'Manage your campaigns'),
-      body: t('gettingStarted.advertiserDashboardBody', "Review campaign status, confirmed delivery reports and billing. Advertisements are labeled; no campaign is required."),
+      body: t('gettingStarted.advertiserDashboardBody', "Review campaign status, confirmed delivery and billing. Radio ads are labeled and counted when audio actually plays. Buying a campaign is optional."),
     };
     case 'advertiser-terms': return {
       title: t('gettingStarted.advertiserTermsTitle', 'Read the terms and privacy policy'),
@@ -43,7 +43,7 @@ function stepCopy(t: T, step: GuideStep): { title: string; body: string } {
     };
     case 'artist-about': return {
       title: t('gettingStarted.artistAboutTitle', 'Add a photo and a short bio'),
-      body: t('gettingStarted.artistAboutBody', "Add a photo and bio for your public page. Your profile supplies the website automatically; advanced editing is optional."),
+      body: t('gettingStarted.artistAboutBody', "Add a photo and bio. Preview the site made from your profile, tap a section to edit its draft, then explicitly publish when ready."),
     };
     case 'artist-track': return {
       title: t('gettingStarted.artistTrackTitle', 'Upload a track'),
@@ -55,11 +55,11 @@ function stepCopy(t: T, step: GuideStep): { title: string; body: string } {
     };
     case 'artist-show': return {
       title: t('gettingStarted.artistShowTitle', 'Add a show'),
-      body: t('gettingStarted.artistShowBody', "Pick a venue and date. Review and sign the applicable split; download your signed copy and check delivery status."),
+      body: t('gettingStarted.artistShowBody', "From your profile Dashboard or Tour / events, create an event or request a venue. Private drafts stay separate. Review and sign the split; download your signed copy and check delivery status."),
     };
     case 'venue-about': return {
       title: t('gettingStarted.venueAboutTitle', 'Add your logo and a short description'),
-      body: t('gettingStarted.venueAboutBody', "Add a logo and description for your public page. Your profile supplies the website automatically; advanced editing is optional."),
+      body: t('gettingStarted.venueAboutBody', "Add a logo and description. Preview the site made from your profile, tap a section to edit its draft, then explicitly publish when ready."),
     };
     case 'venue-details': return {
       title: t('gettingStarted.venueDetailsTitle', 'Add your address and capacity'),
@@ -71,7 +71,7 @@ function stepCopy(t: T, step: GuideStep): { title: string; body: string } {
     };
     case 'venue-event': return {
       title: t('gettingStarted.venueEventTitle', 'Publish your first event'),
-      body: t('gettingStarted.venueEventBodyAgreement', "Create the event and review each act’s split. Tickets require signed agreements; check copy status and assign door staff for that event."),
+      body: t('gettingStarted.venueEventBodyAgreement', "Use Dashboard or Tour / events to create an event. Private drafts stay separate. Review and sign each act’s split before ticket sales; check copy status and assign door staff for that event. Authorized door staff can prepare an offline list; admissions are provisional until synced."),
     };
     case 'venue-demand': return {
       title: t('gettingStarted.venueDemandTitle', 'See who fans want you to book'),
@@ -79,15 +79,27 @@ function stepCopy(t: T, step: GuideStep): { title: string; body: string } {
     };
     case 'fan-listen': return {
       title: t('gettingStarted.fanListenTitle', 'Find music'),
-      body: t('gettingStarted.fanListenBody', "Open Listen. Choose radio, search or your library; tap the player to expand it. Data-saving playback is in Me → Settings."),
+      body: t('gettingStarted.fanListenBody', "In Listen, play local music, start Artist radio or search and open your library. Tap the player for artwork, lyrics and Up next. Radio ads are labeled. Saved queues belong to your account; restored playback stays paused. Data-saving is in Me → Settings."),
     };
     case 'fan-map': return {
       title: t('gettingStarted.fanMapTitle', 'Find shows near you'),
-      body: t('gettingStarted.fanMapBody', "Open Map and pick a date or pin. Save a show and open its calendar file; location is optional."),
+      body: t('gettingStarted.fanMapBody', "Open Map for events, choose a date or pin. Listen also shows Tonight’s shows when available. Save a show or open its calendar file; location is optional."),
     };
     case 'fan-hype': return {
       title: t('gettingStarted.fanHypeTitle', 'HYPE the artists you back'),
-      body: t('gettingStarted.fanHypeBody', 'A HYPE tells venues who their city wants to see. You can also ask a venue to book an act.'),
+      body: t('gettingStarted.fanHypeBody', 'HYPE artists you support so venues can see demand, or ask a venue to book an act. Artist, venue and show share links point to that content.'),
+    };
+    case 'fan-share': return {
+      title: t('gettingStarted.fanShareTitle', 'Invite friends with your HYPE link'),
+      body: t('gettingStarted.fanShareBody', 'In Me, use your HYPE sharing tile when available. Eligible signups can earn HYPE and eligible ticket referrals are credited, not paid. This is your personal invite, not a content link.'),
+    };
+    case 'artist-workspace': return {
+      title: t('gettingStarted.creatorWorkspaceTitle', 'Explore your profile workspace'),
+      body: t('gettingStarted.artistWorkspaceBody', 'Me → Profiles: select your owned page. Swipe the section rail: Dashboard, About, Stats & analytics, Media, Tour / events, Page creator and Press kit. Dashboard has quick actions; your last owned page and section can resume on this device.'),
+    };
+    case 'venue-workspace': return {
+      title: t('gettingStarted.creatorWorkspaceTitle', 'Explore your profile workspace'),
+      body: t('gettingStarted.venueWorkspaceBody', 'Me → Profiles: select your owned page. Swipe the section rail: Dashboard, About, Stats & analytics, Media, Tour / events and Page creator. Dashboard has quick actions; your last owned page and section can resume on this device.'),
     };
     case 'fan-quiz': return {
       title: t('gettingStarted.fanQuizTitle', 'Try music trivia'),
@@ -99,7 +111,7 @@ function stepCopy(t: T, step: GuideStep): { title: string; body: string } {
     };
     case 'fan-tickets': return {
       title: t('gettingStarted.fanTicketsTitle', 'Keep your tickets here'),
-      body: t('gettingStarted.fanTicketsBody', "Open Tickets and download your ticket while online before going to the door."),
+      body: t('gettingStarted.fanTicketsBody', "Open Tickets for saved shows and calendar files. For admission, download your ticket while online before going to the door."),
     };
   }
 }

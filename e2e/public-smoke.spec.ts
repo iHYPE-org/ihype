@@ -649,3 +649,45 @@ test.describe('Public application smoke', () => {
     });
   });
 });
+
+
+test('public Start guide uses current listening and creator workflows at readable phone widths', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('ihype_cookie_consent', 'accepted'));
+  for (const width of [320, 393]) {
+    await page.setViewportSize({ width, height: 600 });
+    await page.goto('/walkthrough');
+    await page.evaluate(() => document.documentElement.style.fontSize = '140%');
+    const next = page.getByRole('button', { name: 'Next slide' });
+    const before = await next.boundingBox();
+    expect(before!.height).toBeGreaterThanOrEqual(44);
+    expect(before!.width).toBeGreaterThanOrEqual(44);
+    const checkFit = async () => {
+      await expect.poll(() => page.locator('#wt-stage').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    };
+    const advance = async () => { await next.click(); await checkFit(); };
+    await checkFit();
+    await advance();
+    await expect(page.getByRole('heading', { name: 'Listen before joining' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Listen before joining' })).toHaveAttribute('href', '/listen-first');
+    await expect(page.getByRole('link', { name: 'Find local music' })).toHaveAttribute('href', '/find-music');
+    await expect(page.getByRole('link', { name: 'Join free' })).toHaveAttribute('href', '/register');
+    await advance(); await advance();
+    await expect(page.getByText(/local or artist radio/)).toBeVisible();
+    await expect(page.getByText(/Up next, art, lyrics and available videos/)).toBeVisible();
+    await advance(); await advance();
+    await expect(page.getByText(/Create private event drafts/)).toBeVisible();
+    await advance(); await advance();
+    await expect(page.getByText(/Use Share on individual artist, venue or show pages/)).toBeVisible();
+    await advance(); await advance();
+    for (const text of [/saved music queue paused/, /swipe Dashboard, About, Stats & analytics/, /publish explicitly/, /QR tickets in Tickets/, /paid music ads are labeled/, /Tonight’s shows/]) {
+      await expect(page.getByText(text).first()).toBeVisible();
+      await page.getByText(text).first().scrollIntoViewIfNeeded();
+    }
+    const fit = await page.locator('#wt-stage').evaluate(el => ({ overflow: el.scrollWidth - el.clientWidth, scale: getComputedStyle(el).transform, bodySize: parseFloat(getComputedStyle(el.querySelector('p')!).fontSize) }));
+    expect(fit.overflow).toBeLessThanOrEqual(1);
+    expect(fit.scale).toBe('none');
+    expect(fit.bodySize).toBeGreaterThanOrEqual(16);
+    await expect(page.getByRole('button', { name: 'Previous slide' })).toBeVisible();
+    await advance(); await advance();
+  }
+});

@@ -63,7 +63,8 @@ describe('GET /api/me/getting-started', () => {
     expect(advertiserFindUnique).toHaveBeenCalledWith({ where: { userId: 'u1' }, select: { companyName: true } });
     const body = await res.json();
     expect(body.guide.role).toBe('ARTIST');
-    expect(body.guide.steps.map((s: { done: boolean }) => s.done)).toEqual([true, false, true, false, false]);
+    expect(body.guide.steps.map((s: { done: boolean | null }) => s.done)).toEqual([true, false, true, false, false, null]);
+    expect(body.guide.steps.at(-1)).toMatchObject({ id: 'artist-workspace', href: '/app/me/profiles?profile=p1&workspace=dashboard', done: null });
     expect(body.guide.steps[1]).toMatchObject({ id: 'creator-verification', href: '/verify?profileId=p1', done: false, reviewStatus: 'UNVERIFIED' });
   });
 
