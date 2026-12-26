@@ -63,7 +63,8 @@ describe('the pending marker names the exact link', () => {
 describe('the wiring', () => {
   it('both sending routes store the SENT token\'s digest, and a decoy when nothing was sent', () => {
     const request = read('src/app/api/auth/magic-link/route.ts');
-    expect(request).toContain('onSent(await sendMagicLinkEmail(user.id, email))');
+    expect(request).toContain('onSent(await sendMagicLinkEmail(user.id, email, callbackUrl))');
+    expect(request).toContain('callbackUrl = publicListenReturnPath(body.callbackUrl)');
     expect(request).toContain('sentDigest ?? decoyDigest()');
     expect(read('src/app/api/advertise/register/route.ts')).toContain('const sentDigest = await sendMagicLinkEmail(');
     expect(read('src/lib/magic-link.ts')).toContain('return pendingDigest(token);');

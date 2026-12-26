@@ -3108,5 +3108,14 @@
   "agreementDelivery.queued": "완료된 사본은 개별 이메일 발송 대기 중입니다.",
   "agreementDelivery.exactText": "정확한 서명 텍스트 (UTF-8)",
   "agreementDelivery.pdfReading": "PDF 열람용 사본",
-  "agreementDelivery.copyDisclosure": "양측이 서명하면 완료된 계약은 두 서명자의 확인된 주소와 iHYPE에 개별 발송 대기합니다."
+  "agreementDelivery.copyDisclosure": "양측이 서명하면 완료된 계약은 두 서명자의 확인된 주소와 iHYPE에 개별 발송 대기합니다.",
+  "publicListen.title": "가입하기 전에 듣기",
+  "publicListen.intro": "아티스트가 공유한 음악을 듣고 예정된 공연을 살펴보세요. 계정이나 위치 정보가 필요 없습니다.",
+  "publicListen.unavailable": "공개 음악과 공연을 불러오지 못했습니다. 다시 시도하세요.",
+  "publicListen.tracks": "곡 듣기",
+  "publicListen.emptyTracks": "아직 재생 가능한 공개 곡이 없습니다. 아티스트가 참여하면 다시 확인하세요.",
+  "publicListen.joinSave": "가입하여 공연 저장",
+  "publicListen.artist": "아티스트 페이지",
+  "publicListen.joinHype": "가입하여 HYPE 및 팔로우",
+  "publicListen.selectedUnavailable": "이 곡은 지금 재생할 수 없습니다."
 }

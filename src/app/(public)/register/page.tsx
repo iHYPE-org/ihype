@@ -1,4 +1,5 @@
 import { RegisterScreen } from '@/components/AuthScreens';
+import { publicListenReturnPath } from '@/lib/public-listen-paths';
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
@@ -10,7 +11,7 @@ export const metadata: Metadata = {
 export default async function RegisterPage({
   searchParams
 }: {
-  searchParams?: Promise<{ role?: string | string[]; ref?: string | string[] }>;
+  searchParams?: Promise<{ role?: string | string[]; ref?: string | string[]; callbackUrl?: string | string[] }>;
 }) {
   const params = searchParams ? await searchParams : undefined;
 
@@ -32,5 +33,5 @@ export default async function RegisterPage({
   const rawRef = Array.isArray(params?.ref) ? params.ref[0] : params?.ref;
   const initialRef = rawRef?.trim().slice(0, 80) || undefined;
 
-  return <RegisterScreen initialRef={initialRef} initialRole={initialRole} />;
+  return <RegisterScreen initialRef={initialRef} initialRole={initialRole} initialCallback={publicListenReturnPath(params?.callbackUrl)} />;
 }

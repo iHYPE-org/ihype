@@ -320,3 +320,20 @@ html.a11y-reduce-motion .fan-entry .fan-entry-nav a { transition: none; }
 .public-mission section p, .public-mission-action p { color: var(--ink-2); font-size: 1rem; line-height: 1.7; }
 .public-mission-action { margin-top: 20px; padding: 32px; border: 1px solid var(--hair-100); border-radius: 16px; background: var(--bg-2); }
 .public-mission-cta { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 24px; border-radius: 999px; background: var(--accent); color: var(--ink-on-accent); font-weight: 700; text-decoration: none; }
+
+.fan-entry .fan-entry-listen {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 12px;
+  min-height: 48px;
+  padding: 0 16px;
+  border-radius: var(--radius-pill);
+  color: var(--ink-on-accent);
+  background: var(--accent);
+  text-decoration: none;
+  font-weight: 700;
+}

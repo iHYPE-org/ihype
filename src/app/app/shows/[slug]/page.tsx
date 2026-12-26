@@ -14,6 +14,8 @@ import { canViewShow, canPublicShareShow, formatShowWhere, isTicketingOpen } fro
 import { readAgreementReadiness } from '@/lib/split-agreement-data';
 import { TicketSaleCard } from '@/components/TicketSaleCard';
 import { HypeButton } from '@/components/HypeButton';
+import { NightOutSave } from '@/components/mmm/NightOut';
+import { canSavePublicListenShow } from '@/lib/public-listen';
 import { PublicShareButton } from '@/components/PublicShareButton';
 
 export const dynamic = 'force-dynamic';
@@ -49,7 +51,7 @@ export default async function MmmShowPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams?: Promise<{ ref?: string; affiliate?: string }>;
+  searchParams?: Promise<{ ref?: string; affiliate?: string; from?: string }>;
 }) {
   const { slug } = await params;
   const query = searchParams ? await searchParams : {};
@@ -261,6 +263,7 @@ export default async function MmmShowPage({
             targetType="show"
           />
           {canPublicShareShow(show) && <PublicShareButton path={`/shows/${show.slug}`} title={show.title} />}
+          {query?.from === 'listen' && await canSavePublicListenShow(show.id).catch(() => false) && <div id="save-show"><NightOutSave showId={show.id} /></div>}
         </div>
       )}
 

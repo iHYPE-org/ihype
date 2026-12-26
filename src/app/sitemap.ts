@@ -56,6 +56,7 @@ const base = getBaseUrl();
  * same breath; a sitemap entry cannot make a page readable. */
 const STATIC: MetadataRoute.Sitemap = [
   { url: `${base}/`,               changeFrequency: 'weekly',  priority: 1.0 },
+  { url: `${base}/listen-first`,   changeFrequency: 'daily',   priority: 0.8 },
   { url: `${base}/journal`,        changeFrequency: 'weekly',  priority: 0.6 },
   { url: `${base}/community-rules`, changeFrequency: 'monthly', priority: 0.3 },
   { url: `${base}/info`,           changeFrequency: 'monthly', priority: 0.5 },
