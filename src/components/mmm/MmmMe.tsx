@@ -407,12 +407,14 @@ export function MmmMe({ data }: { data: MmmMeData }) {
             <span className="mmm-link-value">{data.hypeLink.url}</span>
             <button
               className="mmm-btn-primary mmm-link-copy"
+              aria-label={copied ? t('mmmMe.hypeLink.copied', 'Copied') : t('mmmMe.hypeLink.copy', 'Copy')}
               onClick={() => void copy()}
               type="button"
             >
-              <span role="status">{copied ? t('mmmMe.hypeLink.copied', 'Copied') : t('mmmMe.hypeLink.copy', 'Copy')}</span>
+              {copied ? t('mmmMe.hypeLink.copied', 'Copied') : t('mmmMe.hypeLink.copy', 'Copy')}
             </button>
           </div>
+          <span className="sr-only" role="status">{copied ? t('mmmMe.hypeLink.copied', 'Copied') : ''}</span>
 
           {/* Earned figures only once they exist. `null` is a failed read and
               renders nothing at all; 0 is real but not worth a permanent board. */}

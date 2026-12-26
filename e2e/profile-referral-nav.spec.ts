@@ -42,6 +42,7 @@ test('Me and Settings explain and share the same account HYPE referral on narrow
     if (browserName === 'chromium') {
       await copy.click();
       await expect(card.getByRole('button',{name:'Copied',exact:true})).toBeVisible();
+      await expect(card.getByRole('status')).toHaveText('Copied');
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(canonical);
     }
     await card.locator('summary').click();
