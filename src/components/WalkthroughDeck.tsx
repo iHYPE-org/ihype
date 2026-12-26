@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { IhypeMark } from '@/components/brand/IhypeMark';
 
 import { formatNumber } from '@/lib/format-locale';
@@ -259,21 +260,12 @@ function Slide02Problem() {
   const { t } = useI18n();
   return (
     <section style={{ ...SLIDE_STYLE, background: 'var(--bg-2)', padding: 88, flexDirection: 'column', justifyContent: 'center' }}>
-      <Kick>{t('walkthroughDeck.slide02Kick', 'The status quo')}</Kick>
-      <H size={60} style={{ maxWidth: '20ch', marginTop: 26 }}>{t('walkthroughDeck.slide02Title', 'The middle takes the most.')}</H>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 24, marginTop: 48 }}>
-        <StepCard>
-          <div style={{ fontFamily: 'var(--f-d)', fontWeight: 800, fontSize: '3.25rem', letterSpacing: '-.04em', color: 'var(--accent-text)', lineHeight: .95 }}>27%</div>
-          <Body style={{ marginTop: 10, fontSize: '1.0625rem' }}>{t('walkthroughDeck.slide02Card1', 'Ticketmaster fees on top of face value.')}</Body>
-        </StepCard>
-        <StepCard>
-          <div style={{ fontFamily: 'var(--f-d)', fontWeight: 800, fontSize: '3.25rem', letterSpacing: '-.04em', color: 'var(--role-fan)', lineHeight: .95 }}>$0.003</div>
-          <Body style={{ marginTop: 10, fontSize: '1.0625rem' }}>{t('walkthroughDeck.slide02Card2', 'Spotify per stream to the artist.')}</Body>
-        </StepCard>
-        <StepCard>
-          <div style={{ fontFamily: 'var(--f-d)', fontWeight: 800, fontSize: '3.25rem', letterSpacing: '-.04em', color: 'var(--role-venue)', lineHeight: .95 }}>0</div>
-          <Body style={{ marginTop: 10, fontSize: '1.0625rem' }}>{t('walkthroughDeck.slide02Card3', 'Transparency into where your money goes.')}</Body>
-        </StepCard>
+      <H size={60} style={{ marginTop: 26 }}>{t('publicListen.title', 'Listen before joining')}</H>
+      <Body style={{ fontSize: '1.3125rem', maxWidth: '58ch', marginTop: 22 }}>{t('publicListen.intro', 'Hear music shared by artists and find upcoming shows. No account or location required.')}</Body>
+      <div className="wt-actions">
+        <Link href="/listen-first" className="button">{t('publicListen.title', 'Listen before joining')}</Link>
+        <Link href="/find-music" className="button">{t('unifiedSearch.title', 'Find local music')}</Link>
+        <Link href="/register" className="button">{t('headerAuthLinks.joinFree', 'Join free')}</Link>
       </div>
     </section>
   );
@@ -319,7 +311,7 @@ function Slide04Hype() {
       <Num>{t('walkthroughDeck.slide04Num', '01 / 06 · FAN')}</Num>
       <H size={64} style={{ marginTop: 18 }}>{t('walkthroughDeck.slide04Title', 'A fan hypes a track.')}</H>
       <Body style={{ fontSize: '1.3125rem', maxWidth: '58ch', marginTop: 22 }}>
-        {t('walkthroughDeck.slide04Body', "Play a local artist and HYPE the music you support. A HYPE signals demand and resets after 24 hours per target.")}
+        {t('walkthroughDeck.slide04Body', "In Listen, play local or artist radio, or search for music. Expand the player for Up next, art, lyrics and available videos. HYPE signals demand for artists.")}
       </Body>
       <div style={{ marginTop: 40, display: 'flex', gap: 14, alignItems: 'center' }}>
         <HypeButton initialCount={1284} initiallyHyped={true} />
@@ -353,7 +345,7 @@ function Slide06Booking() {
       <Num>{t('walkthroughDeck.slide06Num', '03 / 06 · ARTIST')}</Num>
       <H size={64} style={{ marginTop: 18 }}>{t('walkthroughDeck.slide06Title', 'The offer becomes a show.')}</H>
       <Body style={{ fontSize: '1.3125rem', maxWidth: '58ch', marginTop: 22 }}>
-        {t('walkthroughDeck.slide06Body', "The venue sends an offer. The artist reviews it; the venue and every act sign the split before ticket sales.")}
+        {t('walkthroughDeck.slide06Body', "Create private event drafts and send offers. The artist reviews the offer; the venue and every act sign the split before ticket sales. Download signed copies and check delivery.")}
       </Body>
       <div style={{ marginTop: 40, maxWidth: 560 }}>
         <ListRow icon="venue" iconTint="var(--role-venue)" title={t('walkthroughDeck.slide06RowTitle', 'The Echo — Fri Jun 27')} subtitle={t('walkthroughDeck.slide06RowSubtitle', '300 cap · $18 · offer accepted')} />
@@ -391,7 +383,7 @@ function Slide08Referral() {
       <Num>{t('walkthroughDeck.slide08NumSharing', '05 / 06 · SHARING')}</Num>
       <H size={64} style={{ marginTop: 18 }}>{t('walkthroughDeck.slide08TitleCredited', 'Sharing is credited.')}</H>
       <Body style={{ fontSize: '1.3125rem', maxWidth: '58ch', marginTop: 22 }}>
-        {t('walkthroughDeck.slide08BodyTracks', "Share your personal HYPE link to invite someone to iHYPE. Eligible signup HYPE credit is capped daily; eligible ticket referrals may be recorded, never paid as commission. It is not a playlist or event link.")}
+        {t('walkthroughDeck.slide08BodyTracks', "In Me, share your personal HYPE link to invite someone to iHYPE. Eligible signup HYPE credit is capped daily; eligible ticket referrals may be recorded, never paid as commission. It is not a playlist or event link. Use Share on individual artist, venue or show pages for those links.")}
       </Body>
       <div style={{ marginTop: 40, display: 'flex', gap: 16 }}>
         <StatTile value={t('walkthroughDeck.slide08StatCreditedValue', 'Credited')} label={t('walkthroughDeck.slide08StatCredited', "Eligible referrals and ticket sales")} color="var(--role-fan)" />
@@ -406,9 +398,9 @@ function Slide09Payout() {
   return (
     <section style={{ ...SLIDE_STYLE, background: 'var(--bg)', padding: 88, flexDirection: 'column', justifyContent: 'center' }}>
       <Num>{t('walkthroughDeck.slide09Num', '06 / 06 · EVERYONE')}</Num>
-      <H size={60} style={{ marginTop: 18 }}>{t('walkthroughDeck.slide09Title', 'Paid out. Then the doors open.')}</H>
+      <H size={60} style={{ marginTop: 18 }}>{t('walkthroughDeck.slide09Title', 'Doors open. Then acts are paid.')}</H>
       <Body style={{ fontSize: '1.3125rem', maxWidth: '60ch', marginTop: 22 }}>
-        {t('walkthroughDeck.slide09BodyAgreement', "The venue pays each act directly under the signed agreement. Authorized door staff can prepare an offline list; admission is provisional until synced.")}
+        {t('walkthroughDeck.slide09BodyAgreement', "The venue pays each act directly under the signed agreement. Authorized door staff prepare the scanner while online; offline admission is provisional until synced.")}
       </Body>
       <div style={{ display: 'flex', gap: 16, marginTop: 40 }}>
         <StatTile value={t('walkthroughDeck.slide09SignedValue', 'Signed')} label={t('walkthroughDeck.slide09SignedLabel', 'Every act’s split, before sales')} color="var(--role-artist)" />
@@ -422,12 +414,12 @@ function Slide09Payout() {
 function Slide10Surfaces() {
   const { t } = useI18n();
   const surfaces = [
-    { key: 'web', title: t('walkthroughDeck.slide10SurfaceWebTitle', 'Web'), body: t('walkthroughDeck.slide10SurfaceWebBody', 'Marketing → role-aware home → shows → artist → radio') },
+    { key: 'web', title: t('walkthroughDeck.slide10SurfaceWebTitle', 'Web'), body: t('walkthroughDeck.slide10SurfaceWebBody', 'Listen before joining. The same account can restore its saved music queue paused; data-saving playback is optional in Settings.') },
     { key: 'mobile', title: t('walkthroughDeck.slide10SurfaceMobileTitle', 'Mobile'), body: t('walkthroughDeck.slide10SurfaceMobileBody', "Mobile web and installed app: Listen, Map, Tickets and Me.") },
-    { key: 'studio', title: t('walkthroughDeck.slide10SurfaceStudioTitle', 'Studio'), body: t('walkthroughDeck.slide10SurfaceStudioBody', 'Creator workbench, demand radar, payout receipts') },
-    { key: 'ticketing', title: t('walkthroughDeck.slide10SurfaceTicketingTitle', 'Ticketing'), body: t('walkthroughDeck.slide10SurfaceTicketingBody', '0%-fee checkout → QR pass') },
-    { key: 'designSystem', title: t('walkthroughDeck.slide10SurfaceDesignSystemTitle', "Advertising"), body: t('walkthroughDeck.slide10SurfaceDesignSystemBody', "Optional music ads, labeled delivery and campaign reports") },
-    { key: 'brand', title: t('walkthroughDeck.slide10SurfaceBrandTitle', 'Brand'), body: t('walkthroughDeck.slide10SurfaceBrandBodyNet', 'Ink navy, Bricolage Grotesque display, the 0% iHYPE promise') },
+    { key: 'studio', title: t('walkthroughDeck.slide10SurfaceStudioTitle', 'Studio'), body: t('walkthroughDeck.slide10SurfaceStudioBody', 'Me → Profiles: swipe Dashboard, About, Stats & analytics, Media, Tour / events, Page creator and artist Press kit. Edit the automatic site in preview; publish explicitly.') },
+    { key: 'ticketing', title: t('walkthroughDeck.slide10SurfaceTicketingTitle', 'Ticketing'), body: t('walkthroughDeck.slide10SurfaceTicketingBody', 'Save shows, open calendar files and keep QR tickets in Tickets. Prepare digital tickets online before the door.') },
+    { key: 'designSystem', title: t('walkthroughDeck.slide10SurfaceDesignSystemTitle', "Advertising"), body: t('walkthroughDeck.slide10SurfaceDesignSystemBody', "Optional paid music ads are labeled on radio. Review campaign status, delivery and billing reports.") },
+    { key: 'brand', title: t('walkthroughDeck.slide10SurfaceBrandTitle', 'Find shows'), body: t('walkthroughDeck.slide10SurfaceBrandBodyNet', 'Browse upcoming events on Map; use Tonight’s shows in your local scene when available. Location is optional.') },
   ];
   return (
     <section style={{ ...SLIDE_STYLE, background: 'var(--bg-2)', padding: 88, flexDirection: 'column', justifyContent: 'center' }}>
@@ -507,7 +499,12 @@ export function WalkthroughDeck() {
   }, []);
 
   useEffect(() => {
+    stageRef.current?.parentElement?.scrollTo({ top: 0 });
+  }, [index]);
+
+  useEffect(() => {
     function onKey(e: KeyboardEvent) {
+      if ((e.target as HTMLElement | null)?.closest('a, button, input, select, textarea')) return;
       if (e.key === 'ArrowRight' || e.key === ' ') { show(index + 1); e.preventDefault(); }
       if (e.key === 'ArrowLeft') { show(index - 1); e.preventDefault(); }
       if (e.key === 'Escape') { /* no-op; just prevent defaults */ }
@@ -524,9 +521,26 @@ export function WalkthroughDeck() {
         #wt-wrap { position: fixed; inset: 0; display: grid; place-items: center; overflow: hidden; z-index: 9999; background: var(--bg); }
         #wt-stage { width: 1280px; height: 720px; transform-origin: center; flex-shrink: 0; position: absolute; top: 50%; left: 50%; }
         #wt-nav { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 16px; z-index: 10000; }
-        #wt-nav button { width: 44px; height: 44px; border-radius: 999px; border: 1px solid var(--hair-160); background: var(--line); color: var(--ink); font-size: 1rem; cursor: pointer; display: grid; place-items: center; }
+        #wt-nav button { width: 48px; height: 48px; border-radius: 999px; border: 1px solid var(--hair-160); background: var(--line); color: var(--ink); font-size: 1rem; cursor: pointer; display: grid; place-items: center; }
         #wt-nav button:hover { background: var(--hair-120); }
         #wt-count { font-family: var(--f-m); font-size: 0.8125rem; letter-spacing: .14em; color: var(--ink-3); min-width: 64px; text-align: center; }
+        .wt-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+        .wt-actions a { display: inline-flex; min-height: 48px; align-items: center; justify-content: center; }
+        @media (max-width: 900px), (max-height: 600px) {
+          #wt-wrap { display: block; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 84px; }
+          #wt-stage { position: static !important; transform: none !important; width: 100%; height: auto; }
+          #wt-stage > section { position: static !important; width: 100% !important; height: auto !important; min-height: 0; padding: 24px !important; overflow: visible !important; flex-direction: column !important; gap: 16px !important; justify-content: flex-start !important; }
+          #wt-stage section h1, #wt-stage section h2 { font-size: clamp(1.75rem, 7vw, 2.75rem) !important; line-height: 1.15 !important; overflow-wrap: anywhere; margin-top: 16px !important; margin-bottom: 12px !important; }
+          #wt-stage section p { font-size: 1rem !important; line-height: 1.5 !important; max-width: none !important; }
+          #wt-stage section > div { max-width: 100% !important; min-width: 0; }
+          #wt-stage section > div[style*="grid-template-columns"] { grid-template-columns: minmax(0, 1fr) !important; gap: 12px !important; }
+          #wt-stage section > div[style*="display: flex"] { flex-wrap: wrap !important; gap: 12px !important; margin-top: 16px !important; }
+          #wt-stage section > div[style*="display: flex"] > div { min-width: 0 !important; flex: 1 1 100%; }
+          #wt-stage section > div[style*="font-size: 3.875rem"] { font-size: 1.5rem !important; }
+          #wt-stage button { min-height: 48px; }
+          #wt-stage .wt-actions { flex-direction: column; align-items: stretch !important; }
+          #wt-nav { bottom: 0; width: 100%; justify-content: center; padding: 12px; background: var(--bg); border-top: 1px solid var(--hair-100); }
+        }
         @media print {
           @page { size: 1280px 720px; margin: 0; }
           #wt-wrap { position: static; display: block; background: var(--bg); }

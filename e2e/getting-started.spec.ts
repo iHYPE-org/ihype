@@ -36,7 +36,7 @@ test('an artist gets their setup steps, including their owned page verification'
   const dialog = page.getByRole('dialog', { name: 'Get your artist page ready' });
   await expect(dialog).toBeVisible();
   const steps = dialog.locator('.mmm-guide-step');
-  await expect(steps).toHaveCount(5);
+  await expect(steps).toHaveCount(6);
   await expect(steps.first()).toHaveAttribute('href', /\/app\/me\/profiles\?profile=.+&editor=about/);
   await expect(steps.nth(1)).toHaveAttribute('href', /\/verify\?profileId=.+/);
   await expect(steps.nth(2)).toHaveAttribute('href', /editor=media/);
@@ -71,7 +71,7 @@ test('a venue gets its own steps, Stripe among them', async ({ context, page }) 
   await page.goto('/app/map?guide=1');
   const dialog = page.getByRole('dialog', { name: 'Get your venue ready' });
   await expect(dialog).toBeVisible();
-  await expect(dialog.locator('.mmm-guide-step')).toHaveCount(6);
+  await expect(dialog.locator('.mmm-guide-step')).toHaveCount(7);
   await expect(dialog.getByRole('link', { name: /Set up Stripe/ })).toHaveAttribute('href', '/app/me/payouts?tab=settings');
   await expect(dialog.getByRole('link', { name: /Publish your first event/ })).toContainText('assign door staff for that event');
   await page.keyboard.press('Escape');
@@ -86,8 +86,10 @@ test('a fan gets the tour, and ME → Info reopens it', async ({ context, page }
   await row.click();
   const dialog = page.getByRole('dialog', { name: 'How iHYPE works' });
   await expect(dialog).toBeVisible();
-  await expect(dialog.locator('.mmm-guide-step')).toHaveCount(6);
-  await expect(dialog.getByRole('link', { name: /Find music/ })).toContainText('Data-saving playback');
+  await expect(dialog.locator('.mmm-guide-step')).toHaveCount(7);
+  await expect(dialog.getByRole('link', { name: /Find music/ })).toContainText('Data-saving');
+  await expect(dialog.getByRole('link', { name: /Find music/ })).toContainText('Up next');
+  await expect(dialog.getByRole('link', { name: /Invite friends with your HYPE link/ })).toContainText('not a content link');
   await expect(dialog.getByRole('link', { name: /Find shows near you/ })).toContainText('location is optional');
   await expect(dialog.getByRole('link', { name: /Keep your tickets here/ })).toContainText('download your ticket while online');
 });
@@ -105,7 +107,7 @@ test('an advertiser without a creator page gets their own guide from the account
   await expect(dialog.getByRole('link', { name: /Read the terms and privacy policy/ })).toHaveAttribute('href', '/info?tab=terms');
   // Neither step purchases a campaign or bypasses the dashboard's native gate.
   await expect(dialog.getByRole('link', { name: /Manage your campaigns/ })).toHaveAttribute('href', '/app/me/advertising');
-  await expect(dialog.getByRole('link', { name: /Manage your campaigns/ })).toContainText('Advertisements are labeled');
+  await expect(dialog.getByRole('link', { name: /Manage your campaigns/ })).toContainText('Radio ads are labeled');
   await dialog.getByRole('link', { name: /Manage your campaigns/ }).click();
   await expect(page).toHaveURL(/\/app\/me\/advertising$/);
   await expect(page.getByRole('heading', { name: 'Guide Test Sponsor' })).toBeVisible();
@@ -151,6 +153,57 @@ test('mixed roles share one mobile guide and each verification points to the own
   await expect(close).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
+});
+
+test('updated role guide keeps real workspace, draft and invite destinations at phone text sizes', async ({ context, page }) => {
+  const seeded = await applySessionCookie(context, `e2e-guide-current-${Date.now()}@ihype.org`, {
+    profiles: [{ type: 'ARTIST', name: 'Guide Current Artist', verified: true }, { type: 'VENUE', name: 'Guide Current Venue', verified: true }],
+    advertiser: { companyName: 'Guide Current Advertiser' },
+  });
+  await context.addInitScript(() => localStorage.setItem('ihype_cookie_consent', 'accepted'));
+  for (const width of [320, 393]) {
+    await page.setViewportSize({ width, height: 852 });
+    await page.goto('/app/me?guide=1');
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await page.evaluate(() => document.documentElement.classList.add('a11y-large-text'));
+    const chooser = dialog.getByLabel('Guide for');
+    for (const role of ['ARTIST', 'VENUE', 'ADVERTISER', 'FAN']) {
+      await chooser.selectOption(role);
+      const steps = dialog.locator('.mmm-guide-step');
+      const fit = await dialog.evaluate(el => ({ overflow: el.scrollWidth - el.clientWidth, width: el.getBoundingClientRect().width }));
+      expect(fit.overflow).toBeLessThanOrEqual(1);
+      expect(fit.width).toBeLessThanOrEqual(width);
+      for (const step of await steps.all()) {
+        const box = await step.boundingBox();
+        expect(box!.height).toBeGreaterThanOrEqual(44);
+        expect(box!.width).toBeGreaterThanOrEqual(44);
+      }
+      if (role === 'ARTIST' || role === 'VENUE') {
+        const profile = seeded.profiles.find(p => p.type === role)!;
+        const workspace = dialog.getByRole('link', { name: /Explore your profile workspace/ });
+        await expect(workspace).toContainText('Dashboard');
+        await expect(workspace).toContainText('Page creator');
+        await expect(workspace).toHaveAttribute('href', `/app/me/profiles?profile=${profile.id}&workspace=dashboard`);
+        if (role === 'ARTIST') await expect(workspace).toContainText('Press kit');
+        else await expect(workspace).not.toContainText('Press kit');
+        const event = dialog.getByRole('link', { name: role === 'ARTIST' ? /Add a show/ : /Publish your first event/ });
+        await expect(event).toContainText('Private drafts stay separate.');
+        await expect(event).toHaveAttribute('href', `/app/me/events/new?${role.toLowerCase()}=${profile.id}`);
+        await expect(dialog.getByRole('link', { name: /Add a photo|Add your logo/ })).toContainText('explicitly publish');
+        if (role === 'VENUE') await expect(event).toContainText('offline list');
+      } else if (role === 'FAN') {
+        await expect(dialog.getByRole('link', { name: /Find music/ })).toContainText('restored playback stays paused');
+        await expect(dialog.getByRole('link', { name: /Find shows near you/ })).toContainText('Tonight’s shows');
+        await expect(dialog.getByRole('link', { name: /Invite friends with your HYPE link/ })).toHaveAttribute('href', '/app/me?section=profiles');
+      } else await expect(dialog.getByRole('link', { name: /Manage your campaigns/ })).toContainText('Buying a campaign is optional.');
+    }
+    await chooser.selectOption('VENUE');
+    await dialog.getByRole('link', { name: /Explore your profile workspace/ }).click();
+    const venue = seeded.profiles.find(p => p.type === 'VENUE')!;
+    await expect(page).toHaveURL(new RegExp(`/app/me/profiles\\?profile=${venue.id}&workspace=dashboard`));
+    await expect(page.locator(`.creator-workspace-panel[data-profile-id="${venue.id}"][data-workspace="dashboard"]`)).toBeVisible();
+  }
 });
 
 test('automatic display and dismissal are scoped to each account on a shared browser', async ({ context, page }) => {

@@ -49,14 +49,17 @@ export type GuideStepId =
   | 'artist-track'
   | 'artist-payouts'
   | 'artist-show'
+  | 'artist-workspace'
   | 'venue-about'
   | 'venue-details'
   | 'venue-payouts'
   | 'venue-event'
   | 'venue-demand'
+  | 'venue-workspace'
   | 'fan-listen'
   | 'fan-map'
   | 'fan-hype'
+  | 'fan-share'
   | 'fan-tickets'
   | 'fan-quiz'
   | 'fan-experience';
@@ -105,6 +108,7 @@ export function buildGuide(summary: GuideSummary): Guide {
         { id: 'fan-listen', href: '/app/music/discover', done: null },
         { id: 'fan-map', href: '/app/map?layer=events', done: null },
         { id: 'fan-hype', href: '/app/music/charts', done: null },
+        { id: 'fan-share', href: '/app/me?section=profiles', done: null },
         { id: 'fan-tickets', href: '/app/tickets', done: null },
         { id: 'fan-quiz', href: '/app/music-quiz', done: null },
         { id: 'fan-experience', href: '/app/me/settings/experience', done: null },
@@ -132,8 +136,9 @@ export function buildGuide(summary: GuideSummary): Guide {
         verification,
         { id: 'venue-details', href: editorHref(profile.id, 'eventinfo'), done: summary.hasVenueDetails },
         { id: 'venue-payouts', href: '/app/me/payouts?tab=settings', done: summary.payoutsReady },
-        { id: 'venue-event', href: '/app/me/events/new', done: hasShows },
+        { id: 'venue-event', href: `/app/me/events/new?venue=${encodeURIComponent(profile.id)}`, done: hasShows },
         { id: 'venue-demand', href: '/app/me/booking', done: null },
+        { id: 'venue-workspace', href: `/app/me/profiles?profile=${encodeURIComponent(profile.id)}&workspace=dashboard`, done: null },
       ],
     };
   }
@@ -146,7 +151,8 @@ export function buildGuide(summary: GuideSummary): Guide {
       verification,
       { id: 'artist-track', href: editorHref(profile.id, 'media'), done: hasTracks },
       { id: 'artist-payouts', href: '/app/me/payouts?tab=settings', done: summary.payoutMethodSet },
-      { id: 'artist-show', href: '/app/me/events/new', done: hasShows },
+      { id: 'artist-show', href: `/app/me/events/new?artist=${encodeURIComponent(profile.id)}`, done: hasShows },
+      { id: 'artist-workspace', href: `/app/me/profiles?profile=${encodeURIComponent(profile.id)}&workspace=dashboard`, done: null },
     ],
   };
 }
