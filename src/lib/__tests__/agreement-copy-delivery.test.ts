@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const f = vi.hoisted(() => ({ find: vi.fn(), user: vi.fn(), send: vi.fn() }));
 vi.mock('@/lib/db', () => ({ db: { showSplitAgreement: { findUnique: f.find }, user: { findUnique: f.user } } }));
@@ -5,7 +6,7 @@ vi.mock('@/lib/mailer', () => ({ sendGenericEmail: f.send, isEmailDeliveryConfig
 import { agreementCopyJobs, deliverAgreementCopy, signedAgreementText, AgreementCopyNeedsReview } from '@/lib/split-agreement-copy';
 
 const agreement = {
-  id: 'agreement1', text: 'Immutable terms 音楽', textHash: 'a'.repeat(64), version: 'v1', guarantorName: null,
+  id: 'agreement1', text: 'Immutable terms 音楽', textHash: createHash('sha256').update('Immutable terms 音楽').digest('hex'), version: 'v1', guarantorName: null,
   venueSignerName: 'Venue Signer', venueSignerUserId: 'venue', artistSignerName: '演奏者', artistSignerUserId: 'artist',
   venueSignedAt: new Date('2026-12-25'), artistSignedAt: new Date('2026-12-26'), venueConsentAt: new Date('2026-12-25'), artistConsentAt: new Date('2026-12-26'), supersededAt: null,
 };
@@ -29,6 +30,7 @@ describe('completed agreement delivery', () => {
     const sent = f.send.mock.calls[0][0];
     expect(sent.to).toBe('artist@example.test');
     expect(sent.idempotencyKey).toBe(key);
+    expect(sent.agreementAuditReference).toBe('agreement/agreement1/ARTIST');
     expect(sent.attachments).toHaveLength(2);
     expect(Buffer.from(sent.attachments[1].content,'base64').toString('utf8')).toBe(signedAgreementText(agreement));
     expect(Buffer.from(sent.attachments[1].content,'base64').toString('utf8')).toContain('演奏者');
@@ -47,6 +49,11 @@ describe('completed agreement delivery', () => {
       await expect(deliverAgreementCopy('agreement1', 'artist@example.test', 'ARTIST', 'key')).rejects.toBeInstanceOf(AgreementCopyNeedsReview);
     }
     await expect(deliverAgreementCopy('agreement1', 'external@example.test', 'IHYPE', 'key')).rejects.toBeInstanceOf(AgreementCopyNeedsReview);
+    expect(f.send).not.toHaveBeenCalled();
+  });
+  it('refuses a corrupted signed record before any provider request', async () => {
+    f.find.mockResolvedValue({ ...agreement, text: 'tampered terms' });
+    await expect(deliverAgreementCopy('agreement1', 'admin@ihype.org', 'IHYPE', 'key')).rejects.toBeInstanceOf(AgreementCopyNeedsReview);
     expect(f.send).not.toHaveBeenCalled();
   });
   it('never treats logger-only mode as provider acceptance and does not silently backfill historical signatures', async () => {

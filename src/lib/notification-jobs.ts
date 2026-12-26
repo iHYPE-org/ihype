@@ -139,7 +139,7 @@ export async function processNotificationJobs(limit = 10) {
       });
       log.error(
         '[notification-jobs]',
-        job.type === 'SIGNED_AGREEMENT_COPY' ? new Error('Agreement copy delivery requires retry or review.') : error instanceof Error ? error : { error: String(error) },
+        job.type === 'SIGNED_AGREEMENT_COPY' ? { agreementId: job.entityId, jobId: job.id, recipientKind: job.recipientKind, terminal } : error instanceof Error ? error : { error: String(error) },
         `${job.type} delivery failed (attempt ${attempts}/${MAX_ATTEMPTS})`,
       );
       failed += 1;

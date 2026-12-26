@@ -7,7 +7,7 @@ import { db } from '@/lib/db';
 import { escapeHtml } from '@/lib/html-escape';
 import { ADMIN_ALERT_ADDRESS } from '@/lib/env';
 import { isEmailDeliveryConfigured, sendGenericEmail } from '@/lib/mailer';
-import { signatureBlock } from '@/lib/split-agreement';
+import { hashAgreementText, signatureBlock } from '@/lib/split-agreement';
 import { bytesToBase64, renderTextPdf } from '@/lib/text-pdf';
 
 export type AgreementRecord = {
@@ -89,6 +89,7 @@ export async function deliverAgreementCopy(agreementId: string, recipientEmail: 
     if (!signer || signer.emailBounced || verifiedAgreementAddress(signer) !== recipientEmail) throw new AgreementCopyNeedsReview('Verified signer contact unavailable; review required.');
   }
   if (!agreement.venueConsentAt || !agreement.artistConsentAt) throw new AgreementCopyNeedsReview('Explicit signature consent not recorded.');
+  if (await hashAgreementText(agreement.text) !== agreement.textHash) throw new AgreementCopyNeedsReview('Signed terms failed integrity verification.');
   const original = { ...agreement, supersededAt: null };
   const pdf = agreementPdf(original);
   const utf8 = new TextEncoder().encode(signedAgreementText(original));
@@ -99,7 +100,7 @@ export async function deliverAgreementCopy(agreementId: string, recipientEmail: 
     subject: 'Completed iHYPE venue and artist agreement',
     text: 'Both parties have electronically signed the agreement. The UTF-8 text attachment is the exact signed record; the PDF is a reading copy and may not display every character. Keep both for your records. SHA-256 of the signed terms: ' + agreement.textHash,
     html: '<p>Both parties have electronically signed the agreement. The UTF-8 text attachment is the exact signed record; the PDF is a reading copy and may not display every character. Keep both for your records.</p><p>SHA-256 of the signed terms: ' + escapeHtml(agreement.textHash) + '</p>',
-    deliveryType: 'split_agreement_signed', idempotencyKey: dedupeKey,
+    deliveryType: 'split_agreement_signed', idempotencyKey: dedupeKey, agreementAuditReference: `agreement/${agreementId}/${recipientKind}`,
     attachments: [{ filename: `split-agreement-${agreement.id}.pdf`, content: bytesToBase64(pdf) }, { filename: `split-agreement-${agreement.id}.txt`, content: bytesToBase64(utf8) }],
   });
   if (result.mode !== 'resend' && result.mode !== 'sink') throw new Error('No actual email provider accepted the copy.');
