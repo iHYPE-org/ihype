@@ -10,6 +10,8 @@ export async function chooseCreatorWorkspace(page: Page, name: string, id: strin
     await center.press('ArrowRight');
     await expect(center).not.toHaveText(before);
     await expect(center).toHaveAttribute('aria-selected', 'true');
+    // Route-driven changes must finish before advancing another lane.
+    await expect(page.locator('.creator-workspace-panel:visible')).toHaveCount(1);
   }
   await expect(center).toHaveText(name);
   await expect(page.locator('.creator-workspace-panel')).toHaveAttribute('data-workspace', id);

@@ -213,8 +213,6 @@ export function PagesHome({
     if (id === (selectedPageId ?? data?.myProfiles[0]?.id)) return;
     if (editorDirty && !window.confirm(t('pagesHome.discardEdits', 'You have unsaved changes. Switch pages and discard them?'))) return;
     setEditorDirty(false);
-    setSelectedPageId(id);
-    setWorkspace('dashboard');
     router.push(`/app/me/profiles?profile=${encodeURIComponent(id)}&workspace=dashboard`, { scroll: false });
   }
   const [data, setData] = useState<PagesData | null>(null);
@@ -378,7 +376,6 @@ export function PagesHome({
   const activeWorkspace = workspaceItems.some(item => item.href === workspace) ? workspace : 'dashboard';
   function chooseWorkspace(value: string) {
     if (!selectedProfile || !workspaceItems.some(item => item.href === value)) return;
-    setWorkspace(value);
     router.push(`/app/me/profiles?profile=${encodeURIComponent(selectedProfile.id)}&workspace=${value}`, { scroll: false });
   }
   const workspaceDigest = workspaceItems.map(item => `${item.href}${item.text}`).join('');
@@ -510,9 +507,9 @@ export function PagesHome({
                     <Link href={profileRoute(selectedProfile.type, selectedProfile.slug)} title={t('pagesHome.viewAsVisitor', 'View as visitor')} aria-label={t('pagesHome.viewAsVisitor', 'View as visitor')} onClick={event => { if (editorDirty && !window.confirm(t('pagesHome.discardEdits', 'You have unsaved changes. Switch pages and discard them?'))) event.preventDefault(); }}><span aria-hidden="true">↗</span></Link>
                   </div>
                   <p className="creator-workspace-verification">{selectedProfile.verificationStatus === 'VERIFIED' ? t('payoutSettingsPanel.verified', 'Verified') : t('pagesHome.notVerified', 'Not verified')}</p>
-                  <div className="creator-workspace-panel" role="region" data-workspace={activeWorkspace} aria-label={workspaceItems.find(item => item.href === activeWorkspace)?.text}>
-                    <PageEditor initialSection={initialEditorSection} key={selectedProfile.id} profileId={selectedProfile.id} workspace={activeWorkspace} onWorkspaceChange={chooseWorkspace} onDirtyChange={setEditorDirty} />
-                    {['dashboard', 'stats', 'tour'].includes(activeWorkspace) && <PageRoleModules key={selectedProfile.id} color={TYPE_COLOR[selectedProfile.type] ?? 'var(--accent)'} initialTool={initialTool} profile={selectedProfile} workspace={activeWorkspace} />}
+                  <div className="creator-workspace-panel" role="region" data-profile-id={selectedProfile.id} data-workspace={activeWorkspace} aria-label={workspaceItems.find(item => item.href === activeWorkspace)?.text}>
+                    <PageEditor initialSection={initialEditorSection} key={`editor:${selectedProfile.id}`} profileId={selectedProfile.id} workspace={activeWorkspace} onWorkspaceChange={chooseWorkspace} onDirtyChange={setEditorDirty} />
+                    {['dashboard', 'stats', 'tour'].includes(activeWorkspace) && <PageRoleModules key={`toolkit:${selectedProfile.id}`} color={TYPE_COLOR[selectedProfile.type] ?? 'var(--accent)'} initialTool={initialTool} profile={selectedProfile} workspace={activeWorkspace} />}
                     {activeWorkspace === 'page' && <Link href={`/app/me/sites/${encodeURIComponent(selectedProfile.id)}`} className="creator-workspace-page-link" onClick={event => { if (editorDirty && !window.confirm(t('pagesHome.discardEdits', 'You have unsaved changes. Switch pages and discard them?'))) event.preventDefault(); }}>{t('siteDraw.builder', 'Page builder')} <span aria-hidden="true">↗</span></Link>}
                     {activeWorkspace === 'dashboard' && <details className="profile-editor-panel"><summary>{t('pagesHome.tabstripAriaLabel', 'Pages sections')}</summary>
                       <div className="creator-workspace-links"><button type="button" onClick={() => selectStation.current('search')}>{pagesTabLabel(t, 'Search')}</button><button type="button" onClick={() => selectStation.current('network')}>{pagesTabLabel(t, 'Network')}</button></div>
@@ -601,11 +598,11 @@ export function PagesHome({
 
               {selectedProfile && <div ref={editorRef}>
                 <div className="mmm-profiles-eyebrow">{t('pagesHome.editingLabel', 'EDITING')} · {selectedProfile.name}</div>
-                <PageEditor initialSection={initialEditorSection} key={selectedProfile.id} profileId={selectedProfile.id} onDirtyChange={setEditorDirty} />
+                <PageEditor initialSection={initialEditorSection} key={`editor:${selectedProfile.id}`} profileId={selectedProfile.id} onDirtyChange={setEditorDirty} />
               </div>}
               {selectedProfile && (
                 <PageRoleModules
-                  key={selectedProfile.id}
+                  key={`toolkit:${selectedProfile.id}`}
                   color={TYPE_COLOR[selectedProfile.type] ?? 'var(--accent)'}
                   initialTool={initialTool}
                   profile={selectedProfile}

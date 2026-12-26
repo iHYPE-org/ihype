@@ -102,6 +102,12 @@ for (const width of [320, 393]) {
     // Switch inside My Pages rather than manually setting a URL. The keyed
     // editor must clear the old profile's state, including published links.
     await page.getByLabel('Choose profile').selectOption(venue.id);
+    await expect.poll(() => new URL(page.url()).searchParams.get('profile')).toBe(venue.id);
+    await expect(page.locator('.creator-workspace-panel:visible')).toHaveCount(1);
+    await expect(page.locator('.creator-workspace-panel:visible')).toHaveAttribute('data-profile-id', venue.id);
+    await expect(canvas).toHaveCount(1);
+    await expect(readiness).toHaveCount(1);
+    await expect(canvas.locator('.creator-workspace-metrics')).toHaveCount(1);
     await expect(page.getByLabel('Choose profile')).toHaveValue(venue.id);
     await expect(page.locator('.creator-workspace-panel')).toHaveAttribute('data-workspace', 'dashboard');
     await expect(readiness).not.toHaveAttribute('open', '');
@@ -144,6 +150,12 @@ for (const width of [320, 393]) {
         await visitor.reload();
         await expect(visitor.locator('.ih-site:visible')).toHaveCount(0);
         await page.getByLabel('Choose profile').selectOption(artist.id);
+        await expect.poll(() => new URL(page.url()).searchParams.get('profile')).toBe(artist.id);
+        await expect(page.locator('.creator-workspace-panel:visible')).toHaveCount(1);
+        await expect(page.locator('.creator-workspace-panel:visible')).toHaveAttribute('data-profile-id', artist.id);
+        await expect(canvas).toHaveCount(1);
+        await expect(readiness).toHaveCount(1);
+        await expect(canvas.locator('.creator-workspace-metrics')).toHaveCount(1);
         await expect(page.getByLabel('Choose profile')).toHaveValue(artist.id);
         await expect(page.locator('.creator-workspace-panel')).toHaveAttribute('data-workspace', 'dashboard');
         await readiness.locator('summary').press('Enter');
