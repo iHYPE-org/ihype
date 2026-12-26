@@ -1,6 +1,6 @@
 /* One-page site builder uses Music · Map · Me primitives and tokens. */
-.ih-builder { max-width: 1180px; margin: 0 auto; padding: 16px clamp(12px, 3vw, 28px) 48px; color: var(--ink); }
-.ih-builder-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.ih-builder { max-width: 1180px; margin: 0 auto; padding: 8px clamp(12px, 3vw, 28px) 48px; color: var(--ink); }
+.ih-builder-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
 .ih-builder-head h1:not(.sr-only) { flex: 1; min-width: 0; font-size: clamp(1.25rem, 4vw, 1.7rem); margin: 0; line-height: 1.2; overflow-wrap: anywhere; }
 .ih-builder-head .ih-builder-secondary { min-width: 48px; min-height: 48px; padding: 8px; margin-inline-start: auto; }
 .ih-builder h2, .ih-builder h3 { margin: 0; }
@@ -93,11 +93,11 @@
   position: sticky;
   top: 0;
   z-index: 3;
-  padding: 8px 12px;
+  padding: 4px 8px;
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: 12px;
-  margin-block-end: 12px;
+  margin-block-end: 8px;
 }
 .ih-builder-status { margin: 0 0 8px; font-size: .94rem; }
 .ih-builder-publish-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -144,6 +144,7 @@
 .ih-builder-background textarea { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; }
 
 .ih-builder-profile-picker { flex: 1; min-width: 0; }
+.ih-builder .ih-builder-profile-picker select { padding: 8px; min-height: 48px; }
 .ih-builder-mode-hint { flex-basis: 100%; min-width: 0; }
 .ih-builder-mode-hint { margin: 0; color: var(--ink-a65); font-size: .9375rem; }
 .ih-builder[data-view-mode="user"] > :not(.ih-builder-mode-selector):not(.ih-builder-visitor-preview):not(.ih-builder-publishing):not(.ih-builder-review) { display: none; }
@@ -209,7 +210,7 @@
   .ih-builder-publishing { position: static; scroll-margin-top: 8rem; }
 }
 
-.ih-builder-mode-selector { display: grid; gap: 8px; margin-block-end: 8px; min-width: 0; }
+.ih-builder-mode-selector { display: grid; gap: 8px; margin-block-end: 4px; min-width: 0; }
 .ih-builder-mode-selector .fan-entry-subnav { padding: 0; }
 .ih-builder-mode-selector .fan-entry-subnav button { width: 100%; border: 0; padding: 4px; min-height: 48px; font-size: .9375rem; background: transparent; white-space: normal; }
 .ih-builder-mode-selector .fan-entry-subnav button span { white-space: normal; overflow-wrap: anywhere; overflow: visible; }
