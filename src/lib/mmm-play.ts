@@ -15,6 +15,7 @@
  * can be tested without a DOM or a network.
  */
 import type { MediaTrack } from '@/components/GlobalMediaPlayer';
+import { readRadioSource } from '@/lib/radio-source';
 
 /** The common shape of a playable row across the MUSIC endpoints. */
 export type PlayableRow = {
@@ -51,6 +52,7 @@ export type PlayableRow = {
   loudnessLufs?: number | null;
   /** True peak, which is what bounds a boost. Absent means never boost. */
   truePeakDbtp?: number | null;
+  radioSource?: unknown;
 };
 
 /**
@@ -90,6 +92,7 @@ export function toQueue(rows: readonly PlayableRow[]): MediaTrack[] {
     const adClipId = row.adClipId ?? null;
     queue.push({
       id,
+      radioSource: readRadioSource(row.radioSource),
       /* An ad is not media anyone listened to, so it carries no `mediaId` —
          that field is what gates the listen write in the player. */
       mediaId: adClipId ? null : id,

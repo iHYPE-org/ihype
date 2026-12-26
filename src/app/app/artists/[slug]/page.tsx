@@ -28,6 +28,7 @@ import { ProfileCounters, ProfileRow } from '@/components/profile/ProfileRow';
 import { formatShowClock, formatTicketPrice, showRowTrail, type RowTrail } from '@/lib/show-row';
 import { TrackUploadPanel } from '@/components/TrackUploadPanel';
 import { ReleasePlayButton } from '@/components/profile/ReleasePlayButton';
+import { ArtistRadioButton } from '@/components/profile/ArtistRadioButton';
 import { ArtistRequestForm } from '@/components/ArtistRequestForm';
 
 export const dynamic = 'force-dynamic';
@@ -369,6 +370,7 @@ export default async function MmmArtistPage({
             ownerActions={isOwner ? { editHref: `/app/me/profiles?profile=${profile.id}`, editLabel: t('pagesHome.editPage', 'Edit page'), analyticsHref: `/app/me/artists/${profile.slug}/analytics`, analyticsLabel: t('pageRoleModules.analyticsTitle', 'Analytics') } : undefined}
           >
             {firstPlayable && <ReleasePlayButton label={firstPlayable.title} rows={playableRows} track={firstPlayable} variant="hero" />}
+            {firstPlayable && profile.discoverable && profile.verificationStatus === 'VERIFIED' && <ArtistRadioButton slug={profile.slug} />}
           </ProfileQuickActions>
 
           {(profile.headline || profile.bio) && (

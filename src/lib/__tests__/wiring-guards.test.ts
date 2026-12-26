@@ -265,6 +265,7 @@ describe('public media listings share one release rule', () => {
     'src/app/api/profile/[slug]/route.ts',
     'src/app/api/public-media/[hexId]/route.ts',
     'src/app/api/radio/route.ts',
+    'src/app/api/radio/artist/route.ts',
     'src/app/api/recommend/route.ts',
     'src/app/api/search/route.ts',
     'src/app/api/shows/[showId]/media/[hexId]/route.ts',

@@ -8,6 +8,7 @@ import { ReportButton } from '@/components/ReportButton';
 import { MmmMissing } from '@/components/mmm/MmmMissing';
 import { MmmPlayHere } from '@/components/mmm/MmmPlayHere';
 import { ReleasePlayButton } from '@/components/profile/ReleasePlayButton';
+import { ArtistRadioButton } from '@/components/profile/ArtistRadioButton';
 import { PublicShareButton } from '@/components/PublicShareButton';
 import { publicTrackSharePaths } from '@/lib/public-share-targets';
 import { releasedMediaWhere } from '@/lib/media-release';
@@ -159,6 +160,7 @@ export default async function MmmTrackPage({ params }: { params: Promise<{ hexId
             press over silence (row 435). A track with no stored audio gets no
             key rather than a dead one. */}
         <ReleasePlayButton label={asset.title} rows={[playable]} track={playable} />
+        {asset.storageUrl && asset.profile.type === 'ARTIST' && asset.profile.discoverable && asset.profile.verificationStatus === 'VERIFIED' && <ArtistRadioButton slug={asset.profile.slug} track={asset.hexId} />}
         <PublicShareButton path={trackSharePaths.get(asset.hexId) ?? null} title={asset.title} />
         {/* Hype is profile-level in the schema — there is no per-track hype
             anywhere — so this hypes the artist, and the label says artist. The
