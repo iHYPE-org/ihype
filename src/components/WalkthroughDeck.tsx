@@ -246,7 +246,7 @@ function Slide01Cover() {
       <div style={{ position: 'relative' }}><Logo size="lg" /></div>
       <div style={{ position: 'relative' }}>
         <Kick>{t('walkthroughDeck.slide01Kick', 'Product walkthrough')}</Kick>
-        <h1 style={{ fontFamily: 'var(--f-d)', fontWeight: 800, letterSpacing: '-.04em', color: 'var(--ink)', lineHeight: .95, margin: '22px 0 0', fontSize: '5.75rem' }}>{t('walkthroughDeck.slide01TitleLine1', 'One loop.')}<br />{t('walkthroughDeck.slide01TitleLine2', 'Four roles.')}<br />{t('walkthroughDeck.slide01TitleLine3', 'Zero fees.')}</h1>
+        <h1 style={{ fontFamily: 'var(--f-d)', fontWeight: 800, letterSpacing: '-.04em', color: 'var(--ink)', lineHeight: .95, margin: '22px 0 0', fontSize: '5.75rem' }}>{t('walkthroughDeck.slide01TitleLine1', 'One loop.')}<br />{t('walkthroughDeck.slide01TitleLine2', 'Four roles.')}<br />{t('walkthroughDeck.slide01TitleLine3', "No iHYPE ticket fee.")}</h1>
         <Body style={{ fontSize: '1.4375rem', maxWidth: '60ch', marginTop: 26 }}>
           {t('walkthroughDeck.slide01Body', 'How a single hype turns into a booked show, a sold ticket, a paid artist, and a fan who got in early — with iHYPE taking nothing.')}
         </Body>
@@ -306,7 +306,7 @@ function Slide03Loop() {
         ))}
       </div>
       <Body style={{ fontSize: '1.25rem', marginTop: 40, maxWidth: '62ch' }}>
-        {t('walkthroughDeck.slide03Body', 'The next slides walk one show through the whole loop — Midnight Echo at The Echo.')}
+        {t('walkthroughDeck.slide03Body', "The next slides use an illustrative show, Midnight Echo at The Echo, to explain the process.")}
       </Body>
     </section>
   );
@@ -319,11 +319,11 @@ function Slide04Hype() {
       <Num>{t('walkthroughDeck.slide04Num', '01 / 06 · FAN')}</Num>
       <H size={64} style={{ marginTop: 18 }}>{t('walkthroughDeck.slide04Title', 'A fan hypes a track.')}</H>
       <Body style={{ fontSize: '1.3125rem', maxWidth: '58ch', marginTop: 22 }}>
-        {t('walkthroughDeck.slide04Body', "In Seeds, swiping right on Midnight Echo spends one of five weekly hypes. Hype is scarce, so it's a real signal — not a free like.")}
+        {t('walkthroughDeck.slide04Body', "Play a local artist and HYPE the music you support. A HYPE signals demand and resets after 24 hours per target.")}
       </Body>
       <div style={{ marginTop: 40, display: 'flex', gap: 14, alignItems: 'center' }}>
         <HypeButton initialCount={1284} initiallyHyped={true} />
-        <Body style={{ fontSize: '1.125rem' }}>{t('walkthroughDeck.slide04Caption', 'scarce by design · 5 per week')}</Body>
+        <Body style={{ fontSize: '1.125rem' }}>{t('walkthroughDeck.slide04Caption', "One HYPE per target per 24 hours")}</Body>
       </div>
     </section>
   );
@@ -353,7 +353,7 @@ function Slide06Booking() {
       <Num>{t('walkthroughDeck.slide06Num', '03 / 06 · ARTIST')}</Num>
       <H size={64} style={{ marginTop: 18 }}>{t('walkthroughDeck.slide06Title', 'The offer becomes a show.')}</H>
       <Body style={{ fontSize: '1.3125rem', maxWidth: '58ch', marginTop: 22 }}>
-        {t('walkthroughDeck.slide06Body', "The venue sends a booking offer; it lands in the artist's inbox. One tap to accept turns it into a live, on-sale show.")}
+        {t('walkthroughDeck.slide06Body', "The venue sends an offer. The artist reviews it; the venue and every act sign the split before ticket sales.")}
       </Body>
       <div style={{ marginTop: 40, maxWidth: 560 }}>
         <ListRow icon="venue" iconTint="var(--role-venue)" title={t('walkthroughDeck.slide06RowTitle', 'The Echo — Fri Jun 27')} subtitle={t('walkthroughDeck.slide06RowSubtitle', '300 cap · $18 · offer accepted')} />
@@ -370,7 +370,7 @@ function Slide07Ticket() {
         <Num>{t('walkthroughDeck.slide07Num', '04 / 06 · FAN')}</Num>
         <H size={60} style={{ marginTop: 18 }}>{t('walkthroughDeck.slide07Title', 'A ticket, at face value.')}</H>
         <Body style={{ fontSize: '1.3125rem', maxWidth: '46ch', marginTop: 22 }}>
-          {t('walkthroughDeck.slide07BodyVenueSells', '$18 is $18, plus tax. Zero service fees. The venue sells the ticket, and pays every act under the split that act signed.')}
+          {t('walkthroughDeck.slide07BodyVenueSells', "The venue sets the ticket price; sales tax may apply. iHYPE charges no platform fee and takes no share. Payment processing costs still apply to the venue; a ticket transfer can have a processor fee.")}
         </Body>
         {/* No split bar since 2026-09-27 (DESIGN_SYNC row 528): there is no
             fixed split to draw — each act's percentage is its own signed
@@ -391,10 +391,10 @@ function Slide08Referral() {
       <Num>{t('walkthroughDeck.slide08NumSharing', '05 / 06 · SHARING')}</Num>
       <H size={64} style={{ marginTop: 18 }}>{t('walkthroughDeck.slide08TitleCredited', 'Sharing is credited.')}</H>
       <Body style={{ fontSize: '1.3125rem', maxWidth: '58ch', marginTop: 22 }}>
-        {t('walkthroughDeck.slide08BodyTracks', 'Any fan can share a HYPE link. Every ticket it helps sell is credited to them — a referral record, not a cut. The money goes to the artist and the venue.')}
+        {t('walkthroughDeck.slide08BodyTracks', "Share your personal HYPE link to invite someone to iHYPE. Eligible signup HYPE credit is capped daily; eligible ticket referrals may be recorded, never paid as commission. It is not a playlist or event link.")}
       </Body>
       <div style={{ marginTop: 40, display: 'flex', gap: 16 }}>
-        <StatTile value={t('walkthroughDeck.slide08StatCreditedValue', 'Credited')} label={t('walkthroughDeck.slide08StatCredited', 'Every ticket your link helps sell')} color="var(--role-fan)" />
+        <StatTile value={t('walkthroughDeck.slide08StatCreditedValue', 'Credited')} label={t('walkthroughDeck.slide08StatCredited', "Eligible referrals and ticket sales")} color="var(--role-fan)" />
         <StatTile value="0%" label={t('walkthroughDeck.slide08Stat2', 'Skimmed by iHYPE')} color="var(--success)" />
       </div>
     </section>
@@ -408,7 +408,7 @@ function Slide09Payout() {
       <Num>{t('walkthroughDeck.slide09Num', '06 / 06 · EVERYONE')}</Num>
       <H size={60} style={{ marginTop: 18 }}>{t('walkthroughDeck.slide09Title', 'Paid out. Then the doors open.')}</H>
       <Body style={{ fontSize: '1.3125rem', maxWidth: '60ch', marginTop: 22 }}>
-        {t('walkthroughDeck.slide09BodyAgreement', 'The venue pays each act directly under the split it signed, and both sides mark it on the show’s settlement statement. On the night, show-night mode checks fans in, counts live crowd hype, and surfaces the QR at the door.')}
+        {t('walkthroughDeck.slide09BodyAgreement', "The venue pays each act directly under the signed agreement. Authorized door staff can prepare an offline list; admission is provisional until synced.")}
       </Body>
       <div style={{ display: 'flex', gap: 16, marginTop: 40 }}>
         <StatTile value={t('walkthroughDeck.slide09SignedValue', 'Signed')} label={t('walkthroughDeck.slide09SignedLabel', 'Every act’s split, before sales')} color="var(--role-artist)" />
@@ -423,10 +423,10 @@ function Slide10Surfaces() {
   const { t } = useI18n();
   const surfaces = [
     { key: 'web', title: t('walkthroughDeck.slide10SurfaceWebTitle', 'Web'), body: t('walkthroughDeck.slide10SurfaceWebBody', 'Marketing → role-aware home → shows → artist → radio') },
-    { key: 'mobile', title: t('walkthroughDeck.slide10SurfaceMobileTitle', 'Mobile'), body: t('walkthroughDeck.slide10SurfaceMobileBody', 'Native iOS + Android app — Seeds, show-night, wallet') },
+    { key: 'mobile', title: t('walkthroughDeck.slide10SurfaceMobileTitle', 'Mobile'), body: t('walkthroughDeck.slide10SurfaceMobileBody', "Mobile web and installed app: Listen, Map, Tickets and Me.") },
     { key: 'studio', title: t('walkthroughDeck.slide10SurfaceStudioTitle', 'Studio'), body: t('walkthroughDeck.slide10SurfaceStudioBody', 'Creator workbench, demand radar, payout receipts') },
     { key: 'ticketing', title: t('walkthroughDeck.slide10SurfaceTicketingTitle', 'Ticketing'), body: t('walkthroughDeck.slide10SurfaceTicketingBody', '0%-fee checkout → QR pass') },
-    { key: 'designSystem', title: t('walkthroughDeck.slide10SurfaceDesignSystemTitle', 'Design system'), body: t('walkthroughDeck.slide10SurfaceDesignSystemBody', '31 components, 112 tokens, 5 templates') },
+    { key: 'designSystem', title: t('walkthroughDeck.slide10SurfaceDesignSystemTitle', "Advertising"), body: t('walkthroughDeck.slide10SurfaceDesignSystemBody', "Optional music ads, labeled delivery and campaign reports") },
     { key: 'brand', title: t('walkthroughDeck.slide10SurfaceBrandTitle', 'Brand'), body: t('walkthroughDeck.slide10SurfaceBrandBodyNet', 'Ink navy, Bricolage Grotesque display, the 0% iHYPE promise') },
   ];
   return (

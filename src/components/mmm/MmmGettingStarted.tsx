@@ -35,7 +35,7 @@ function stepCopy(t: T, step: GuideStep): { title: string; body: string } {
     };
     case 'advertiser-dashboard': return {
       title: t('gettingStarted.advertiserDashboardTitle', 'Manage your campaigns'),
-      body: t('gettingStarted.advertiserDashboardBody', 'Find your advertiser profile, campaign status, delivery reports and billing details. No campaign is required.'),
+      body: t('gettingStarted.advertiserDashboardBody', "Review campaign status, confirmed delivery reports and billing. Advertisements are labeled; no campaign is required."),
     };
     case 'advertiser-terms': return {
       title: t('gettingStarted.advertiserTermsTitle', 'Read the terms and privacy policy'),
@@ -43,7 +43,7 @@ function stepCopy(t: T, step: GuideStep): { title: string; body: string } {
     };
     case 'artist-about': return {
       title: t('gettingStarted.artistAboutTitle', 'Add a photo and a short bio'),
-      body: t('gettingStarted.artistAboutBody', 'Fans and venues see this first. Two sentences about who you are and where you play is plenty.'),
+      body: t('gettingStarted.artistAboutBody', "Add a photo and bio for your public page. Your profile supplies the website automatically; advanced editing is optional."),
     };
     case 'artist-track': return {
       title: t('gettingStarted.artistTrackTitle', 'Upload a track'),
@@ -55,11 +55,11 @@ function stepCopy(t: T, step: GuideStep): { title: string; body: string } {
     };
     case 'artist-show': return {
       title: t('gettingStarted.artistShowTitle', 'Add a show'),
-      body: t('gettingStarted.artistShowBody', 'Pick the venue and the date. If you do not run the room, it goes to the venue as a draft to confirm.'),
+      body: t('gettingStarted.artistShowBody', "Pick a venue and date. Review and sign the applicable split; download your signed copy and check delivery status."),
     };
     case 'venue-about': return {
       title: t('gettingStarted.venueAboutTitle', 'Add your logo and a short description'),
-      body: t('gettingStarted.venueAboutBody', 'What kind of room it is and what nights you run. This is what fans and artists read first.'),
+      body: t('gettingStarted.venueAboutBody', "Add a logo and description for your public page. Your profile supplies the website automatically; advanced editing is optional."),
     };
     case 'venue-details': return {
       title: t('gettingStarted.venueDetailsTitle', 'Add your address and capacity'),
@@ -71,7 +71,7 @@ function stepCopy(t: T, step: GuideStep): { title: string; body: string } {
     };
     case 'venue-event': return {
       title: t('gettingStarted.venueEventTitle', 'Publish your first event'),
-      body: t('gettingStarted.venueEventBodyAgreement', 'Date, lineup and ticket price. Send each act a split to sign; tickets go on sale once every act has signed.'),
+      body: t('gettingStarted.venueEventBodyAgreement', "Create the event and review each act’s split. Tickets require signed agreements; check copy status and assign door staff for that event."),
     };
     case 'venue-demand': return {
       title: t('gettingStarted.venueDemandTitle', 'See who fans want you to book'),
@@ -79,11 +79,11 @@ function stepCopy(t: T, step: GuideStep): { title: string; body: string } {
     };
     case 'fan-listen': return {
       title: t('gettingStarted.fanListenTitle', 'Find music'),
-      body: t('gettingStarted.fanListenBody', 'Listen has discovery, radio, charts and your playlists. Search is at the top.'),
+      body: t('gettingStarted.fanListenBody', "Open Listen. Choose radio, search or your library; tap the player to expand it. Data-saving playback is in Me → Settings."),
     };
     case 'fan-map': return {
       title: t('gettingStarted.fanMapTitle', 'Find shows near you'),
-      body: t('gettingStarted.fanMapBody', 'The map starts where you are. Tap a pin to see a venue or an event.'),
+      body: t('gettingStarted.fanMapBody', "Open Map and pick a date or pin. Save a show and open its calendar file; location is optional."),
     };
     case 'fan-hype': return {
       title: t('gettingStarted.fanHypeTitle', 'HYPE the artists you back'),
@@ -99,7 +99,7 @@ function stepCopy(t: T, step: GuideStep): { title: string; body: string } {
     };
     case 'fan-tickets': return {
       title: t('gettingStarted.fanTicketsTitle', 'Keep your tickets here'),
-      body: t('gettingStarted.fanTicketsBody', 'Tickets show a QR code at the door and still open with no signal.'),
+      body: t('gettingStarted.fanTicketsBody', "Open Tickets and download your ticket while online before going to the door."),
     };
   }
 }
