@@ -160,8 +160,6 @@ export default async function MmmVenuePage({
      profile panes were the same object drawn in two eras. */
   return (
     <div className="mmm-show mmm-public-profile" data-profile-type="venue">
-      <Link className="mmm-show-back" href="/app/map">← {t('venuePane.backMap', 'Map')}</Link>
-
       <div className="mmm-profile-card" data-hero={profile.heroImage ? 'true' : 'false'}>
         <div className="mmm-profile-band">
           {profile.heroImage && <img alt="" src={profile.heroImage} />}
@@ -183,12 +181,10 @@ export default async function MmmVenuePage({
               <span className="mmm-show-eyebrow">
                 {profile.verificationStatus === 'VERIFIED' ? t('venuePane.eyebrowVerified', 'VENUE · VERIFIED') : t('venuePane.eyebrow', 'VENUE')}
               </span>
+              <h1 className="mmm-show-title">{profile.name}</h1>
+              {sub && <div className="mmm-profile-sub">{sub}</div>}
             </div>
-          </div>
-
-          <div>
-            <h1 className="mmm-show-title">{profile.name}</h1>
-            {sub && <div className="mmm-profile-sub">{sub}</div>}
+            <Link className="mmm-profile-return" href="/app/map" title={t('venuePane.backMap', 'Map')} aria-label={`← ${t('venuePane.backMap', 'Map')}`}><span aria-hidden="true">←</span></Link>
           </div>
 
 

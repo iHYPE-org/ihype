@@ -1,15 +1,12 @@
-/* The current route and search share one compact row. ME's registered
-   context includes its role, with one disclosure rather than two rows. */
+/* The current Listen route and search share one compact row. */
 /* Listen's current route is always visible; the other choices are only
    painted on request on phones. Desktop keeps the original horizontal strip. */
 .music-section-disclosure { min-width: 0; }
-.music-section-trigger, .music-section-option-icon, .music-role-options, .music-search-trigger { display: none; }
+.music-section-trigger, .music-section-option-icon, .music-search-trigger { display: none; }
 @media (max-width: 768px) {
   .music-section-disclosure { display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: start; gap: 4px 6px; padding: 0 0 6px; }
-  .music-section-disclosure[data-context='me'] { grid-template-columns: minmax(0, 1fr); }
   .music-section-options { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
   .music-section-disclosure[data-open='false'] .music-section-options { display: none; }
-  .me-desktop-role-switcher.mmm-seg { display: none; }
   .music-section-trigger {
     display: inline-flex;
     grid-column: 1;
@@ -49,10 +46,6 @@
   .music-section-disclosure .mmm-strip-item { min-width: 44px; gap: 12px; border-radius: 10px; white-space: normal; overflow-wrap: anywhere; }
   .music-section-option-icon { display: inline-flex; }
   .music-section-disclosure .mmm-strip-item[data-on='true'] { border-color: var(--accent); }
-  .music-role-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 6px 3px 3px; }
-  .music-role-caption { grid-column: 1 / -1; color: var(--ink-2); font-size: .9375rem; }
-  .music-role-options .mmm-strip-item { justify-content: center; border: 1px solid var(--plate-border); background: var(--pill-bg); color: var(--ink-2); }
-  .music-role-options .mmm-strip-item[data-on='true'] { background: var(--pill-on-bg); color: var(--pill-on-ink); box-shadow: var(--pill-on-ring); }
   .music-section-disclosure .mmm-search-wrap[data-compact='true'] { display: contents; }
   .music-search-trigger { display: grid; place-items: center; grid-column: 2; grid-row: 1; width: 44px; height: 44px; padding: 0; border: 1px solid var(--plate-border); border-radius: 50%; background: var(--pill-bg); color: var(--ink); cursor: pointer; }
   .music-search-trigger[aria-expanded='true'] { color: var(--accent-text); border-color: var(--accent); }

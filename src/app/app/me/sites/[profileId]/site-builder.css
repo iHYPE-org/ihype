@@ -140,8 +140,6 @@
 .ih-builder-share-card p { margin-block: 8px 0; }
 .ih-builder-background textarea { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; }
 
-.ih-builder-profile-picker { flex: 1; min-width: 0; }
-.ih-builder .ih-builder-profile-picker select { padding: 8px; min-height: 48px; }
 .ih-builder-mode-hint { flex-basis: 100%; min-width: 0; }
 .ih-builder-mode-hint { margin: 0; color: var(--ink-a65); font-size: .9375rem; }
 .ih-builder[data-view-mode="user"] > :not(.ih-builder-mode-selector):not(.ih-builder-visitor-preview):not(.ih-builder-publishing):not(.ih-builder-review) { display: none; }

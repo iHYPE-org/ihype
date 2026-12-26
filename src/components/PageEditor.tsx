@@ -848,7 +848,6 @@ export function PageEditor({ profileId, initialSection, onDirtyChange, workspace
 
       {workspace === 'dashboard' && (
         <div className="creator-workspace-highlights">
-          <h2>{t('pageRoleModules.dashboardTitle', 'Dashboard')}</h2>
           {Array.isArray(statBoard) ? <div className="creator-workspace-metrics">{statBoard.slice(0, 3).map(stat => <div key={stat.key}><strong>{stat.value === null ? '—' : formatNumber(locale, stat.value)}</strong><span>{statBoardLabel(t, stat.label)}</span></div>)}</div>
             : <p role="status">{statBoard === 'unavailable' ? t('pageEditor.statBoardUnavailable', 'Stats could not be loaded. Reload to try again.') : t('pageEditor.loading', 'Loading…')}</p>}
           <CreatorReadiness draft={data} tracks={tracks} mediaFailed={mediaLoadFailed} dirty={dirty} onEdit={openPanel} />

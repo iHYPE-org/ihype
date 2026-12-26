@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { FollowButton } from '@/components/FollowButton';
 import './profile-editor-canvas.css';
+import { CompactProfilePicker } from '@/components/profile/CompactProfilePicker';
 import { PageEditor } from '@/components/PageEditor';
 import { PageRoleModules } from '@/components/PageRoleModules';
 import { PullToRefresh } from '@/components/PullToRefresh';
@@ -131,6 +132,7 @@ export function PagesHome({
 } = {}) {
   const { t } = useI18n();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const requestedWorkspace = initialWorkspace ?? (initialTool === 'tour' || initialEditorSection === 'eventinfo' ? 'tour'
     : initialEditorSection === 'appearance' || initialEditorSection === 'media' ? 'media'
     : initialEditorSection === 'stats' ? 'stats'
@@ -156,9 +158,8 @@ export function PagesHome({
   // the useState initialiser above never re-runs and the tab would otherwise
   // stay put while its pill lit up.
   useEffect(() => {
-    if (!validInitialTab) return;
-    setTab(validInitialTab);
-  }, [validInitialTab]);
+    setTab(requestedCreateType ? 'creator' : validInitialTab ?? 'mypage');
+  }, [validInitialTab, requestedCreateType]);
   const visibleTabs = TABS;
 
   /* ── The dock's dial owns this set; this page draws no selector ───────────
@@ -190,7 +191,13 @@ export function PagesHome({
   selectStation.current = (id: string) => {
     if (tab === 'mypage' && id !== 'mypage' && editorDirty && !window.confirm(t('pagesHome.discardEdits', 'You have unsaved changes. Switch pages and discard them?'))) return;
     if (id !== 'mypage') setEditorDirty(false);
-    setTab(id as TabId);
+    if (!TABS.some(item => item.id === id) || id === tab) return;
+    const params = new URLSearchParams(searchParams?.toString() ?? '');
+    params.set('tab', id);
+    params.delete('create');
+    params.delete('editor');
+    params.delete('tool');
+    router.push(`/app/me/profiles?${params.toString()}`, { scroll: false });
   };
   const onStationChange = useCallback((id: string) => selectStation.current(id), []);
 
@@ -205,10 +212,9 @@ export function PagesHome({
     return () => window.removeEventListener('beforeunload', warn);
   }, [editorDirty]);
   function openCreator() {
-    if (editorDirty && !window.confirm(t('pagesHome.discardEdits', 'You have unsaved changes. Switch pages and discard them?'))) return;
-    setEditorDirty(false);
-    setTab('creator');
+    selectStation.current('creator');
   }
+
   function selectPage(id: string) {
     if (id === (selectedPageId ?? data?.myProfiles[0]?.id)) return;
     if (editorDirty && !window.confirm(t('pagesHome.discardEdits', 'You have unsaved changes. Switch pages and discard them?'))) return;
@@ -388,7 +394,7 @@ export function PagesHome({
   useRegisterStations(tab === 'mypage' && creatorWorkspace ? {
     stations: workspaceStations, active: activeWorkspace, label: t('creatorWorkspace.sections', 'Profile options'),
     onChange: onWorkspaceChoice, profilePath: '/app/me/profiles',
-  } : { stations, active: tab, onChange: onStationChange, label: t('pagesHome.tabstripAriaLabel', 'Pages sections') });
+  } : { stations, active: tab, onChange: onStationChange, label: t('pagesHome.tabstripAriaLabel', 'Pages sections'), profilePath: '/app/me/profiles' });
 
 
 
@@ -498,15 +504,12 @@ export function PagesHome({
               {creatorWorkspace && selectedProfile ? (
                 <div className="creator-workspace">
                   <div className="creator-workspace-identity">
-                    <label><span className="sr-only">{t('siteBuilder.chooseProfile', 'Choose profile')}</span>
-                      <select value={selectedProfile.id} onChange={event => selectPage(event.currentTarget.value)}>
-                        {myProfiles.map(p => <option key={p.id} value={p.id}>{p.name} · {typeLabel(p.type)}</option>)}
-                      </select>
-                    </label>
+                    <CompactProfilePicker label={t('siteBuilder.chooseProfile', 'Choose profile')} value={selectedProfile.id} selectedLabel={selectedProfile.name}
+                      options={myProfiles.map(p => ({ value: p.id, label: `${p.name} · ${typeLabel(p.type)}` }))} onChange={selectPage} />
                     <button type="button" title={t('pagesHome.newPage', '+ New page')} aria-label={t('pagesHome.newPage', '+ New page')} onClick={openCreator}>+</button>
                     <Link href={profileRoute(selectedProfile.type, selectedProfile.slug)} title={t('pagesHome.viewAsVisitor', 'View as visitor')} aria-label={t('pagesHome.viewAsVisitor', 'View as visitor')} onClick={event => { if (editorDirty && !window.confirm(t('pagesHome.discardEdits', 'You have unsaved changes. Switch pages and discard them?'))) event.preventDefault(); }}><span aria-hidden="true">↗</span></Link>
                   </div>
-                  <p className="creator-workspace-verification">{selectedProfile.verificationStatus === 'VERIFIED' ? t('payoutSettingsPanel.verified', 'Verified') : t('pagesHome.notVerified', 'Not verified')}</p>
+                  <p className="creator-workspace-verification">{typeLabel(selectedProfile.type)} · {selectedProfile.verificationStatus === 'VERIFIED' ? t('payoutSettingsPanel.verified', 'Verified') : t('pagesHome.notVerified', 'Not verified')}</p>
                   <div className="creator-workspace-panel" role="region" data-profile-id={selectedProfile.id} data-workspace={activeWorkspace} aria-label={workspaceItems.find(item => item.href === activeWorkspace)?.text}>
                     <PageEditor initialSection={initialEditorSection} key={`editor:${selectedProfile.id}`} profileId={selectedProfile.id} workspace={activeWorkspace} onWorkspaceChange={chooseWorkspace} onDirtyChange={setEditorDirty} />
                     {['dashboard', 'stats', 'tour'].includes(activeWorkspace) && <PageRoleModules key={`toolkit:${selectedProfile.id}`} color={TYPE_COLOR[selectedProfile.type] ?? 'var(--accent)'} initialTool={initialTool} profile={selectedProfile} workspace={activeWorkspace} />}
@@ -758,7 +761,7 @@ export function PagesHome({
               ✓ &ldquo;{justCreatedName}&rdquo; {t('pagesHome.pageCreatedSuffix', 'page created — saved to your account.')}
             </div>
           )}
-          {selectedProfile && <Link className="creator-workspace-page-link" href={`/app/me/profiles?profile=${encodeURIComponent(selectedProfile.id)}&workspace=about`} onClick={() => setTab('mypage')}>{t('pagesHome.editPage', 'Edit page')}</Link>}
+          {selectedProfile && justCreatedName && <Link className="creator-workspace-page-link" href={`/app/me/profiles?profile=${encodeURIComponent(selectedProfile.id)}&workspace=about`} onClick={() => setTab('mypage')}>{t('pagesHome.editPage', 'Edit page')}</Link>}
 
           <div className="mmm-profiles-eyebrow" ref={createGridRef}>
             {selectedProfile ? t('pagesHome.addAnotherPageLabel', 'ADD ANOTHER PAGE') : t('pagesHome.pageCreatorLabel', 'PAGE CREATOR')}

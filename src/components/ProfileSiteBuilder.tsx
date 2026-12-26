@@ -12,6 +12,7 @@ import { SiteStarterLayouts } from '@/components/SiteStarterLayouts';
 import { SiteMediaSettings } from '@/components/SiteMediaSettings';
 import { SiteBackgroundSelect } from '@/components/SiteBackgroundSelect';
 import { PublicNavigation } from '@/components/PublicNavigation';
+import { CompactProfilePicker } from '@/components/profile/CompactProfilePicker';
 import { EmbeddedSitePreview } from '@/components/EmbeddedSitePreview';
 import './fan-first-landing.css';
 import { SiteCreatorCanvas, type SitePreviewContent } from '@/components/SiteCreatorCanvas';
@@ -479,12 +480,10 @@ export function ProfileSiteBuilder({ profileId, profiles, fanMail }: { profileId
       </div>
       <div className="ih-builder-head">
         <h1 className={profiles.length > 1 ? 'sr-only' : undefined}>{profile.name}</h1>
-        {profiles.length > 1 && <label className="ih-builder-profile-picker">
-          <span className="sr-only">{t('siteBuilder.chooseProfile', 'Choose profile')}</span>
-          <select value={profileId} disabled={hasUnsavedChanges || editingLocked || uploading} onChange={event => router.push(`/app/me/sites/${encodeURIComponent(event.currentTarget.value)}`)}>
-            {profiles.map(item => <option key={item.id} value={item.id}>{item.name} · {item.type === 'ARTIST' ? t('siteBuilder.artistType', 'Artist') : t('siteBuilder.venueType', 'Venue')}</option>)}
-          </select>
-        </label>}
+        {profiles.length > 1 && <CompactProfilePicker label={t('siteBuilder.chooseProfile', 'Choose profile')} value={profileId} selectedLabel={profile.name}
+          disabled={hasUnsavedChanges || editingLocked || uploading}
+          options={profiles.map(item => ({ value: item.id, label: `${item.name} · ${item.type === 'ARTIST' ? t('siteBuilder.artistType', 'Artist') : t('siteBuilder.venueType', 'Venue')}` }))}
+          onChange={id => router.push(`/app/me/sites/${encodeURIComponent(id)}`)} />}
         {editingLocked || uploading ? (
           <span className="ih-builder-secondary" aria-disabled="true">
             <span className="sr-only">{t("siteBuilder.finishActionBeforeLeaving", "Finish or cancel your current action before leaving")}</span><span aria-hidden="true">←</span>

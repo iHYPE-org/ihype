@@ -306,8 +306,6 @@ export default async function MmmArtistPage({
          would delete four panels' worth of content */
   return (
     <div className="mmm-show mmm-public-profile" data-profile-type="artist">
-      <Link className="mmm-show-back" href="/app/music/charts">← {t('artistPane.backMusic', 'Music')}</Link>
-
       <div className="mmm-profile-card" data-hero={profile.heroImage ? 'true' : 'false'}>
         <div className="mmm-profile-band">
           {/* The artist's own cover art still wins when they have uploaded one —
@@ -332,12 +330,10 @@ export default async function MmmArtistPage({
               <span className="mmm-show-eyebrow">
                 {profile.verificationStatus === 'VERIFIED' ? t('artistPane.eyebrowVerified', 'ARTIST · VERIFIED') : t('artistPane.eyebrow', 'ARTIST')}
               </span>
+              <h1 className="mmm-show-title">{profile.name}</h1>
+              {sub && <div className="mmm-profile-sub">{sub}</div>}
             </div>
-          </div>
-
-          <div>
-            <h1 className="mmm-show-title">{profile.name}</h1>
-            {sub && <div className="mmm-profile-sub">{sub}</div>}
+            <Link className="mmm-profile-return" href="/app/music/charts" title={t('artistPane.backMusic', 'Music')} aria-label={`← ${t('artistPane.backMusic', 'Music')}`}><span aria-hidden="true">←</span></Link>
           </div>
 
 

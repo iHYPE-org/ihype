@@ -496,7 +496,7 @@ html.a11y-reduce-motion .mmm-settings-pill { transition: none !important; }
    is the one in the set that could genuinely repaint, and measure:layout is
    what decides -- if it reports a difference here, the right answer is to
    revert this selector, not to escalate its specificity. */
-.mmm-profiles-page { max-width: 960px; margin: 0 auto; padding: 32px 24px 100px; }
+.mmm-profiles-page { max-width: 960px; margin: 0 auto; padding: 4px 0 24px; }
 .mmm-profiles-centre { text-align: center; }
 .mmm-profiles-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 32px; }
 .mmm-profiles-row {

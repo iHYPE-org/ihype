@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
-import { usePathname, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useRegisteredStations } from '@/components/mmm/MmmStations';
 import { moduleForPath, stationsForPath } from '@/lib/mmm-nav';
-import { translateRoleLabel, translateStationLabel, translateStripName } from '@/lib/mmm-shell-labels';
+import { translateStationLabel, translateStripName } from '@/lib/mmm-shell-labels';
 import { useI18n } from '@/components/I18nProvider';
 import './music-section-disclosure.css';
 import { MmmSearch } from '@/components/mmm/MmmSearch';
@@ -96,6 +96,7 @@ export function MmmSectionStrip({
   const registeredSet = useRegisteredStations();
   const { t } = useI18n();
   const pathname = usePathname() ?? '';
+  const router = useRouter();
   const registered = registeredSet?.profilePath && registeredSet.profilePath !== pathname ? null : registeredSet;
   const params = useSearchParams();
 
@@ -111,13 +112,11 @@ export function MmmSectionStrip({
   // Listen's five route links are a progressive disclosure on phones only.
   // Registered surfaces and the map's brass layer control keep their own rows.
   const compactMusic = variant === 'pane' && !registered && moduleForPath(pathname) === 'music';
-  const compactMe = variant === 'pane' && pathname === '/app/me';
-  const compact = compactMusic || compactMe;
-  const role = compactMe && active === 'profiles' ? registered?.context : undefined;
-  const contextKey = compactMe ? `${pathname}?${params?.toString() ?? ''}` : pathname;
+  const compact = compactMusic;
+  const contextKey = pathname;
   const current = stations.find(station => station.id === active);
   const sectionText = current ? translateStationLabel(t, current.label) : label;
-  const activeText = role ? `${sectionText} · ${translateRoleLabel(t, role.active)}` : sectionText;
+  const activeText = sectionText;
   // Route-keyed state avoids a stale route-change effect closing a menu the
   // member just reopened on the newly committed section.
   const [openPath, setOpenPath] = useState<string | null>(null);
@@ -191,11 +190,24 @@ export function MmmSectionStrip({
 
   // A profile owns its URL-selected registered set; do not flash a stale
   // Me/map strip before hydration or while a different profile is mounting.
-  if (profileRoute || (pathname === '/app/me/profiles' && registered?.profilePath === pathname)) {
+  if (profileRoute || (variant === 'pane' && (pathname === '/app/me' || pathname === '/app/me/profiles'))) {
     if (registered?.profilePath !== pathname || registered.stations.length < 2) return null;
     return <div className="mmm-profile-loop">
       <PublicNavigation key={`${pathname}:${registered.stations.map(station => station.id).join(",")}`} label={registered.label} items={registered.stations.map(station => ({ href: station.id, text: translateStationLabel(t, station.label) }))}
         selection={{ value: registered.active, onChange: registered.onChange, routeDriven: true }} />
+    </div>;
+  }
+  // Direct Settings, Info, Accessibility and legal deep links use the same
+  // Me options as its root. Other nested tools still have no section rail.
+  if (variant === 'pane' && moduleForPath(pathname) === 'me' && fallback.stations.length >= 2) {
+    const meItems = [{ href: 'profiles', text: translateStationLabel(t, 'Profiles') },
+      ...fallback.stations.map(station => ({ href: station.id, text: translateStationLabel(t, station.label) }))];
+    return <div className="mmm-profile-loop">
+      <PublicNavigation key={pathname} label={translateStripName(t, 'me')} items={meItems}
+        selection={{ value: fallback.active, routeDriven: true, onChange: id => {
+          const target = id === 'profiles' ? '/app/me?panel=profiles' : fallback.stations.find(station => station.id === id)?.href;
+          if (target) router.push(target, { scroll: false });
+        } }} />
     </div>;
   }
   if (stations.length < 2) return null;
@@ -256,7 +268,7 @@ export function MmmSectionStrip({
   );
   if (!compact) return strip;
   return (
-    <div className="music-section-disclosure" data-open={open} data-context={compactMe ? 'me' : 'music'}
+    <div className="music-section-disclosure" data-open={open} data-context="music"
       onKeyDown={(event) => {
         if (!window.matchMedia('(max-width: 768px)').matches) return;
         if (event.key === 'Escape' && open) {
@@ -273,10 +285,7 @@ export function MmmSectionStrip({
       </button>
       <div id={stripId} className="music-section-options">
         {strip}
-        {role && role.options.length > 1 && <div className="music-role-options" role="group" aria-label={role.label}>
-          <span className="music-role-caption">{role.label}</span>
-          {role.options.map(option => <button className="mmm-strip-item" key={option} type="button" aria-pressed={option === role.active} data-on={option === role.active} onClick={() => { closeMusic(); role.onChange(option); }}>{translateRoleLabel(t, option)}</button>)}
-        </div>}
+
       </div>
       {compactMusic && <MmmSearch compact onOpen={closeSectionsForSearch} autoFocus={params?.get('focus') === 'search'} initialQuery={params?.get('q') ?? ''} />}
     </div>

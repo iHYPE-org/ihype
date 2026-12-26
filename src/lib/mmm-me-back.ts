@@ -2,6 +2,7 @@
 export function mmmMeBackTarget(pathname: string | null | undefined): string | null {
   if (!pathname || pathname === '/app/me' || !pathname.startsWith('/app/me/')) return null;
   const ownsBack =
+    pathname === '/app/me/profiles' || // The persistent Me header and profile rail already own navigation.
     pathname === '/app/me/settings' ||
     pathname === '/app/me/accessibility' ||
     pathname === '/app/me/advertising' ||
