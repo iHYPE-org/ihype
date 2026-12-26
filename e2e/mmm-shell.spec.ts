@@ -483,8 +483,8 @@ test.describe('Music · Map · Me shell', () => {
     await page.setViewportSize({ width: 393, height: 600 });
     await page.goto('/app/music/discover');
     const section = page.getByRole('button', { name: /Sections in MUSIC: Discover/i });
-    const search = page.getByRole('button', { name: 'Search artists, tracks, venues, cities and playlists' });
-    const field = page.getByRole('searchbox', { name: 'Search artists, tracks, venues, cities and playlists' });
+    const search = page.getByRole('button', { name: 'Search artists, tracks, venues, events, cities and playlists' });
+    const field = page.getByRole('searchbox', { name: 'Search artists, tracks, venues, events, cities and playlists' });
     await expect(search).toBeVisible();
     await expect(field).toHaveCount(0);
     const sectionBox = await section.boundingBox(), searchBox = await search.boundingBox();
@@ -497,10 +497,12 @@ test.describe('Music · Map · Me shell', () => {
     await expect(field).toBeFocused();
     await field.fill('Portland');
     await page.keyboard.press('Tab');
-    await expect(page.getByRole('button', { name: 'Everything', exact: true })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Clear search', exact: true })).toBeFocused();
     await page.keyboard.press('Tab');
-    await page.keyboard.press('Enter');
-    await expect(page.getByRole('button', { name: 'Artists', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    const filter = page.getByRole('combobox', { name: 'Filter results' });
+    await expect(filter).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(filter).toHaveValue('artists');
     await page.keyboard.press('Escape');
     await expect(search).toBeFocused();
     await expect(field).toHaveCount(0);

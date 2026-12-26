@@ -133,6 +133,8 @@ const PUBLIC_EXACT: readonly string[] = [
   // The public support form. `/support/tickets` is a member's own queue.
   '/support',
   '/status', '/offline',
+  // Public catalog search is exact; its member destinations remain protected.
+  '/find-music',
   // Auth, and the pages that complete it.
   '/welcome', '/verify', '/verify-email',
   // Legal and policy, plus the legacy URLs that still appear in sent email,
