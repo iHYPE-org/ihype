@@ -115,7 +115,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
-    "@babel/parser": "7.29.13",
+    "@babel/parser": "8.1.9",
     "@capacitor/cli": "8.7.1",
     "@next/bundle-analyzer": "^16.5.3",
     "@playwright/test": "^1.66.1",
