@@ -976,8 +976,13 @@ test('visitor deliberately plays a cleared public track, then joins to choose HY
       protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true,
     } });
     try {
-      await track.getByRole('link', { name: 'Join to HYPE & follow' }).click();
-      expect(new URL(page.url()).searchParams.get('callbackUrl')).toBe('/app/artists/' + artist.slug);
+      const joinLink = track.getByRole('link', { name: 'Join to HYPE & follow' });
+      const artistDestination = '/app/artists/' + artist.slug;
+      await expect(joinLink).toHaveAttribute('href', '/register?callbackUrl=' + encodeURIComponent(artistDestination));
+      await joinLink.click();
+      // Next Link starts a client transition; clicking is not proof that the
+      // URL has committed. Wait for the exact actual read-only destination.
+      await expect(page).toHaveURL(url => url.pathname === '/register' && url.searchParams.get('callbackUrl') === artistDestination);
       await page.getByRole('tab', { name: /^Passkey/ }).click();
       await page.getByRole('checkbox', { name: /13 years/ }).check();
       await expect(page.locator('input[name="cf-turnstile-response"]')).toHaveValue(/.+/, { timeout: 25_000 });
