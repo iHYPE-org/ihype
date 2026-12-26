@@ -1,0 +1,29 @@
+/* The same grouped result language in the compact member strip and public catalog. */
+.mmm-search-wrap .mmm-search-field { min-width: 0; }
+.mmm-search-wrap .mmm-search-glyph { flex: 0 0 auto; }
+.mmm-search-wrap .mmm-search-input { min-height: 48px; }
+.unified-search-clear, .unified-search-play, .unified-search-retry {
+  min-width: 48px; min-height: 48px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--bg-2); cursor: pointer;
+}
+.unified-search-clear, .unified-search-retry { color: var(--ink); }
+.unified-search-filter { display: flex; gap: 8px; align-items: center; width: 100%; min-width: 0; flex-wrap: wrap; color: var(--ink-2); }
+.unified-search-filter select { min-height: 48px; flex: 1 1 120px; min-width: 0; max-width: 100%; font: inherit; background: var(--bg-2); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 8px; }
+.unified-search-group { min-width: 0; padding: 4px; }
+.unified-search-group h3 { color: var(--ink-2); font-size: .9375rem; font-weight: 700; margin: 4px 8px; }
+.unified-search-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.unified-search-row .mmm-search-result { flex: 1 1 0; min-width: 0; min-height: 48px; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.unified-search-row .mmm-row-title, .unified-search-row .mmm-row-sub { white-space: normal; overflow-wrap: anywhere; }
+.unified-search-play { flex: 0 0 48px; color: var(--accent-text); }
+.unified-search-signin { font-size: .9375rem; color: var(--ink-2); }
+.public-search-page { max-width: 48rem; margin: 0 auto; padding: 16px; min-width: 0; }
+.public-search-page h1 { margin: 0 0 12px; }
+.mmm-search-wrap[data-public-search] .mmm-search-field { display: flex; gap: 8px; align-items: center; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--bg-2); padding: 4px 8px; }
+.mmm-search-wrap[data-public-search] .mmm-search-input { flex: 1 1 0; min-width: 0; background: transparent; border: 0; font: inherit; font-size: max(16px, 1rem); color: var(--ink); }
+.mmm-search-wrap[data-public-search] .mmm-search-scopes { margin-block: 12px; }
+.mmm-search-wrap[data-public-search] .mmm-search-results { position: static; max-height: none; overflow: visible; padding: 0; background: var(--bg); }
+.mmm-search-wrap[data-public-search] .mmm-search-note { padding: 8px; color: var(--ink-2); }
+.mmm-search-wrap[data-public-search] .unified-search-group { margin-block: 8px; border: 1px solid var(--line); border-radius: var(--radius-card); }
+.mmm-search-wrap[data-public-search] .mmm-search-result { display: flex; gap: 8px; align-items: center; padding: 8px; }
+.mmm-search-wrap[data-public-search] .mmm-search-result-main { display: flex; flex-direction: column; min-width: 0; flex: 1 1 0; }
+.mmm-search-wrap[data-public-search] .mmm-row-title { font-weight: 700; }
+.mmm-search-wrap[data-public-search] .mmm-row-sub { color: var(--ink-2); }

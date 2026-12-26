@@ -24,6 +24,7 @@ export default async function ListenPage({ searchParams }: { searchParams?: Prom
       <div className="public-listen-heading">
         <h1 id="public-listen-heading">{t('publicListen.title', 'Listen before joining')}</h1>
         <p>{t('publicListen.intro', 'Hear music shared by artists and find upcoming shows. No account or location required.')}</p>
+        <Link className="public-listen-action" href="/find-music" prefetch={false}>{t('unifiedSearch.title', 'Find local music')}</Link>
       </div>
       {!feed ? <p role="status">{t('publicListen.unavailable', 'Could not load public music and shows. Try again.')}</p> : <>
         {feed.selectedUnavailable && <p role="status">{t('publicListen.selectedUnavailable', 'That track is not available to play right now.')}</p>}

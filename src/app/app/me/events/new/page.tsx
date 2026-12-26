@@ -38,25 +38,29 @@ function ProfilePicker({
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<ProfileHit[]>([]);
   const [open, setOpen] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [searchFailed, setSearchFailed] = useState(false);
+  const profileType = types[0];
   const containerRef = useRef<HTMLDivElement>(null);
   const inputId = `profile-picker-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
 
   useEffect(() => {
-    if (query.length < 2) { setResults([]); return; }
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(async () => {
+    const term = query.trim();
+    setResults([]); setSearchFailed(false);
+    if (term.length < 2) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
-        if (!res.ok) return;
-        const data = await res.json() as { results?: Array<{ id: string; name: string; slug: string; type: string }> };
-        const filtered = (data.results ?? []).filter(p => types.includes(p.type.toUpperCase()))
-          .map(p => ({ id: p.id, name: p.name, slug: p.slug, type: p.type }));
-        setResults(filtered.slice(0, 6));
-        setOpen(true);
-      } catch { /* ignore */ }
+        const params = new URLSearchParams({ q: term, type: profileType });
+        const res = await fetch(`/api/shows/profile-picker?${params}`, { signal: controller.signal, cache: 'no-store' });
+        if (!res.ok) throw new Error('profile lookup');
+        const data = await res.json() as { results?: ProfileHit[] };
+        if (!controller.signal.aborted) { setResults(data.results ?? []); setOpen(true); }
+      } catch {
+        if (!controller.signal.aborted) setSearchFailed(true);
+      }
     }, 280);
-  }, [query, types]);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [query, profileType]);
 
   useEffect(() => {
     function handleClick(e: MouseEvent) {
@@ -87,10 +91,12 @@ function ProfilePicker({
       <input
         id={inputId}
         value={query}
+        maxLength={100}
         onChange={e => setQuery(e.target.value)}
         onFocus={() => results.length > 0 && setOpen(true)}
         placeholder={`${t('eventsNewPage.searchPlaceholderPrefix', 'Search')} ${label.toLowerCase()}…`}
       />
+      {searchFailed && <p role="status">{t('mmmSearch.unavailable', 'Search is unavailable right now.')}</p>}
       {open && results.length > 0 && (
         <div style={{
           position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 50, marginTop: -10,
