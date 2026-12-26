@@ -881,8 +881,6 @@ test.describe('Music · Map · Me shell', () => {
       // and settings link; Escape dismisses it without losing the seen marker.
       await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Me', exact: true }).click();
       await expect(page).toHaveURL(/\/app\/me(?:[?/#]|$)/);
-      const meSections = page.getByRole('button', { name: /Sections in ME:/i });
-      await meSections.click();
       await page.getByRole('tablist', { name: /Sections in ME/i }).getByRole('tab', { name: 'Info', exact: true }).click();
       await page.getByRole('link', { name: 'How to use iHYPE' }).click();
       await expect(guide).toBeVisible();
@@ -1905,11 +1903,10 @@ test.describe('Music · Map · Me shell', () => {
        what keeps the old deep links working. */
     await expect(page).toHaveURL(/panel=info/);
 
-    /* Deliberately NOT asserting Back here. The section lives in component
-       state and the two panels in the URL, so the history between them is not
-       one sequence — and the soft-navigation commit problem recorded in
-       DESIGN_SYNC row 309 makes what Back does from an /app route its own
-       question. Moving on is what this test is about. */
+    await page.goBack();
+    await expect.poll(labels).toEqual(['Profiles']);
+    await page.goForward();
+    await expect.poll(labels).toEqual(['Info']);
     await strip.getByRole('tab', { name: 'Settings', exact: true }).click();
     await expect.poll(labels).toEqual(['Settings']);
     await expect(page).toHaveURL(/panel=settings/);
@@ -1986,15 +1983,19 @@ test.describe('Music · Map · Me shell', () => {
        profile editor's strip is the EDITOR's, never ME's panel list. Measured
        — the first draft of this test asserted no strip here and failed. */
     await page.goto('/app/me/profiles');
-    const own = page.locator('.mmm-strip');
+    const own = page.locator('.mmm-profile-loop');
     await expect(own).toBeVisible();
+    await expect(page.locator('.mmm-strip')).toHaveCount(0);
     await expect(own.getByRole('tab', { name: 'Settings', exact: true })).toHaveCount(0);
 
     // The panel routes are sections, and keep theirs.
     await page.goto('/app/me/settings');
-    const strip = page.locator('.mmm-strip');
+    const strip = page.locator('.mmm-profile-loop');
     await expect(strip).toBeVisible();
-    await expect(strip.locator('[role="tab"][aria-selected="true"]')).toHaveText('Settings');
+    await expect(page.locator('.mmm-strip')).toHaveCount(0);
+    await expect(strip.locator('[data-carousel-position="center"] button[aria-selected="true"]')).toHaveText('Settings');
+    await strip.getByRole('tab', { name: 'Profiles', exact: true }).click();
+    await expect(page).toHaveURL(/\/app\/me\?panel=profiles/);
   });
 
   /**
@@ -2197,53 +2198,78 @@ test.describe('ME with a real profile', () => {
     await signIn(context, ARTIST_EMAIL, [{ type: 'ARTIST', name: 'E2E MMM Artist' }]);
   });
 
-  test('mobile web ME exposes all account roles and sections in one current-context disclosure', async ({ page, context }, testInfo) => {
+  test('mobile ME uses one infinite section rail and a compact native role switcher', async ({ page, context }, testInfo) => {
     await applySessionCookie(context, 'e2e-compact-me@ihype.test', {
       profiles: [{ type: 'ARTIST', name: 'E2E Compact Artist', verified: true }, { type: 'VENUE', name: 'E2E Compact Venue', verified: true }],
       advertiser: { companyName: 'E2E Compact Advertiser' },
     });
+    await context.addInitScript(() => localStorage.setItem('ihype-accessibility-settings', JSON.stringify({ textScale: 1.4 })));
     await page.setViewportSize({ width: 393, height: 600 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/app/me?role=fan&section=profiles');
-    const trigger = page.getByRole('button', { name: /Sections in ME:/i });
-    const roleGroup = page.getByRole('group', { name: 'View as' });
-    const strip = page.getByRole('tablist', { name: /Sections in ME/i });
-    await expect(trigger).toHaveText('Profiles · Fan');
-    await expect(roleGroup).toHaveCount(0);
-    await expect(strip).toHaveCount(0);
+    const rail = page.getByRole('navigation', { name: 'Sections in ME' });
+    const center = rail.locator('[data-carousel-position="center"] button');
+    const rolePicker = page.getByRole('combobox', { name: 'View as' });
+    await expect(center).toHaveText('Profiles');
+    await expect(rolePicker).toHaveValue('fan');
+    await expect(rolePicker.locator('option')).toHaveCount(4);
+    await expect(page.locator('.mmm-strip')).toHaveCount(0);
     await expect(page.locator('.mmm-hype-link')).toBeVisible();
-    await page.evaluate(() => document.documentElement.classList.add('a11y-large-text'));
-    await expect(page.locator('html')).toHaveClass(/a11y-large-text/);
-    await testInfo.attach('compact-me-web-393x600', { body: await page.screenshot(), contentType: 'image/png' });
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ihype-text-scale').trim())).toBe('1.4');
+    for (const width of [393, 320]) {
+      await page.setViewportSize({ width, height: 600 });
+      for (const role of ['artist', 'venue', 'advertiser', 'fan']) {
+        await rolePicker.selectOption(role);
+        await expect(page).toHaveURL(new RegExp(`role=${role}`));
+        await expect(rolePicker).toHaveValue(role);
+        const box = (await rolePicker.boundingBox())!;
+        expect(box.width).toBeGreaterThanOrEqual(44);
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+      }
+      await testInfo.attach(`loop-me-${width}x600`, { body: await page.screenshot(), contentType: 'image/png' });
+      for (const [key, label] of [['ArrowLeft', 'Settings'], ['ArrowLeft', 'Info'], ['ArrowLeft', 'Profiles']] as const) {
+        await center.press(key);
+        await expect(center).toHaveText(label);
+        await expect(center).toHaveAttribute('aria-selected', 'true');
+        await expect(page.locator('.mmm-me-section:visible')).toHaveAttribute('aria-label', label);
+        await expect(rolePicker).toHaveCount(label === 'Profiles' ? 1 : 0);
+        const box = (await center.boundingBox())!;
+        expect(box.width).toBeGreaterThanOrEqual(44);
+        expect(box.height).toBeGreaterThanOrEqual(44);
+      }
+      await page.goBack();
+      await expect(center).toHaveText('Info');
+      await expect(rolePicker).toHaveCount(0);
+      await page.goForward();
+      await expect(center).toHaveText('Profiles');
+      await expect(rolePicker).toHaveValue('fan');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+  });
 
-    for (const [role, label] of [['artist', 'Artist'], ['venue', 'Venue'], ['advertiser', 'Advertiser'], ['fan', 'Fan']] as const) {
-      await trigger.click();
-      await expect(roleGroup.getByRole('button')).toHaveCount(4);
-      const next = roleGroup.getByRole('button', { name: label, exact: true });
-      await next.scrollIntoViewIfNeeded();
-      const box = await next.boundingBox();
-      expect(box!.width).toBeGreaterThanOrEqual(44);
-      expect(box!.height).toBeGreaterThanOrEqual(44);
-      expect(box!.x).toBeGreaterThanOrEqual(0);
-      expect(box!.x + box!.width).toBeLessThanOrEqual(393);
-      await next.click();
-      await expect(page).toHaveURL(new RegExp(`role=${role}`));
-      await expect(trigger).toHaveText(`Profiles · ${label}`);
-      await expect(roleGroup).toHaveCount(0);
-      await expect(page.locator('.mmm-hype-link')).toBeVisible();
+  test('ordinary My Pages tabs loop on one rail and preserve deep-link history', async ({ page, context }) => {
+    await applySessionCookie(context, 'e2e-ordinary-pages-loop@ihype.test');
+    await context.addInitScript(() => localStorage.setItem('ihype-accessibility-settings', JSON.stringify({ textScale: 1.4 })));
+    await page.setViewportSize({ width: 320, height: 600 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/app/me/profiles?tab=creator');
+    const rail = page.getByRole('navigation', { name: 'Pages sections' });
+    const center = rail.locator('[data-carousel-position="center"] button');
+    await expect(center).toHaveText('Creator');
+    await expect(page.locator('.mmm-strip')).toHaveCount(0);
+    for (const [label, id] of [['Search', 'search'], ['My Page', 'mypage'], ['Network', 'network'], ['Creator', 'creator']] as const) {
+      await center.press('ArrowRight');
+      await expect(center).toHaveText(label);
+      await expect(center).toHaveAttribute('aria-selected', 'true');
+      await expect(page).toHaveURL(new RegExp(`tab=${id}`));
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     }
-    for (const panel of ['Info', 'Settings']) {
-      await trigger.focus();
-      await page.keyboard.press('Space');
-      await strip.getByRole('tab', { name: panel, exact: true }).click();
-      await expect(trigger).toHaveText(panel);
-      await trigger.click();
-      await expect(roleGroup).toHaveCount(0);
-      await expect(strip.getByRole('tab', { name: panel, exact: true })).toHaveAttribute('aria-selected', 'true');
-      await page.keyboard.press('Escape');
-      await expect(trigger).toBeFocused();
-    }
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(393);
+    await page.goBack();
+    await expect(center).toHaveText('Network');
+    await page.goForward();
+    await expect(center).toHaveText('Creator');
   });
 
   /* SETTLE BEFORE MATCHING TEXT, and the count assertion is what does it.
@@ -2284,8 +2310,9 @@ test.describe('ME with a real profile', () => {
     const card = page.locator('.mmm-me-section:visible');
     await expect(card).toHaveCount(1);
     await expect(card.getByText(/Your page/i).first()).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Fan', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Artist', exact: true })).toBeVisible();
+    const rolePicker = page.getByRole('combobox', { name: 'View as' });
+    await expect(rolePicker).toHaveValue('artist');
+    await expect(rolePicker.locator('option')).toHaveText(['Fan', 'Artist']);
   });
 
   /* THE SWITCHER IS PROFILES-ONLY, and nothing measured that until an owner
@@ -2297,7 +2324,7 @@ test.describe('ME with a real profile', () => {
   test('the role switcher is on Profiles and on no other ME section', async ({ page }) => {
     await page.goto('/app/me?role=artist&section=profiles');
     await expect(page.locator('.mmm-me-section:visible')).toHaveCount(1);
-    await expect(page.getByRole('button', { name: 'Artist', exact: true })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'View as' })).toHaveValue('artist');
 
     for (const panel of ['settings', 'info']) {
       await page.goto(`/app/me?role=artist&panel=${panel}`);
@@ -2309,8 +2336,7 @@ test.describe('ME with a real profile', () => {
          the document twice for a frame while React swaps the streamed segment
          in, the same trap `e2e/admin-console.spec.ts` records. */
       await expect(page.locator('.mmm-hype-link')).toHaveCount(1);
-      await expect(page.getByRole('button', { name: 'Artist', exact: true })).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Fan', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('combobox', { name: 'View as' })).toHaveCount(0);
     }
   });
 

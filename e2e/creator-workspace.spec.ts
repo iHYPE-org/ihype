@@ -8,7 +8,7 @@ test.use({ hasTouch: true });
 test('My Pages uses one profile rail, real selected tools, preserves edits and history', async ({ page, context }) => {
   test.setTimeout(90_000);
   const { profiles: [artist, venue] } = await applySessionCookie(context, `e2e-workspace-${Date.now()}@example.test`, {
-    profiles: [{ type: 'ARTIST', name: 'Workspace Artist', verified: true }, { type: 'VENUE', name: 'Workspace Venue', verified: true }],
+    profiles: [{ type: 'ARTIST', name: 'Workspace Artist', verified: true }, { type: 'VENUE', name: 'Workspace Venue with a long readable title', verified: true }],
   });
   await context.addInitScript(() => {
     localStorage.setItem('ihype_cookie_consent', 'accepted');
@@ -24,6 +24,41 @@ test('My Pages uses one profile rail, real selected tools, preserves edits and h
   await expect(panel.locator('[data-editor-panel]')).toHaveCount(0);
   await expect(page.locator('.mmm-strip')).toHaveCount(0);
   await expect(rail).toHaveCount(1);
+  async function measureCompactWorkspace(width: number, expectedName: string) {
+    const identity = page.locator('.creator-workspace-identity:visible');
+    const picker = identity.locator('.compact-profile-picker');
+    await expect(picker.locator('.compact-profile-name')).toHaveText(expectedName);
+    await expect(page.locator('.mmm-me-route-context')).toHaveCount(0);
+    await expect(panel.getByRole('heading', { name: 'Dashboard' })).toHaveCount(0);
+    await expect.poll(async () => {
+      const railBox = (await rail.boundingBox())!;
+      const identityBox = (await identity.boundingBox())!;
+      return identityBox.y - (railBox.y + railBox.height);
+    }).toBeLessThanOrEqual(24);
+    const geometry = await picker.evaluate(el => {
+      const text = el.querySelector('.compact-profile-name') as HTMLElement;
+      return { width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height, textOverflowX: text.scrollWidth - text.clientWidth, textOverflowY: text.scrollHeight - text.clientHeight };
+    });
+    expect(geometry.width).toBeGreaterThanOrEqual(44);
+    expect(geometry.height).toBeGreaterThanOrEqual(44);
+    if (width === 320 && expectedName.length > 24) {
+      expect(geometry.width).toBeGreaterThanOrEqual(width - 36);
+      expect(geometry.height).toBeLessThanOrEqual(100);
+    }
+    expect(geometry.textOverflowX).toBeLessThanOrEqual(1);
+    expect(geometry.textOverflowY).toBeLessThanOrEqual(1);
+    for (const action of await identity.locator('button, a').all()) {
+      const rect = (await action.boundingBox())!;
+      expect(rect.height).toBeGreaterThanOrEqual(44);
+      expect(rect.width).toBeGreaterThanOrEqual(44);
+      expect(rect.x + rect.width).toBeLessThanOrEqual(width);
+    }
+    const railBox = (await rail.boundingBox())!;
+    const identityBox = (await identity.boundingBox())!;
+    console.log(`[creator-shell] ${width}px rail-to-identity gap: ${identityBox.y - railBox.y - railBox.height}px; picker ${geometry.width}×${geometry.height}; full selected label`);
+    await test.info().attach(`creator-shell-${width}`, { body: await page.screenshot(), contentType: 'image/png' });
+  }
+  await measureCompactWorkspace(393, artist.name);
   // The left neighbor wraps to the actual artist EPK, not an artificial placeholder.
   const touchBox = (await center.boundingBox())!;
   const cdp = await context.newCDPSession(page);
@@ -66,6 +101,7 @@ test('My Pages uses one profile rail, real selected tools, preserves edits and h
   await page.setViewportSize({ width: 320, height: 600 });
   await expect(center).toHaveText('Dashboard');
   await expect(page.getByLabel('Choose profile')).toHaveValue(venue.id);
+  await measureCompactWorkspace(320, venue.name);
   await expect(rail.locator('button', { hasText: 'Press kit' })).toHaveCount(0);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await chooseCreatorWorkspace(page, 'Media', 'media');

@@ -4314,3 +4314,25 @@ input.mmm-row-title { min-height: 44px; }
   font-size: 0.9375rem;
   line-height: 1.4;
 }
+
+/* Viewer identity: one compact row, with real cover artwork above it when present.
+   Keep the specific Map/Charts return available without a second breadcrumb. */
+.mmm-public-profile .mmm-profile-card .mmm-profile-head { align-items: center; gap: 8px; margin-top: 8px; }
+.mmm-public-profile .mmm-profile-head-label { flex: 1; min-width: 0; padding-bottom: 0; overflow-wrap: anywhere; }
+.mmm-public-profile .mmm-profile-art { width: 56px; height: 56px; }
+.mmm-public-profile .mmm-profile-card .mmm-show-title { font-size: clamp(1.25rem, 4vw, 1.75rem); line-height: 1.2; margin-block-start: 4px; overflow-wrap: anywhere; }
+.mmm-profile-return { display: inline-flex; align-items: center; justify-content: center; min-width: 48px; min-height: 48px; flex-shrink: 0; border: 1px solid var(--line); border-radius: 8px; color: var(--accent-text); text-decoration: none; }
+@media (max-width: 520px) {
+  .mmm-public-profile .mmm-profile-body { padding: 0 8px 12px; gap: 8px; }
+}
+
+/* Narrow enlarged-text titles need the full card width, not a tall sliver
+   between avatar and return. Keep the artwork/role/return row compact. */
+@media (max-width: 360px) {
+  .mmm-public-profile .mmm-profile-card .mmm-profile-head { display: grid; gap: 4px; grid-template-columns: 56px minmax(0, 1fr) 48px; grid-template-rows: auto auto auto; }
+  .mmm-public-profile .mmm-profile-head-label { display: contents; }
+  .mmm-public-profile .mmm-profile-head .mmm-show-eyebrow { grid-row: 1; grid-column: 2; justify-self: start; white-space: normal; }
+  .mmm-public-profile .mmm-profile-card .mmm-show-title { grid-row: 2; grid-column: 1 / -1; margin-block-start: 0; }
+  .mmm-public-profile .mmm-profile-sub { grid-row: 3; grid-column: 1 / -1; margin: 0; }
+  .mmm-public-profile .mmm-profile-return { grid-row: 1; grid-column: 3; }
+}

@@ -109,7 +109,7 @@ test.describe('Settings → Accessibility', () => {
     await expect(page.locator('.adaptive-site-header .site-nav-link:visible', { hasText: /^Escuchar$/ })).toHaveCount(1);
     await expect(page.locator('.adaptive-site-header .site-nav-link:visible', { hasText: /^Listen$/ })).toHaveCount(0);
     // And the section strip above the page (ME's Profiles · Info · Settings).
-    await expect(page.locator('.mmm-strip-item:visible', { hasText: /^Ajustes$/ })).toHaveCount(1);
+    await expect(page.locator('.mmm-profile-loop [data-carousel-position="center"] button[aria-selected="true"]', { hasText: /^Ajustes$/ })).toHaveCount(1);
 
     // A server-rendered pane reads the same cookie: the artist counters and
     // panel titles come from getServerT(), not the client dictionary.

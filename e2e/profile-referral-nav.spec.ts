@@ -169,3 +169,55 @@ test('venue and artist detail use one persistent wrapping profile rail with URL 
   await expect(center).toHaveAttribute('aria-selected','true');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(393);
 });
+
+
+test('legacy and canonical visitor profiles share the compact viewer header and actual centered rail', async ({ page, context }) => {
+  const stamp = Date.now().toString(36);
+  const seeded = await applySessionCookie(context, `e2e-compact-viewer-${stamp}@ihype.test`, {
+    profiles: [{type:'ARTIST',name:'Scratch long readable artist identity',verified:true},{type:'VENUE',name:'Scratch long readable venue identity',verified:true}],
+  });
+  await context.addInitScript(() => localStorage.setItem('ihype-accessibility-settings', JSON.stringify({ textScale: 1.4 })));
+  await acceptCookies(page);
+  for (const [profile, route, width, tab, label, section, returnHref] of [
+    [seeded.profiles[0], 'artists', 393, 'press', 'Press Kit', 'Artist sections', '/app/music/charts'],
+    [seeded.profiles[1], 'venues', 320, 'info', 'Venue Info', 'Venue sections', '/app/map'],
+  ] as const) {
+    await page.setViewportSize({ width, height: 600 });
+    await page.goto(`/${route}/${profile.slug}?tab=${tab}&source=map`);
+    await expect.poll(() => new URL(page.url()).pathname).toBe(`/app/${route}/${profile.slug}`);
+    expect(new URL(page.url()).searchParams.get('tab')).toBe(tab);
+    const rail = page.getByRole('navigation', { name: section });
+    const center = rail.locator('[data-carousel-position="center"] button');
+    await expect(center).toHaveText(label);
+    await expect(center).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tablist')).toHaveCount(1);
+    await expect(page.locator('.mmm-strip')).toHaveCount(0);
+    const viewer = page.locator('.mmm-public-profile:visible');
+    await expect(viewer).toHaveCount(1);
+    await expect(viewer.getByRole('heading', { level: 1 })).toHaveText(profile.name);
+    await expect(viewer.locator('.mmm-show-back')).toHaveCount(0);
+    const returnLink = viewer.locator('.mmm-profile-return');
+    await expect(returnLink).toHaveAttribute('href', returnHref);
+    const target = (await returnLink.boundingBox())!;
+    expect(target.width).toBeGreaterThanOrEqual(44);
+    expect(target.height).toBeGreaterThanOrEqual(44);
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ihype-text-scale').trim())).toBe('1.4');
+    const header = viewer.locator('.mmm-profile-head');
+    const title = header.getByRole('heading', { level: 1 });
+    const railBox = (await rail.boundingBox())!;
+    const headerBox = (await header.boundingBox())!;
+    const titleBox = (await title.boundingBox())!;
+    const artBox = (await header.locator('.mmm-profile-art').boundingBox())!;
+    // At 393 the compact identity is one row; a narrow enlarged-text title
+    // gets the full width on the next row instead of a 130px vertical sliver.
+    if (width === 320) {
+      expect(titleBox.y).toBeGreaterThanOrEqual(artBox.y + artBox.height);
+      expect(headerBox.height).toBeLessThanOrEqual(190);
+    } else expect(titleBox.x).toBeGreaterThanOrEqual(artBox.x + artBox.width);
+    expect(titleBox.x + titleBox.width).toBeLessThanOrEqual(width);
+    expect(headerBox.y - railBox.y - railBox.height).toBeLessThanOrEqual(24);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    console.log(`[viewer-shell] ${route} ${width}px rail-to-identity gap ${headerBox.y-railBox.y-railBox.height}px; compact header ${headerBox.height}px`);
+    await test.info().attach(`viewer-shell-${route}-${width}`, { body: await page.screenshot(), contentType: 'image/png' });
+  }
+});

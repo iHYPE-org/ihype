@@ -103,6 +103,7 @@
 .ih-builder-publish-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .ih-builder-publish-buttons button { padding-inline: 12px; min-height: 48px; }
 .ih-builder[data-builder-mode="automatic"] .ih-builder-publishing .ih-builder-publish-buttons button { flex: 1; min-width: 48px; padding-inline: 8px; overflow-wrap: anywhere; }
+.ih-builder[data-builder-mode="automatic"] .ih-builder-publishing .ih-builder-publish-buttons .ih-builder-primary { flex: 1.4; }
 .ih-builder-publish-buttons button[aria-pressed="true"] { border-color: var(--accent-text); }
 .ih-builder-visitor-preview { margin-block: 16px; }
 .ih-builder-preview-scroll { overflow: auto; border: 1px solid var(--line); }
@@ -140,8 +141,6 @@
 .ih-builder-share-card p { margin-block: 8px 0; }
 .ih-builder-background textarea { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; }
 
-.ih-builder-profile-picker { flex: 1; min-width: 0; }
-.ih-builder .ih-builder-profile-picker select { padding: 8px; min-height: 48px; }
 .ih-builder-mode-hint { flex-basis: 100%; min-width: 0; }
 .ih-builder-mode-hint { margin: 0; color: var(--ink-a65); font-size: .9375rem; }
 .ih-builder[data-view-mode="user"] > :not(.ih-builder-mode-selector):not(.ih-builder-visitor-preview):not(.ih-builder-publishing):not(.ih-builder-review) { display: none; }
@@ -206,8 +205,9 @@
   .ih-builder-publishing { position: static; scroll-margin-top: 8rem; }
 }
 
-.ih-builder-mode-selector { display: grid; gap: 8px; margin-block-end: 4px; min-width: 0; }
-.ih-builder-mode-selector .fan-entry-subnav { padding: 0; }
+.ih-builder-mode-selector { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-block-end: 4px; min-width: 0; }
+.ih-builder-mode-selector .fan-entry-subnav { padding: 0; min-width: 0; }
+.ih-builder-mode-selector .fan-entry-subnav ul { width: 100%; }
 .ih-builder-mode-selector .fan-entry-subnav button { width: 100%; border: 0; padding: 4px; min-height: 48px; font-size: .9375rem; background: transparent; white-space: normal; }
 .ih-builder-mode-selector .fan-entry-subnav button span { white-space: normal; overflow-wrap: anywhere; overflow: visible; }
 .ih-builder-mode-selector .fan-entry-subnav li[data-carousel-active="true"] button { background: var(--accent); color: var(--ink-on-accent); }

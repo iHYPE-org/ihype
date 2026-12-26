@@ -903,6 +903,8 @@ test('visitor deliberately plays a cleared public track, then joins to choose HY
   const hidden = await applySessionCookie(context, 'e2e-public-listen-hidden-' + RUN + '@example.test', { profiles: [{ type: 'ARTIST', name: 'Unverified private listen fixture' }] });
   const artist = owner.profiles.find(p => p.type === 'ARTIST')!;
   const venue = owner.profiles.find(p => p.type === 'VENUE')!;
+  expect(hidden.user.id).not.toBe(owner.user.id);
+  expect(hidden.profiles[0].id).not.toBe(artist.id);
   const site = { ...newProfileSite('ARTIST'), published: true };
   const venueSite = { ...newProfileSite('VENUE'), published: true };
   const pureHex = (key: string) => '0x' + createHash('sha256').update('listen-first-' + key + RUN).digest('hex').slice(0, 32);
@@ -916,7 +918,8 @@ test('visitor deliberately plays a cleared public track, then joins to choose HY
   try {
     await db.profile.update({ where: { id: artist.id }, data: { discoverable: true, siteConfig: site } });
     await db.profile.update({ where: { id: venue.id }, data: { discoverable: true, siteConfig: venueSite, city: 'Example City', latitude: 43.5, longitude: -70.2 } });
-    await db.profile.update({ where: { id: hidden.profiles[0].id }, data: { discoverable: true, siteConfig: site } });
+    const privateProfile = await db.profile.update({ where: { id: hidden.profiles[0].id }, data: { discoverable: true, siteConfig: site }, select: { ownerId: true, verificationStatus: true } });
+    expect(privateProfile).toEqual({ ownerId: hidden.user.id, verificationStatus: 'UNVERIFIED' });
     const media = { originalFileName: 'signal-chime.wav', mimeType: 'audio/wav', fileSizeBytes: bytes.length, fileDataBase64: bytes.toString('base64') };
     await db.artistMediaAsset.createMany({ data: [
       { ...media, hexId: liveHex, profileId: artist.id, title: trackTitle, isPublished: true },

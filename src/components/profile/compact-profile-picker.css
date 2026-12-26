@@ -1,0 +1,6 @@
+.compact-profile-picker { position: relative; display: flex; flex: 1; align-items: center; gap: 4px; min-width: 0; min-height: 48px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--bg-2); cursor: pointer; }
+.compact-profile-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: .9375rem; line-height: 1.2; font-weight: 600; }
+.compact-profile-picker svg { flex-shrink: 0; }
+.compact-profile-native { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 48px; font-size: 1rem; opacity: 0; cursor: pointer; }
+.compact-profile-picker:focus-within { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.compact-profile-picker[data-disabled=true] { opacity: .6; cursor: not-allowed; }
