@@ -3099,5 +3099,14 @@
   "nightOut.map": "मानचित्र खोलें",
   "nightOut.calendar": "कैलेंडर फ़ाइल",
   "nightOut.remove": "हटाएँ",
-  "nightOut.calendarHelp": "इवेंट जोड़ने के लिए फ़ोन पर कैलेंडर फ़ाइल खोलें। निकलने से पहले बदलाव जाँचें।"
+  "nightOut.calendarHelp": "इवेंट जोड़ने के लिए फ़ोन पर कैलेंडर फ़ाइल खोलें। निकलने से पहले बदलाव जाँचें।",
+  "agreementDelivery.history": "हस्ताक्षरित समझौते",
+  "agreementDelivery.superseded": "संशोधित प्रस्ताव ने इसे बदल दिया",
+  "agreementDelivery.historical": "पुरानी प्रति; डिलीवरी स्थिति दर्ज नहीं है",
+  "agreementDelivery.review": "कुछ प्रतियों की डिलीवरी की समीक्षा चाहिए। डाउनलोड उपलब्ध है।",
+  "agreementDelivery.accepted": "ईमेल प्रदाता ने सभी प्रतियाँ स्वीकार कीं; प्राप्ति की पुष्टि नहीं है।",
+  "agreementDelivery.queued": "पूर्ण प्रतियाँ अलग ईमेल के लिए कतार में हैं।",
+  "agreementDelivery.exactText": "सटीक हस्ताक्षरित टेक्स्ट (UTF-8)",
+  "agreementDelivery.pdfReading": "पीडीएफ पढ़ने की प्रति",
+  "agreementDelivery.copyDisclosure": "दोनों के हस्ताक्षर करने पर पूरा समझौता दोनों हस्ताक्षरकर्ताओं के सत्यापित पतों और iHYPE को अलग-अलग ईमेल के लिए कतार में जाएगा।"
 }

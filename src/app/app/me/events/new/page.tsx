@@ -543,6 +543,11 @@ export default function EventsNewPage() {
                   : t('eventsNewPage.viewEventPage', 'View event page →')}
               </Link>
             )}
+            {publishedSlug && !savedAsDraft && ownsVenue && (
+              <Link className="btn-ghost" href={`/app/me/shows/${publishedSlug}/lineup`} style={{ display: 'block', textAlign: 'center', minHeight: 48 }}>
+                {t('eventsNewPage.openLineupOffer', 'Send the lineup offer →')}
+              </Link>
+            )}
             <Link className="btn-ghost" href="/app/music/discover" style={{ display: 'block', textAlign: 'center', textDecoration: 'none' }}>
               {t('eventsNewPage.backToDashboard', 'Back to dashboard')}
             </Link>

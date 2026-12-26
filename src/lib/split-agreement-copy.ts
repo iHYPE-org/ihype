@@ -5,9 +5,9 @@
  */
 import { db } from '@/lib/db';
 import { escapeHtml } from '@/lib/html-escape';
-import { log } from '@/lib/logger';
-import { sendGenericEmail } from '@/lib/mailer';
-import { signatureBlock } from '@/lib/split-agreement';
+import { ADMIN_ALERT_ADDRESS } from '@/lib/env';
+import { isEmailDeliveryConfigured, sendGenericEmail } from '@/lib/mailer';
+import { hashAgreementText, signatureBlock } from '@/lib/split-agreement';
 import { bytesToBase64, renderTextPdf } from '@/lib/text-pdf';
 
 export type AgreementRecord = {
@@ -18,8 +18,10 @@ export type AgreementRecord = {
   guarantorName: string | null;
   venueSignerName: string;
   venueSignedAt: Date;
+  venueConsentAt?: Date | null;
   artistSignerName: string;
   artistSignedAt: Date;
+  artistConsentAt?: Date | null;
   supersededAt: Date | null;
 };
 
@@ -27,6 +29,7 @@ export function signedAgreementText(record: AgreementRecord): string {
   const superseded = record.supersededAt
     ? `\n\nSUPERSEDED on ${record.supersededAt.toISOString().slice(0, 10)} by a revised Lineup Offer (Section 4.5).`
     : '';
+  const consent = record.venueConsentAt && record.artistConsentAt ? `\nElectronic signature consent recorded: venue ${record.venueConsentAt.toISOString()}; artist ${record.artistConsentAt.toISOString()}.` : '';
   return `${record.text}\n${signatureBlock({
     venueSignerName: record.venueSignerName,
     venueSignedAt: record.venueSignedAt,
@@ -35,7 +38,7 @@ export function signedAgreementText(record: AgreementRecord): string {
     hash: record.textHash,
     version: record.version,
     guarantorName: record.guarantorName,
-  })}${superseded}`;
+  })}${consent}${superseded}`;
 }
 
 export function agreementPdf(record: AgreementRecord): Uint8Array {
@@ -47,43 +50,58 @@ export function agreementFilename(showSlug: string, artistName: string): string 
   return `split-agreement-${safe(showSlug)}-${safe(artistName)}.pdf`;
 }
 
-/** Best-effort, after the agreement is written: a failed send never undoes a signature. */
-export async function emailSignedAgreement(agreementId: string): Promise<void> {
-  try {
-    const agreement = await db.showSplitAgreement.findUnique({
-      where: { id: agreementId },
-      select: {
-        id: true, text: true, textHash: true, version: true, guarantorName: true,
-        venueSignerName: true, venueSignedAt: true, artistSignerName: true, artistSignedAt: true, supersededAt: true,
-        show: { select: { slug: true, title: true } },
-        venueProfile: { select: { name: true, owner: { select: { email: true } } } },
-        artistProfile: { select: { name: true, owner: { select: { email: true } } } },
-      },
-    });
-    if (!agreement) return;
-    const to = [agreement.venueProfile.owner.email, agreement.artistProfile.owner.email].filter((e): e is string => Boolean(e));
-    if (to.length === 0) return;
-    const pdf = agreementPdf(agreement);
-    const filename = agreementFilename(agreement.show.slug, agreement.artistProfile.name);
-    const subject = `Signed: ${agreement.artistProfile.name} at ${agreement.venueProfile.name} — ${agreement.show.title}`;
-    const text = [
-      `${agreement.venueProfile.name} and ${agreement.artistProfile.name} have both signed the Show Revenue Split Agreement for "${agreement.show.title}".`,
-      '',
-      'The signed agreement is attached as a PDF. You can download it again at any time from the show\'s lineup page in the iHYPE app.',
-      '',
-      `SHA-256 of the signed text: ${agreement.textHash}`,
-    ].join('\n');
-    const html = `<p>${escapeHtml(agreement.venueProfile.name)} and ${escapeHtml(agreement.artistProfile.name)} have both signed the Show Revenue Split Agreement for &ldquo;${escapeHtml(agreement.show.title)}&rdquo;.</p><p>The signed agreement is attached as a PDF. You can download it again at any time from the show&rsquo;s lineup page in the iHYPE app.</p><p style="font-family:monospace;font-size:12px">SHA-256 of the signed text: ${escapeHtml(agreement.textHash)}</p>`;
-    await sendGenericEmail({
-      to,
-      subject,
-      text,
-      html,
-      deliveryType: 'split_agreement_signed',
-      idempotencyKey: `split-agreement-signed:${agreement.id}`,
-      attachments: [{ filename, content: bytesToBase64(pdf) }],
-    });
-  } catch (error) {
-    log.error('[split-agreement]', error instanceof Error ? error : null, `Could not email signed agreement ${agreementId}`);
+export type VerifiedSigner = { email: string | null; emailVerified: Date | null; emailBounced?: boolean };
+export function verifiedAgreementAddress(signer: VerifiedSigner | null) {
+  const email = signer?.email?.trim().toLowerCase();
+  return signer?.emailVerified && email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null;
+}
+
+/** Called inside the signature transaction. The official mailbox is independent
+ * of the client or mutable venue/profile contact settings. */
+export function agreementCopyJobs(agreementId: string, venueEmail: string, artistEmail: string) {
+  const recipients = new Map<string, string>([
+    [venueEmail.toLowerCase(), 'VENUE'], [artistEmail.toLowerCase(), 'ARTIST'], [ADMIN_ALERT_ADDRESS.toLowerCase(), 'IHYPE'],
+  ]);
+  return [...recipients].map(([recipientEmail, recipientKind]) => ({
+    type: 'SIGNED_AGREEMENT_COPY', entityId: agreementId, recipientEmail, recipientKind,
+    dedupeKey: `signed-agreement/${agreementId}/${recipientKind}`,
+  }));
+}
+export class AgreementCopyNeedsReview extends Error {}
+
+/** Stable original PDF and one recipient per provider call. A revision never
+ * changes a previously queued message's idempotency payload. */
+export async function deliverAgreementCopy(agreementId: string, recipientEmail: string | null, recipientKind: string | null, dedupeKey: string) {
+  const agreement = await db.showSplitAgreement.findUnique({
+    where: { id: agreementId },
+    select: {
+      id: true, text: true, textHash: true, version: true, guarantorName: true, venueSignerName: true,
+      venueSignedAt: true, venueConsentAt: true, artistSignerName: true, artistSignedAt: true, artistConsentAt: true,
+      venueSignerUserId: true, artistSignerUserId: true, supersededAt: true,
+    },
+  });
+  if (!agreement || !recipientEmail || !recipientKind) throw new AgreementCopyNeedsReview('Agreement copy unavailable; review required.');
+  if (recipientKind === 'IHYPE') {
+    if (recipientEmail !== ADMIN_ALERT_ADDRESS.toLowerCase()) throw new AgreementCopyNeedsReview('Official recipient mismatch.');
+  } else {
+    const signerId = recipientKind === 'VENUE' ? agreement.venueSignerUserId : recipientKind === 'ARTIST' ? agreement.artistSignerUserId : null;
+    const signer = signerId ? await db.user.findUnique({ where: { id: signerId }, select: { email: true, emailVerified: true, emailBounced: true } }) : null;
+    if (!signer || signer.emailBounced || verifiedAgreementAddress(signer) !== recipientEmail) throw new AgreementCopyNeedsReview('Verified signer contact unavailable; review required.');
   }
+  if (!agreement.venueConsentAt || !agreement.artistConsentAt) throw new AgreementCopyNeedsReview('Explicit signature consent not recorded.');
+  if (await hashAgreementText(agreement.text) !== agreement.textHash) throw new AgreementCopyNeedsReview('Signed terms failed integrity verification.');
+  const original = { ...agreement, supersededAt: null };
+  const pdf = agreementPdf(original);
+  const utf8 = new TextEncoder().encode(signedAgreementText(original));
+  if (pdf.byteLength + utf8.byteLength > 2 * 1024 * 1024) throw new AgreementCopyNeedsReview('Agreement attachments exceed safe mail size; download available.');
+  if (!isEmailDeliveryConfigured()) throw new Error('Agreement email provider unavailable.');
+  const result = await sendGenericEmail({
+    to: recipientEmail,
+    subject: 'Completed iHYPE venue and artist agreement',
+    text: 'Both parties have electronically signed the agreement. The UTF-8 text attachment is the exact signed record; the PDF is a reading copy and may not display every character. Keep both for your records. SHA-256 of the signed terms: ' + agreement.textHash,
+    html: '<p>Both parties have electronically signed the agreement. The UTF-8 text attachment is the exact signed record; the PDF is a reading copy and may not display every character. Keep both for your records.</p><p>SHA-256 of the signed terms: ' + escapeHtml(agreement.textHash) + '</p>',
+    deliveryType: 'split_agreement_signed', idempotencyKey: dedupeKey, agreementAuditReference: `agreement/${agreementId}/${recipientKind}`,
+    attachments: [{ filename: `split-agreement-${agreement.id}.pdf`, content: bytesToBase64(pdf) }, { filename: `split-agreement-${agreement.id}.txt`, content: bytesToBase64(utf8) }],
+  });
+  if (result.mode !== 'resend' && result.mode !== 'sink') throw new Error('No actual email provider accepted the copy.');
 }

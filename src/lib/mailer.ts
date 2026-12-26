@@ -80,6 +80,8 @@ type ConfiguredEmailInput = {
   /** The EmailDeliveryLog `type` this send is recorded under; 'generic' when
    *  the caller does not say. Never the body. */
   deliveryType?: string;
+  /** Private agreement copies record an opaque agreement/role reference instead of the routing address. */
+  agreementAuditReference?: string;
   /** Files to attach — Resend's shape: a filename and base64 content. */
   attachments?: { filename: string; content: string }[];
 };
@@ -162,7 +164,7 @@ export async function sendGenericEmail(input: ConfiguredEmailInput) {
   }
   if (!isEmailDeliveryConfigured()) {
     if (process.env.NODE_ENV !== 'production') {
-      console.info(`[generic-email] ${input.to} :: ${input.subject}`);
+      console.info(`[generic-email] ${input.agreementAuditReference ?? input.to} :: ${input.subject}`);
       return { mode: 'log' as const };
     }
     throw new Error('Email delivery is not configured.');
@@ -173,7 +175,7 @@ export async function sendGenericEmail(input: ConfiguredEmailInput) {
      alert — and the 35-day silence of 2026 (row 254) would have measured as
      nothing again. The row is written after the attempt and never blocks it;
      recordEmailDelivery swallows its own failure. Recipient only, no body. */
-  const recipient = Array.isArray(input.to) ? input.to.join(', ') : String(input.to);
+  const recipient = input.agreementAuditReference ?? (Array.isArray(input.to) ? input.to.join(', ') : String(input.to));
   const type = input.deliveryType ?? 'generic';
   try {
     const provider = await sendConfiguredEmail(input);
@@ -185,8 +187,9 @@ export async function sendGenericEmail(input: ConfiguredEmailInput) {
       recipient,
       status: 'FAILED',
       provider: emailSinkUrl() ? 'sink' : 'resend',
-      error: error instanceof Error ? error.message.slice(0, 500) : String(error).slice(0, 500),
+      error: input.agreementAuditReference ? 'Agreement copy delivery failed; review or retry required.' : error instanceof Error ? error.message.slice(0, 500) : String(error).slice(0, 500),
     });
+    if (input.agreementAuditReference) throw new Error('Agreement copy delivery failed; review or retry required.');
     throw error;
   }
 }

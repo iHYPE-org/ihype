@@ -649,6 +649,9 @@ model NotificationJob {
   lockedAt      DateTime?
   completedAt   DateTime?
   lastError     String?
+  recipientEmail String?
+  recipientKind String?
+  firstAttemptAt DateTime?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
@@ -809,6 +812,8 @@ model ShowLineupSlot {
   /// The venue's signature: sending the offer after being shown the full text.
   agreementVersion   String?
   agreementHash      String?
+  agreementText      String?
+  venueConsentAt     DateTime?
   venueSignerUserId  String?
   venueSignerName    String?
   venueSignedAt      DateTime?
@@ -849,11 +854,13 @@ model ShowSplitAgreement {
   performanceTerms    Json?
   venueSignerUserId   String
   venueSignerName     String
+  venueConsentAt      DateTime?
   venueSignedAt       DateTime
   venueSignerIp       String?
   venueSignerDevice   String?
   artistSignerUserId  String
   artistSignerName    String
+  artistConsentAt     DateTime?
   artistSignedAt      DateTime
   artistSignerIp      String?
   artistSignerDevice  String?

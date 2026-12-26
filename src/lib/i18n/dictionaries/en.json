@@ -647,5 +647,14 @@
   "nightOut.map": "Open map",
   "nightOut.calendar": "Calendar file",
   "nightOut.remove": "Remove",
-  "nightOut.calendarHelp": "Open the calendar file on your phone to add the event. Check the show for changes before leaving."
+  "nightOut.calendarHelp": "Open the calendar file on your phone to add the event. Check the show for changes before leaving.",
+  "agreementDelivery.history": "Signed agreements",
+  "agreementDelivery.superseded": "Superseded by a revised offer",
+  "agreementDelivery.historical": "Historical copy; delivery status not recorded",
+  "agreementDelivery.review": "Some copies need delivery review. Download remains available.",
+  "agreementDelivery.accepted": "Email provider accepted all copies; receipt is not confirmed.",
+  "agreementDelivery.queued": "Completed copies queued for separate email delivery.",
+  "agreementDelivery.exactText": "Exact signed text (UTF-8)",
+  "agreementDelivery.pdfReading": "PDF reading copy",
+  "agreementDelivery.copyDisclosure": "When both parties sign, the completed agreement is queued separately to both signers’ verified addresses and iHYPE."
 }
