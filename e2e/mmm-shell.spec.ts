@@ -1647,6 +1647,98 @@ test.describe('Music · Map · Me shell', () => {
     await expect(page.locator('.mmm-map-event-list button')).toHaveCount(0);
   });
 
+  test('private night-out saves from the event map, exports calendar and hides withdrawn shows', async ({ page, context, browser }) => {
+    const stamp = Date.now().toString(36);
+    const member = await applySessionCookie(context, 'e2e-night-out-' + stamp + '@ihype.test');
+    const seed = (key: string, hours: number) => seedShowWithTicket({
+      buyerUserId: member.user.id, buyerEmail: member.user.email, key,
+      startsAt: new Date(Date.now() + hours * 3600000),
+    });
+    const later = await seed('night-out-later-' + stamp, 48);
+    const earlier = await seed('night-out-earlier-' + stamp, 24);
+    const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+    try {
+      await prisma.profile.updateMany({ where: { slug: { in: [later.venueSlug, earlier.venueSlug] } }, data: { latitude: 43.6565, longitude: -70.2568, discoverable: true } });
+      await page.route('https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json?*', route => route.fulfill({
+        json: { version: 8, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#eeeeee' } }] },
+        headers: { 'access-control-allow-origin': '*' },
+      }));
+      await page.setViewportSize({ width: 320, height: 600 });
+      await page.goto('/app/map');
+      const results = page.locator('details.mmm-map-event-results:visible');
+      await expect(results).toBeVisible();
+      await results.locator('summary').click();
+      for (const show of [later, earlier]) {
+        await results.getByRole('button').filter({ hasText: show.title }).click();
+        const dialog = page.getByRole('dialog');
+        const save = dialog.getByRole('button', { name: 'Save show', exact: true });
+        await expect(save).toBeEnabled();
+        const box = await save.boundingBox();
+        expect(box!.height).toBeGreaterThanOrEqual(44);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+        await save.click();
+        await expect(dialog.getByRole('button', { name: 'Saved', exact: true })).toHaveAttribute('aria-pressed', 'true');
+        if (show.showId === earlier.showId) await dialog.getByRole('link', { name: 'View saved shows' }).click();
+        else await dialog.getByRole('button', { name: 'Close details' }).click();
+      }
+      await expect(page).toHaveURL(/\/app\/tickets#saved-shows$/);
+      const planner = page.locator('#saved-shows');
+      await expect(planner).toHaveAttribute('open', '');
+      await expect(planner.locator('li')).toHaveCount(2);
+      await expect(planner.locator('li').first()).toContainText(earlier.title);
+      await expect(planner.locator('li').last()).toContainText(later.title);
+      expect(await planner.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      const bound = { headers: { 'x-ihype-saved-viewer': member.user.id } };
+      const download = page.waitForEvent('download');
+      await planner.locator('li').first().getByRole('button', { name: 'Calendar file' }).click();
+      expect((await download).suggestedFilename()).toBe('ihype-show.ics');
+      const calendar = await page.request.get('/api/saved-shows?calendar=' + earlier.showId, bound);
+      expect(calendar.status()).toBe(200);
+      expect(calendar.headers()['content-type']).toContain('text/calendar');
+      expect(await calendar.text()).toContain('SUMMARY:' + earlier.title);
+      expect(await prisma.showRsvp.count({ where: { userId: member.user.id, showId: { in: [earlier.showId, later.showId] } } })).toBe(0);
+      const outsider = await browser.newContext({ baseURL: new URL(page.url()).origin });
+      try {
+        const other = await applySessionCookie(outsider, 'e2e-night-out-outsider-' + stamp + '@ihype.test');
+        const otherBound = { headers: { 'x-ihype-saved-viewer': other.user.id } };
+        expect((await outsider.request.get('/api/saved-shows?calendar=' + earlier.showId, otherBound)).status()).toBe(404);
+        expect((await (await outsider.request.get('/api/saved-shows', otherBound)).json()).shows).toEqual([]);
+      } finally { await outsider.close(); }
+      const origin = new URL(page.url()).origin;
+      await prisma.show.update({ where: { id: earlier.showId }, data: { startsAt: new Date(Date.now() + 72 * 3600000) } });
+      await page.reload();
+      await expect(planner.locator('li').first()).toContainText(later.title);
+      await prisma.show.update({ where: { id: earlier.showId }, data: { status: 'CANCELED' } });
+      expect((await page.request.get('/api/saved-shows?calendar=' + earlier.showId, bound)).status()).toBe(404);
+      expect((await page.request.put('/api/saved-shows', { headers: { Origin: origin, ...bound.headers }, data: { showId: earlier.showId, saved: true } })).status()).toBe(404);
+      await prisma.profile.update({ where: { slug: later.venueSlug }, data: { discoverable: false } });
+      expect((await page.request.get('/api/saved-shows?calendar=' + later.showId, bound)).status()).toBe(404);
+      await prisma.profile.update({ where: { slug: later.venueSlug }, data: { discoverable: true } });
+      await page.reload();
+      await expect(planner.locator('li')).toHaveCount(1);
+      await planner.getByRole('button', { name: 'Remove' }).click();
+      await expect(planner.getByText('Save a show on the map to start your plans.')).toBeVisible();
+      // Keep an actual private save in the old page while another tab signs out.
+      expect((await page.request.put('/api/saved-shows', { headers: { Origin: origin, ...bound.headers }, data: { showId: later.showId, saved: true } })).status()).toBe(200);
+      await page.reload();
+      await expect(planner.locator('li')).toHaveCount(1);
+      const signout = await context.newPage();
+      await signout.goto('/app/me/settings');
+      const logout = signout.waitForResponse(r => new URL(r.url()).pathname === '/api/auth/signout');
+      await signout.getByRole('link', { name: 'Sign out', exact: true }).click();
+      expect((await logout).status()).toBe(307);
+      await signout.waitForURL(url => url.pathname === '/');
+      await expect(planner).toHaveCount(0);
+      const switched = await applySessionCookie(context, 'e2e-night-out-switched-' + stamp + '@ihype.test');
+      expect((await page.request.get('/api/saved-shows', bound)).status()).toBe(403);
+      expect((await (await page.request.get('/api/saved-shows', { headers: { 'x-ihype-saved-viewer': switched.user.id } })).json()).shows).toEqual([]);
+      await signout.close();
+    } finally {
+      await prisma.savedShow.deleteMany({ where: { userId: member.user.id } });
+      await prisma.$disconnect();
+    }
+  });
+
   test('map search follows the layer, on every layer', async ({ page }) => {
     await page.goto('/app/map');
     /* Settled, and the settle repeats after each layer switch below: the

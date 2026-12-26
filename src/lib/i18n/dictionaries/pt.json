@@ -3086,5 +3086,18 @@
   "doorStaff.purgeLegacy": "Remover evidências anteriores",
   "doorStaff.copyEvidence": "Copiar evidências de impressões",
   "doorStaff.copiedEvidence": "Evidência copiada.",
-  "doorStaff.signoutWarning": "Entradas offline aguardam sincronização. Reconecte antes de sair ou continue preservando apenas impressões para reconciliação pelo proprietário."
+  "doorStaff.signoutWarning": "Entradas offline aguardam sincronização. Reconecte antes de sair ou continue preservando apenas impressões para reconciliação pelo proprietário.",
+  "nightOut.saved": "Guardado",
+  "nightOut.save": "Guardar espetáculo",
+  "nightOut.view": "Ver espetáculos guardados",
+  "nightOut.failed": "Não foi possível atualizar os espetáculos guardados.",
+  "nightOut.retry": "Tentar novamente",
+  "nightOut.title": "Planear uma saída",
+  "nightOut.private": "Planos privados, não confirmações ou bilhetes comprados. Só aparecem próximos espetáculos públicos.",
+  "nightOut.loading": "A carregar espetáculos guardados…",
+  "nightOut.empty": "Guarde um espetáculo no mapa para começar.",
+  "nightOut.map": "Abrir mapa",
+  "nightOut.calendar": "Ficheiro de calendário",
+  "nightOut.remove": "Remover",
+  "nightOut.calendarHelp": "Abra o ficheiro de calendário no telemóvel para adicionar o espetáculo. Confirme alterações antes de sair."
 }

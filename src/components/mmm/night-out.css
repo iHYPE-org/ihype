@@ -1,0 +1,7 @@
+.night-out-save, .night-out-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; min-width:0; }
+.night-out-save { margin-block:12px; }
+.night-out-target { min-height:48px; min-width:44px; display:inline-flex; align-items:center; overflow-wrap:anywhere; max-width:100%; }
+.night-out-planner { border:1px solid var(--hair-70); border-radius:12px; padding:12px; margin-block:12px; overflow-wrap:anywhere; min-width:0; }
+.night-out-planner summary { cursor:pointer; font-weight:700; display:list-item; align-content:center; }
+.night-out-planner ul { padding:0; list-style:none; }
+.night-out-planner li { border-top:1px solid var(--hair-70); padding-block:12px; min-width:0; }

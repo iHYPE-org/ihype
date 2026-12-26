@@ -3085,5 +3085,18 @@
   "doorStaff.purgeLegacy": "以前の入場証拠を削除",
   "doorStaff.copyEvidence": "指紋証拠をコピー",
   "doorStaff.copiedEvidence": "証拠をコピーしました。",
-  "doorStaff.signoutWarning": "オフライン入場が同期を待っています。ログアウト前に再接続するか、会場所有者の照合用に指紋証拠だけを保存して続けてください。"
+  "doorStaff.signoutWarning": "オフライン入場が同期を待っています。ログアウト前に再接続するか、会場所有者の照合用に指紋証拠だけを保存して続けてください。",
+  "nightOut.saved": "保存済み",
+  "nightOut.save": "公演を保存",
+  "nightOut.view": "保存した公演を見る",
+  "nightOut.failed": "保存した公演を更新できませんでした。",
+  "nightOut.retry": "再試行",
+  "nightOut.title": "お出かけを計画",
+  "nightOut.private": "非公開の予定です。参加表明や購入済みチケットではありません。今後の公開公演のみ表示されます。",
+  "nightOut.loading": "保存した公演を読み込み中…",
+  "nightOut.empty": "地図で公演を保存して計画を始めましょう。",
+  "nightOut.map": "地図を開く",
+  "nightOut.calendar": "カレンダーファイル",
+  "nightOut.remove": "削除",
+  "nightOut.calendarHelp": "スマートフォンでカレンダーファイルを開いて公演を追加してください。出発前に変更を確認しましょう。"
 }

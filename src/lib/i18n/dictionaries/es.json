@@ -3086,5 +3086,18 @@
   "doorStaff.purgeLegacy": "Eliminar evidencia anterior",
   "doorStaff.copyEvidence": "Copiar evidencia de huellas",
   "doorStaff.copiedEvidence": "Evidencia copiada.",
-  "doorStaff.signoutWarning": "Hay entradas sin conexión pendientes de sincronizar. Conéctate antes de cerrar sesión o continúa y conserva solo huellas para que el propietario las concilie."
+  "doorStaff.signoutWarning": "Hay entradas sin conexión pendientes de sincronizar. Conéctate antes de cerrar sesión o continúa y conserva solo huellas para que el propietario las concilie.",
+  "nightOut.saved": "Guardado",
+  "nightOut.save": "Guardar evento",
+  "nightOut.view": "Ver eventos guardados",
+  "nightOut.failed": "No se pudieron actualizar los eventos guardados.",
+  "nightOut.retry": "Reintentar",
+  "nightOut.title": "Planifica una salida",
+  "nightOut.private": "Planes privados, no confirmaciones ni entradas compradas. Solo aparecen próximos eventos públicos.",
+  "nightOut.loading": "Cargando eventos guardados…",
+  "nightOut.empty": "Guarda un evento en el mapa para empezar.",
+  "nightOut.map": "Abrir mapa",
+  "nightOut.calendar": "Archivo de calendario",
+  "nightOut.remove": "Quitar",
+  "nightOut.calendarHelp": "Abre el archivo de calendario en tu teléfono para añadir el evento. Comprueba si hay cambios antes de salir."
 }

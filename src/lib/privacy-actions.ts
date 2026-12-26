@@ -225,6 +225,7 @@ export async function executeAccountErasure(
     db.fanPlaylist.deleteMany({ where: { userId } }),
     db.follow.deleteMany({ where: { followerId: userId } }),
     db.showRsvp.deleteMany({ where: { userId } }),
+    db.savedShow.deleteMany({ where: { userId } }),
     db.showAttendee.deleteMany({ where: { userId } }),
     db.setlistVote.deleteMany({ where: { userId } }),
     db.showComment.deleteMany({ where: { userId } }),

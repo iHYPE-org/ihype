@@ -3086,5 +3086,18 @@
   "doorStaff.purgeLegacy": "Frühere Einlassnachweise entfernen",
   "doorStaff.copyEvidence": "Fingerabdrücke kopieren",
   "doorStaff.copiedEvidence": "Nachweise kopiert.",
-  "doorStaff.signoutWarning": "Offline-Einlässe warten auf Synchronisierung. Verbinden Sie sich vor dem Abmelden erneut oder fahren Sie fort und behalten Sie nur Fingerabdrücke für den Abgleich durch den Inhaber."
+  "doorStaff.signoutWarning": "Offline-Einlässe warten auf Synchronisierung. Verbinden Sie sich vor dem Abmelden erneut oder fahren Sie fort und behalten Sie nur Fingerabdrücke für den Abgleich durch den Inhaber.",
+  "nightOut.saved": "Gespeichert",
+  "nightOut.save": "Konzert speichern",
+  "nightOut.view": "Gespeicherte Konzerte ansehen",
+  "nightOut.failed": "Gespeicherte Konzerte konnten nicht aktualisiert werden.",
+  "nightOut.retry": "Erneut versuchen",
+  "nightOut.title": "Einen Abend planen",
+  "nightOut.private": "Private Pläne, keine Zusagen oder gekauften Tickets. Nur bevorstehende öffentliche Konzerte werden angezeigt.",
+  "nightOut.loading": "Gespeicherte Konzerte werden geladen…",
+  "nightOut.empty": "Speichere ein Konzert auf der Karte.",
+  "nightOut.map": "Karte öffnen",
+  "nightOut.calendar": "Kalenderdatei",
+  "nightOut.remove": "Entfernen",
+  "nightOut.calendarHelp": "Öffne die Kalenderdatei auf deinem Handy, um das Konzert hinzuzufügen. Prüfe Änderungen vor dem Aufbruch."
 }

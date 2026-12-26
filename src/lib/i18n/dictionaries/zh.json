@@ -3084,5 +3084,18 @@
   "doorStaff.purgeLegacy": "移除旧入场证据",
   "doorStaff.copyEvidence": "复制指纹证据",
   "doorStaff.copiedEvidence": "指纹证据已复制。",
-  "doorStaff.signoutWarning": "离线入场记录待同步。退出前请重新连接，或继续退出并仅保留指纹证据供场地所有者核对。"
+  "doorStaff.signoutWarning": "离线入场记录待同步。退出前请重新连接，或继续退出并仅保留指纹证据供场地所有者核对。",
+  "nightOut.saved": "已保存",
+  "nightOut.save": "保存演出",
+  "nightOut.view": "查看已保存的演出",
+  "nightOut.failed": "无法更新已保存的演出。",
+  "nightOut.retry": "重试",
+  "nightOut.title": "规划夜间出行",
+  "nightOut.private": "私人计划，不代表报名或购票。仅显示即将举行的公开演出。",
+  "nightOut.loading": "正在加载已保存的演出…",
+  "nightOut.empty": "在地图上保存演出，开始规划。",
+  "nightOut.map": "打开地图",
+  "nightOut.calendar": "日历文件",
+  "nightOut.remove": "移除",
+  "nightOut.calendarHelp": "在手机上打开日历文件以添加演出。出发前请查看是否有变更。"
 }

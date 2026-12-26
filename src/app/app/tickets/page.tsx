@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { auth } from '@/lib/auth';
 import { getServerI18n } from '@/lib/i18n/server';
+import { NightOutPlanner } from '@/components/mmm/NightOut';
 import { MmmTickets } from '@/components/mmm/MmmTickets';
 import { loadWalletTickets } from '@/lib/mmm-me';
 
@@ -36,6 +37,7 @@ export default async function MmmTicketsPage() {
     <>
       <h1 className="sr-only">{t('mmmNav.tab.tickets', 'Tickets')}</h1>
       <MmmTickets tickets={tickets} />
+      <NightOutPlanner />
     </>
   );
 }

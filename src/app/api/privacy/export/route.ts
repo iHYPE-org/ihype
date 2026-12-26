@@ -182,6 +182,7 @@ export async function GET() {
       passkeys: true,
       showComments: true,
       showRsvps: true,
+      savedShows: { select: { showId: true, createdAt: true } },
       notificationPreference: true,
       follows: true,
       notifications: true,
