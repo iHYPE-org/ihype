@@ -86,6 +86,7 @@ function SkipGlyph({ dir }: { dir: 'prev' | 'next' }) {
 export type MmmNowPlayingTrack = {
   title: string;
   artist: string;
+  isAd?: boolean;
   initial: string;
   artworkUrl: string | null;
 };
@@ -106,6 +107,7 @@ export function MmmNowPlaying({
   onPrev,
   onTogglePlay,
   playing,
+  playbackError,
   track,
 }: {
   canTogglePlay: boolean;
@@ -116,6 +118,7 @@ export function MmmNowPlaying({
   onPrev: () => void;
   onTogglePlay: () => void;
   playing: boolean;
+  playbackError?: string | null;
   /** What the pill shows. Null means nothing is loaded, and nothing renders. */
   track: MmmNowPlayingTrack | null;
 }) {
@@ -148,7 +151,7 @@ export function MmmNowPlaying({
   return (
     <div className="mmm-mini" role="region" aria-label={t('mmmNowPlaying.region', 'Now playing')}>
       <button
-        aria-label={t('mmmNowPlaying.openPlayer', 'Now playing: {title} by {artist}. Open the player.').replace('{title}', track.title).replace('{artist}', track.artist)}
+        aria-label={t('mmmNowPlaying.openPlayer', 'Now playing: {title} by {artist}. Open the player.').replace('{title}', track.title).replace('{artist}', track.isAd ? t('globalMediaPlayer.advertisement', 'Advertisement') : track.artist)}
         className="mmm-mini-open"
         aria-haspopup="dialog"
         onClick={onExpand}
@@ -174,8 +177,8 @@ export function MmmNowPlaying({
             : <span aria-hidden="true">{track.initial}</span>}
         </span>
         <span className="mmm-mini-meta">
-          <span className="mmm-mini-title">{track.title}</span>
-          <span className="mmm-mini-artist">{track.artist}</span>
+          <span className="mmm-mini-title">{track.isAd ? `${t('globalMediaPlayer.advertisement', 'Advertisement')}: ` : ''}{track.title}</span>
+          <span className="mmm-mini-artist" role={playbackError ? 'status' : undefined}>{playbackError || (track.isAd ? t('globalMediaPlayer.advertisement', 'Advertisement') : track.artist)}</span>
         </span>
         <svg aria-hidden="true" className="mmm-mini-expand" fill="none" height="16" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 16 16" width="16">
           <path d="M3 10l5-5 5 5" />

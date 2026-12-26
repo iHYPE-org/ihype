@@ -2258,20 +2258,18 @@ test.describe('ME with a real profile', () => {
      Asserting ONE visible card first is both the settle and a real check: a
      genuine double render is two cards and fails here, so the `.first()` below
      can no longer absorb one. */
-  test('the HYPE link card renders and states that sharing needs no role', async ({ page }) => {
+  test('the HYPE link card explains its referral purpose without opening details', async ({ page }) => {
     await page.goto('/app/me');
     await expect(page.locator('.mmm-me-section:visible')).toHaveCount(1);
-    /* Same streaming anchor. The count assertion is also the genuine-double
-       -render guard this test's own preamble asks for, so it replaces nothing. */
-    await expect(page.locator('.mmm-hype-link')).toHaveCount(1);
-    await expect(page.locator('.mmm-hype-link')).toBeVisible();
-    /* The claim moved behind a disclosure when the card was made compact
-       (2026-09-03) — it sits above every ME panel, so its resting height is a
-       tax on all of them. The LINK stays visible; only the explanation folds.
-       Asserting it after opening keeps the claim pinned without pinning the
-       340px card back into place. */
-    await page.getByRole('group').filter({ hasText: 'How this works' }).locator('summary').first().click();
-    await expect(page.getByText(/Sharing needs no role and no signup/i).first()).toBeVisible();
+    const card = page.locator('.mmm-hype-link:visible');
+    await expect(card).toHaveCount(1);
+    await expect(card.getByRole('heading', { name: 'Your HYPE link' })).toBeVisible();
+    await expect(card.getByText('Invite friends to iHYPE. Eligible signups can earn you HYPE and eligible ticket referrals are credited to you, with no cash payout.')).toBeVisible();
+    const details = card.locator('details');
+    await expect(details).not.toHaveAttribute('open', '');
+    await details.locator('summary').click();
+    await expect(card.getByText(/Referral attribution can last up to 30 days in the same browser/)).toBeVisible();
+    await expect(card.getByText(/This is not a playlist or a show-specific link/)).toBeVisible();
   });
 
   // The fan page creator was removed; Artist and Venue keep theirs. The role

@@ -64,7 +64,7 @@ test('station summaries and paginated music exclude released null and empty stor
     `0x${createHash('sha256').update(`station-url-${stamp}-${kind}`).digest('hex').slice(0, 32)}`);
   const slugs = ['for-you', 'friends', 'local', 'new', 'dream-pop'];
   type Summary = { slug: string; trackCount: number | null };
-  type Track = { hexId: string; id: string; mediaUrl: string | null; adClipId?: string };
+  type Track = { hexId: string; id: string; mediaUrl: string | null; adClipId?: string; radioSource?: { kind: string; slug: string; nextCursor: string | null } };
   type TrackPage = { tracks: Track[]; nextCursor: string | null };
 
   async function summaries(): Promise<Summary[]> {
@@ -125,6 +125,7 @@ test('station summaries and paginated music exclude released null and empty stor
       let cursor: string | undefined;
       do {
         const result = await trackPage(slug, 50, cursor);
+        expect(result.tracks.every(track => track.radioSource?.kind === 'station' && track.radioSource.slug === slug && track.radioSource.nextCursor === result.nextCursor)).toBe(true);
         music.push(...result.tracks.filter((track) => !track.adClipId));
         cursor = result.nextCursor ?? undefined;
         if (cursor) {

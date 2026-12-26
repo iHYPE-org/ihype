@@ -2112,19 +2112,11 @@ input.mmm-row-title { min-height: 44px; }
   background: var(--bg-3);
   border: 1px solid var(--hair-100);
 }
-/* The label is metadata on the row, not a heading above it — that heading was
-   a whole line of vertical space for two words. It drops below 360px, where
-   the URL and the button need the width more than the reader needs the name. */
-.mmm-hype-link-label {
-  flex: 0 0 auto;
-  /* 11px under DS8's mono-eyebrow exemption, which needs the mono family AND
-     tracking >= .14em declared together — `.mmm-eyebrow` tracks at .12em, so
-     inheriting alone puts this below the content floor. */
-  font-family: var(--font-mono);
-  font-size: 0.6875rem;
-  letter-spacing: .16em;
-}
-@media (max-width: 360px) { .mmm-hype-link-label { display: none; } }
+/* Name and purpose never disappear on the smallest phones. The URL and
+   Copy remain on the compact single row below them. */
+.mmm-hype-link-label { margin: 0 0 4px; color: var(--ink); font-size: 1rem; font-weight: 700; }
+.mmm-hype-link-purpose { margin: 0 0 8px; font-size: .9375rem; line-height: 1.4; color: var(--ink-2); }
+.mmm-hype-link .mmm-link-copy { min-height: 48px; min-width: 48px; }
 
 .mmm-hype-link-meta {
   margin: 8px 2px 0;

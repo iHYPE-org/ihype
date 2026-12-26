@@ -35,7 +35,7 @@ function destination(pathname: string, tab: string | null) {
 // repeated cycles are rebased only after scrolling has settled.
 export function PublicNavigation({ label, items, selection }: {
   label: string; items: Item[];
-  selection?: { value: string; onChange: (value: string) => void; disabled?: boolean };
+  selection?: { value: string; onChange: (value: string) => void; disabled?: boolean; routeDriven?: boolean };
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -93,8 +93,8 @@ export function PublicNavigation({ label, items, selection }: {
   };
 
   const navigate = (href: string, force = false) => {
-    if (selection) {
-      if (selection.disabled) { sync(actual.current.index); return; }
+    if (selection?.disabled) { sync(actual.current.index); return; }
+    if (selection && !selection.routeDriven) {
       if (href !== actual.current.href) { pending.current.add(href); selection.onChange(href); }
       return;
     }
@@ -102,7 +102,8 @@ export function PublicNavigation({ label, items, selection }: {
       (!force && !latestRequest.current && actual.current.href === href)) return;
     pending.current.add(href);
     latestRequest.current = href;
-    router.push(href);
+    if (selection) selection.onChange(href);
+    else router.push(href);
     // Network or route failures must not leave the red choice permanently
     // pointing at content that never arrived. A late valid route still syncs.
     if (routeTimer.current !== null) clearTimeout(routeTimer.current);
@@ -359,16 +360,18 @@ export function PublicNavigation({ label, items, selection }: {
       onTouchStart={() => { target.current = null; focusOnSettle.current = false; touchActive.current = true; intent.current = 'user'; }}
       onTouchEnd={() => { touchActive.current = false; scheduleSettle(); }}
       onTouchCancel={() => { touchActive.current = false; scheduleSettle(); }}>
-      <ul ref={track} onScroll={() => { if (ready) { if (intent.current === 'user') select(nearest()); scheduleSettle(); } }} onScrollEnd={settle}>
+      <ul ref={track} role={selection?.routeDriven ? "tablist" : undefined} aria-label={selection?.routeDriven ? label : undefined} onScroll={() => { if (ready) { if (intent.current === 'user') select(nearest()); scheduleSettle(); } }} onScrollEnd={settle}>
         {indices.map((index) => {
           const item = items[mod(index, count)];
           const relative = index - selected;
           const slot = relative === 0 ? 'center' : relative === -1 ? 'previous' : relative === 1 ? 'next' : undefined;
           const active = mod(index, count) === mod(selected, count);
           return (
-            <li key={index} data-carousel-position={slot} data-carousel-active={active ? 'true' : undefined} aria-hidden={slot ? undefined : true}>
+            <li key={index} role={selection?.routeDriven ? "presentation" : undefined} data-carousel-position={slot} data-carousel-active={active ? 'true' : undefined} aria-hidden={slot ? undefined : true}>
               {selection ? <button type="button" title={item.text} disabled={selection.disabled}
-                aria-pressed={slot && item.href === selection.value ? true : false} tabIndex={slot ? undefined : -1}
+                role={selection.routeDriven ? "tab" : undefined}
+                aria-selected={selection.routeDriven ? Boolean(slot && item.href === selection.value) : undefined}
+                aria-pressed={selection.routeDriven ? undefined : Boolean(slot && item.href === selection.value)} tabIndex={slot ? undefined : -1}
                 onClick={event => { if (ready) go(index, event.detail === 0); }}>
                 <span>{item.text}</span>
               </button> : <Link href={item.href} draggable={false} title={item.text}

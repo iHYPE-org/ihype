@@ -1,10 +1,11 @@
 'use client';
 
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useCallback } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useRegisterStations } from '@/components/mmm/MmmStations';
 
 /**
- * The fixed subnav for a public artist or venue profile.
+ * The fixed subnav for a signed-in artist or venue detail profile.
  *
  * ## Why the tab set is fixed
  *
@@ -26,13 +27,13 @@ import { useRegisterStations } from '@/components/mmm/MmmStations';
  * ## Why it renders nothing
  *
  * It was a strip, then it was its own `TunerDial` inside the pane, and now it is
- * neither: it hands the tab set to the dock's dial and draws no control at all.
+ * neither: it registers the tab set with the persistent pane and draws no second control.
  * The handoff's rule is that there is **one dial per screen and it is the
  * dock's** — "an in-page tab strip alongside it puts two identical-looking dials
  * on screen meaning different things", which is precisely what shipped while
  * this component drew its own dial ten pixels above the dock's.
  *
- * The state stays here, in `?tab=`. The dock is a remote control for it, not a
+ * The state stays here, in `?tab=`. The pane’s looping rail selects it, not a
  * second copy of it — see `MmmStations.tsx`.
  */
 export type ProfileTab = { id: string; label: string };
@@ -48,21 +49,24 @@ export function ProfileTabs({
 }) {
   const router = useRouter();
   const params = useSearchParams();
+  const pathname = usePathname();
+  const currentQuery = params?.toString() ?? '';
+  const first = tabs[0]?.id;
 
-  function select(id: string) {
-    const next = new URLSearchParams(params?.toString() ?? '');
+  const select = useCallback((id: string) => {
+    const next = new URLSearchParams(currentQuery);
     // The first tab is the default, so it stays out of the URL rather than
     // pinning `?tab=albums` on every share of an artist's front page.
-    if (id === tabs[0]?.id) next.delete('tab');
+    if (id === first) next.delete('tab');
     else next.set('tab', id);
     const query = next.toString();
-    router.replace(query ? `?${query}` : '?', { scroll: false });
-  }
+    router.push(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  }, [currentQuery, first, pathname, router]);
 
-  /* The dock tunes this set for as long as the profile is mounted, and the
-     registration clears on the way out so the dial never offers a departed
+  /* The pane owns one looping rail for this exact profile path, and the
+     registration clears on the way out so the strip never offers a departed
      profile's tabs. */
-  useRegisterStations({ active, label, onChange: select, stations: tabs });
+  useRegisterStations({ active, label, onChange: select, stations: tabs, profilePath: pathname });
 
   return null;
 }

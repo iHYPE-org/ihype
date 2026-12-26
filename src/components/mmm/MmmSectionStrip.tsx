@@ -9,6 +9,9 @@ import { translateRoleLabel, translateStationLabel, translateStripName } from '@
 import { useI18n } from '@/components/I18nProvider';
 import './music-section-disclosure.css';
 import { MmmSearch } from '@/components/mmm/MmmSearch';
+import { PublicNavigation } from '@/components/PublicNavigation';
+import '../fan-first-landing.css';
+import './profile-section-loop.css';
 
 const SECTION_ICONS: Record<string, string> = {
   discover: 'M12 2l2.7 7.3L22 12l-7.3 2.7L12 22l-2.7-7.3L2 12l7.3-2.7L12 2Z',
@@ -90,11 +93,13 @@ export function MmmSectionStrip({
    *  a translucent pane pill would be unreadable on printed ground. */
   variant?: 'pane' | 'brass';
 }) {
-  const registered = useRegisteredStations();
+  const registeredSet = useRegisteredStations();
   const { t } = useI18n();
   const pathname = usePathname() ?? '';
+  const registered = registeredSet?.profilePath && registeredSet.profilePath !== pathname ? null : registeredSet;
   const params = useSearchParams();
 
+  const profileRoute = variant === 'pane' && /^\/app\/(artists|venues)\/[^/]+$/.test(pathname);
   const fallback = stationsForPath(pathname, { layer: params?.get('layer') ?? null });
   const stations = registered?.stations ?? fallback.stations;
   const active = registered?.active ?? fallback.active;
@@ -184,6 +189,15 @@ export function MmmSectionStrip({
     return () => narrow.removeEventListener('change', onChange);
   }, [compact, contextKey]);
 
+  // A profile owns its URL-selected registered set; do not flash a stale
+  // Me/map strip before hydration or while a different profile is mounting.
+  if (profileRoute) {
+    if (registered?.profilePath !== pathname || registered.stations.length < 2) return null;
+    return <div className="mmm-profile-loop">
+      <PublicNavigation key={pathname} label={registered.label} items={registered.stations.map(station => ({ href: station.id, text: translateStationLabel(t, station.label) }))}
+        selection={{ value: registered.active, onChange: registered.onChange, routeDriven: true }} />
+    </div>;
+  }
   if (stations.length < 2) return null;
 
   const strip = (

@@ -73,6 +73,7 @@ test('a venue gets its own steps, Stripe among them', async ({ context, page }) 
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('.mmm-guide-step')).toHaveCount(6);
   await expect(dialog.getByRole('link', { name: /Set up Stripe/ })).toHaveAttribute('href', '/app/me/payouts?tab=settings');
+  await expect(dialog.getByRole('link', { name: /Publish your first event/ })).toContainText('assign door staff for that event');
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
 });
@@ -86,6 +87,9 @@ test('a fan gets the tour, and ME → Info reopens it', async ({ context, page }
   const dialog = page.getByRole('dialog', { name: 'How iHYPE works' });
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('.mmm-guide-step')).toHaveCount(6);
+  await expect(dialog.getByRole('link', { name: /Find music/ })).toContainText('Data-saving playback');
+  await expect(dialog.getByRole('link', { name: /Find shows near you/ })).toContainText('location is optional');
+  await expect(dialog.getByRole('link', { name: /Keep your tickets here/ })).toContainText('download your ticket while online');
 });
 
 test('an advertiser without a creator page gets their own guide from the account row', async ({ context, page }) => {
@@ -101,6 +105,7 @@ test('an advertiser without a creator page gets their own guide from the account
   await expect(dialog.getByRole('link', { name: /Read the terms and privacy policy/ })).toHaveAttribute('href', '/info?tab=terms');
   // Neither step purchases a campaign or bypasses the dashboard's native gate.
   await expect(dialog.getByRole('link', { name: /Manage your campaigns/ })).toHaveAttribute('href', '/app/me/advertising');
+  await expect(dialog.getByRole('link', { name: /Manage your campaigns/ })).toContainText('Advertisements are labeled');
   await dialog.getByRole('link', { name: /Manage your campaigns/ }).click();
   await expect(page).toHaveURL(/\/app\/me\/advertising$/);
   await expect(page.getByRole('heading', { name: 'Guide Test Sponsor' })).toBeVisible();
@@ -204,4 +209,34 @@ test('automatic display and dismissal are scoped to each account on a shared bro
   await page.goto('/app/me?guide=1');
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel("Don't show this again")).toBeChecked();
+});
+
+// The public walkthrough is an illustrative deck, not a real concert or a
+// shortcut around signed agreements. Pin the current explanation via its
+// existing navigation rather than asserting source strings alone.
+test('the public walkthrough explains current HYPE, agreements and offline admission', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.addInitScript(() => localStorage.setItem('ihype_cookie_consent', 'accepted'));
+  await page.goto('/walkthrough');
+  const next = page.getByRole('button', { name: 'Next slide' });
+  await expect(next).toBeVisible();
+  await next.click();
+  await next.click();
+  await expect(page.getByText(/illustrative show, Midnight Echo/)).toBeVisible();
+  await next.click();
+  await expect(page.getByText('One HYPE per target per 24 hours')).toBeVisible();
+  await next.click();
+  await next.click();
+  await expect(page.getByText(/every act sign the split before ticket sales/)).toBeVisible();
+  await next.click();
+  await expect(page.getByText(/Payment processing costs still apply to the venue/)).toBeVisible();
+  await expect(page.getByText(/iHYPE platform fee: \$0/)).toBeVisible();
+  await next.click();
+  await expect(page.getByText(/personal HYPE link to invite someone/)).toBeVisible();
+  await expect(page.getByText(/not a playlist or event link/)).toBeVisible();
+  await expect(page.getByText(/signup HYPE credit is capped daily/)).toBeVisible();
+  await next.click();
+  await expect(page.getByText(/admission is provisional until synced/)).toBeVisible();
+  await next.click();
+  await expect(page.getByText('Mobile web and installed app: Listen, Map, Tickets and Me.')).toBeVisible();
 });
