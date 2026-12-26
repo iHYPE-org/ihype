@@ -183,13 +183,13 @@ test.describe('MMM detail panes', () => {
 test('profile quick actions reveal actual shows and real released media', async ({ context, page }) => {
   const seeded = await signIn(context);
   const media = await seedPlayableStation({ fanUserId: seeded.user.id, key: 'profile-quick-actions' });
-  await context.addInitScript(() => {
+  await context.addInitScript((accountId) => {
     // Keep the existing short checked-in test chime looping, without enabling
     // autoplay or replacing any persisted queue.
-    if (!localStorage.getItem('ihype-global-media-player')) {
-      localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+    if (!localStorage.getItem(`ihype-global-media-player:${accountId}`)) {
+      localStorage.setItem(`ihype-global-media-player:${accountId}`, JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
     }
-  });
+  }, seeded.user.id);
   const show = await seedShowWithTicket({ buyerUserId: seeded.user.id, buyerEmail: seeded.user.email, key: 'quick-actions' });
   // Keep media range handling equivalent to the player's dedicated recovery
   // test; the scratch static asset is not the production range endpoint.
@@ -233,10 +233,10 @@ test('profile quick actions reveal actual shows and real released media', async 
   expect((await play.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   await play.click();
   await expect(page.locator('.mmm-mini:visible')).toHaveCount(1);
-  await expect.poll(() => page.evaluate(() => {
-    const raw = localStorage.getItem('ihype-global-media-player');
+  await expect.poll(() => page.evaluate((id) => {
+    const raw = localStorage.getItem(`ihype-global-media-player:${id}`);
     return raw ? JSON.parse(raw).currentTrack?.id : null;
-  })).toBe(media.trackHexId);
+  }, seeded.user.id)).toBe(media.trackHexId);
   // Follow's authenticated read is sent only after client hydration. Wait for
   // it before assessing the new client-routed show link.
   const hydrated = page.waitForResponse(response => response.url().includes('/api/follow?profileId=') && response.request().method() === 'GET');

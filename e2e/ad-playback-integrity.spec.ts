@@ -66,11 +66,11 @@ test('radio ad waits for real playback, skips failure, labels the ad and never s
       authorizedAt: new Date(), startsAt: new Date(Date.now() - 60_000), endsAt: new Date(Date.now() + 3600_000),
     } });
     const campaigns = await Promise.all([createAd('one'), createAd('two')]);
-    await context.addInitScript(() => {
+    await context.addInitScript((accountId) => {
       localStorage.setItem('ihype_cookie_consent', 'accepted');
       localStorage.setItem('ihype-data-saving-playback', '1');
-      localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'off', isAutoplay: false }));
-    });
+      localStorage.setItem(`ihype-global-media-player:${accountId}`, JSON.stringify({ repeatMode: 'off', isAutoplay: false }));
+    }, viewer.user.id);
     await page.setViewportSize({ width: 320, height: 640 });
     let firstTag = '', secondTag = '';
     let firstId = '', secondId = '';
@@ -139,10 +139,10 @@ test('radio ad waits for real playback, skips failure, labels the ad and never s
     const played = full.locator('.mmm-full-list[data-played]');
     await expect(played).toContainText(titles[0]);
     await expect(played).not.toContainText('Scratch ad');
-    await expect.poll(() => page.evaluate(() => {
-      const saved = JSON.parse(localStorage.getItem('ihype-global-media-player') || '{}');
+    await expect.poll(() => page.evaluate((id) => {
+      const saved = JSON.parse(localStorage.getItem(`ihype-global-media-player:${id}`) || '{}');
       return saved.queue?.length === 2 && !JSON.stringify(saved).includes('mkt_') && !JSON.stringify(saved).includes('adPlayToken');
-    })).toBe(true);
+    }, viewer.user.id)).toBe(true);
     expect(requests).toBe(1);
 
     // The same actually served test receipt, submitted concurrently while no

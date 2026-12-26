@@ -197,22 +197,67 @@ test('My Pages automatically composes two real profiles, loops modes and publish
         return root.scrollWidth <= window.innerWidth && root.scrollHeight <= window.innerHeight + 1;
       })).toBe(true);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-      await visitor.goto(`/site/${entry.slug}?preview=draft&embedded=1`);
+      // The actual owner draft preview has touch-sized edit controls on its
+      // real content. Unknown intent/profile markers cannot drive the parent.
+      const artwork = site.getByRole('button', { name: 'Edit artwork' });
+      await expect(artwork).toBeVisible();
+      const artBox = (await artwork.boundingBox())!;
+      expect(artBox.width).toBeGreaterThanOrEqual(44);
+      expect(artBox.height).toBeGreaterThanOrEqual(44);
+      await artwork.evaluate(el => el.setAttribute('data-site-owner-edit', 'arbitrary'));
+      await artwork.tap();
+      await expect(builder.locator('[data-builder-panel="automatic"]')).toBeVisible();
+      await artwork.evaluate(el => el.setAttribute('data-site-owner-edit', 'artwork'));
+      await site.evaluate(el => el.setAttribute('data-owner-edit-profile', 'foreign-profile'));
+      await artwork.tap();
+      await expect(builder.locator('[data-builder-panel="automatic"]')).toBeVisible();
+      await site.evaluate((el, id) => el.setAttribute('data-owner-edit-profile', id), entry.id);
+      await artwork.tap();
+      await expect(builder.locator('[data-builder-panel="content"]')).toBeVisible();
+      await expect(page.getByLabel('Upload website header image')).toBeFocused();
+      await expect(builder.locator('iframe')).toHaveCount(0);
+      await openBuilderMode(page, 'Automatic');
+      const media = entry.type === 'ARTIST'
+        ? site.locator('#music').getByRole('button', { name: 'Edit tracks' })
+        : site.getByRole('button', { name: 'Edit gallery' });
+      if (width === 320) await media.press('Enter');
+      else await media.tap();
+      await expect(entry.type === 'ARTIST'
+        ? page.getByRole('link', { name: 'Upload or manage tracks' })
+        : page.getByLabel('Add gallery image')).toBeFocused();
+      await openBuilderMode(page, 'Automatic');
+      await site.getByRole('button', { name: 'Edit bio' }).tap();
+      const bio = page.getByLabel('Website bio');
+      await expect(bio).toBeFocused();
+      const revisedBio = `Private contextual ${entry.type.toLowerCase()} bio`;
+      await bio.fill(revisedBio);
+      await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+      await expect(page.getByText('Private draft saved.', { exact: true })).toBeVisible();
+      await openBuilderMode(page, 'Automatic');
+      await expect(site.locator('#about')).toContainText(revisedBio);
+      await visitor.goto(`/site/${entry.slug}?preview=draft&embedded=1&edit=1`);
       await expect(visitor.locator('.ih-site')).toHaveCount(0);
-      expect(await visitor.content()).not.toContain(`Real ${entry.type.toLowerCase()} biography`);
+      expect(await visitor.content()).not.toContain(revisedBio);
+      await expect(visitor.locator('[data-site-owner-edit]')).toHaveCount(0);
       await visitor.goto(`/site/${entry.slug}`);
       await expect(visitor.locator('.ih-site')).toHaveCount(0);
       await page.getByRole('button', { name: 'Preview', exact: true }).click();
       await expect(builder.locator('iframe')).toHaveCount(1);
       await expect(builder.locator('[data-builder-panel]')).toHaveCount(0);
-      await expect(page.frameLocator('iframe[title="Visitor preview"]').locator('#main-content .ih-site h1:visible')).toHaveText(entry.name);
+      const explicitPreview = page.frameLocator('iframe[title="Visitor preview"]');
+      await expect(explicitPreview.locator('#main-content .ih-site h1:visible')).toHaveText(entry.name);
+      await expect(explicitPreview.locator('[data-site-owner-edit]')).toHaveCount(0);
       await page.getByRole('button', { name: 'Close preview' }).click();
       await publish(page);
       await visitor.setViewportSize({ width, height: 600 });
       await visitor.goto(`/site/${entry.slug}`);
       const live = visitor.locator('#main-content .ih-site:visible');
       await expect(live.getByRole('heading', { level: 1 })).toHaveText(entry.name);
-      await expect(live.locator('#about')).toContainText(`Real ${entry.type.toLowerCase()} biography`);
+      await expect(live.locator('#about')).toContainText(revisedBio);
+      await expect(live.locator('[data-site-owner-edit]')).toHaveCount(0);
+      await visitor.goto(`/site/${entry.slug}?embedded=1&edit=1`);
+      await expect(live.locator('#about')).toContainText(revisedBio);
+      await expect(live.locator('[data-site-owner-edit]')).toHaveCount(0);
       await expect(live).not.toContainText('Private held concert');
       expect(await visitor.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     }
@@ -238,10 +283,19 @@ test('Automatic respects a custom saved live layout and distinct private draft',
   await expect(preview).toContainText('Existing private headline');
   const read = await context.request.get(`/api/site-builder?profileId=${artist.id}`);
   expect((await read.json()).site).toMatchObject(workspace.draft);
+  await preview.getByRole('button', { name: 'Edit bio' }).tap();
+  await expect(page.getByLabel('Website bio')).toBeFocused();
+  await page.getByLabel('Website bio').fill('Private contextual custom biography');
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+  await expect(page.getByText('Private draft saved.', { exact: true })).toBeVisible();
+  const changed = await context.request.get(`/api/site-builder?profileId=${artist.id}`);
+  expect((await changed.json()).site).toMatchObject({ ...workspace.draft, bio: 'Private contextual custom biography' });
   const guest = await browser.newPage();
   try {
     await guest.goto(new URL(`/site/${artist.slug}`, page.url()).href);
     await expect(guest.locator('#main-content .ih-site:visible')).toContainText('Existing public headline');
     expect(await guest.content()).not.toContain('Existing private headline');
+    expect(await guest.content()).not.toContain('Private contextual custom biography');
+    await expect(guest.locator('[data-site-owner-edit]')).toHaveCount(0);
   } finally { await guest.close(); }
 });

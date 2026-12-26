@@ -7,7 +7,7 @@ import { useLayoutEffect, useRef, useState, useTransition } from 'react';
 import { useMediaPlayer } from '@/components/GlobalMediaPlayer';
 import { localStationQueue } from '@/lib/mmm-play';
 import { useI18n } from '@/components/I18nProvider';
-import { formatDoorTime } from '@/lib/format-locale';
+import { formatDoorTime, isValidTimeZone } from '@/lib/format-locale';
 import { HypeButton } from '@/components/HypeButton';
 import { ShareButton } from '@/components/ShareButton';
 import type { SceneFeed } from '@/lib/local-scene-feed';
@@ -79,6 +79,14 @@ export function LocalScene({ feed }: { feed: SceneFeed | null }) {
   const { t, locale } = useI18n();
   const router = useRouter();
   const [retrying, retry] = useTransition();
+  const [tonightOnly, setTonightOnly] = useState(false);
+  const tonight = feed?.groups.shows.filter(show => {
+    if (!show.startsAt || !isValidTimeZone(show.timeZone)) return false;
+    const date = new Date(show.startsAt);
+    const now = new Date();
+    const local = new Intl.DateTimeFormat('en-CA', { timeZone: show.timeZone!, year: 'numeric', month: 'numeric', day: 'numeric' });
+    return date >= now && local.format(now) === local.format(date);
+  }) ?? [];
   const sections = [
     ['shows', t('localScene.shows', 'Upcoming shows')],
     ['releases', t('localScene.releases', 'New releases')],
@@ -93,13 +101,15 @@ export function LocalScene({ feed }: { feed: SceneFeed | null }) {
         : !feed.label ? <p>{t('localScene.noLocation', 'Local area unavailable. Browse the map to find a scene.')}</p>
           : <p>{feed.radius ? t('localScene.radius', 'Around {place} · approximate 40-mile area, using public venue locations.').replace('{place}', feed.label)
             : t('localScene.city', 'Around {place} · city only, wider location unavailable.').replace('{place}', feed.label)}</p>}
-      {feed?.label && <LocalListen hasSceneContent={Boolean(available)} />}
+      {feed?.label && <div className="local-scene-actions"><LocalListen hasSceneContent={Boolean(available)} />
+        {tonight.length > 0 && <button className="local-scene-action" aria-pressed={tonightOnly} type="button" onClick={() => { setTonightOnly(value => !value); }}>{tonightOnly ? t('localScene.shows', 'Upcoming shows') : t('localScene.tonight', 'Tonight’s shows')}</button>}
+      </div>}
       {feed?.label && !available && <p>{t('localScene.empty', 'No eligible public content in this area yet.')}</p>}
       {feed && sections.map(([key, heading]) => feed.groups[key].length ? (
-        <section key={key} aria-label={heading}>
-          <h3>{heading}</h3>
+        <section key={key} aria-label={key === 'shows' && tonightOnly && tonight.length ? t('localScene.tonight', 'Tonight’s shows') : heading}>
+          <h3>{key === 'shows' && tonightOnly && tonight.length ? t('localScene.tonight', 'Tonight’s shows') : heading}</h3>
           <div className="local-scene-grid">
-            {feed.groups[key].map(card => (
+            {(key === 'shows' && tonightOnly && tonight.length ? tonight : feed.groups[key]).map(card => (
               <article key={card.id} className="local-scene-card">
                 <Link href={card.href} className="local-scene-card-link">
                   {card.image ? <img src={card.image} alt="" loading="lazy" /> : <span aria-hidden="true" className="local-scene-initial">{card.title.charAt(0).toUpperCase()}</span>}

@@ -175,6 +175,13 @@ function shuffleAfter<T>(arr: T[], fromIndex: number): T[] {
 }
 
 export function MediaPlayerProvider({ children }: { children: ReactNode }) {
+  const { data, status } = useSession();
+  const account = status === 'authenticated' ? data?.user?.id : undefined;
+  return <AccountMediaPlayer key={account ?? 'guest'} account={account}>{children}</AccountMediaPlayer>;
+}
+
+function AccountMediaPlayer({ children, account }: { children: ReactNode; account?: string }) {
+  const storageKey = account ? `${STORAGE_KEY}:${account}` : null;
   const { data: memberSession, status: memberSessionStatus } = useSession();
   const { t } = useI18n();
   const dataSaving = useDataSavingPlayback();
@@ -261,6 +268,26 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
     setCurrentTime: useCallback((time: number) => { cancelRadioExtension(); setCurrentTime(time); }, [cancelRadioExtension]),
   });
 
+  // Unmount the account-specific media graph on a real identity change.
+  useLayoutEffect(() => {
+    const audio = audioRef.current;
+    const preload = preloadRef.current;
+    return () => {
+      cancelRadioExtension();
+      if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+        navigator.mediaSession.metadata = null;
+        for (const action of ['play', 'pause', 'previoustrack', 'nexttrack', 'seekbackward', 'seekforward', 'seekto'] as const) {
+          try { navigator.mediaSession.setActionHandler(action, null); } catch { /* unsupported device action */ }
+        }
+      }
+      for (const element of [audio, preload]) {
+        element?.pause();
+        element?.removeAttribute('src');
+        element?.load();
+      }
+    };
+  }, [cancelRadioExtension]);
+
   // ── Restore persisted state ────────────────────────────────────────────────
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -271,37 +298,42 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
       window.sessionStorage.removeItem(PLAYER_NAVIGATION_RESCUE_KEY);
       if (marker) setNavigationRecovery(JSON.parse(marker) as unknown);
     } catch { /* storage unavailable or invalid */ }
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return;
+    if (!storageKey) return;
     try {
-      const p = JSON.parse(raw) as PersistedPlayerState;
-      const music = persistableQueue(p.queue ?? [], p.currentTrack ?? null);
+      const raw = window.localStorage.getItem(storageKey);
+      // A device-wide legacy preference may be reused, but never legacy
+      // tracks or queue entries: their account ownership is unknowable.
+      const legacy = raw ? null : window.localStorage.getItem(STORAGE_KEY);
+      if (!raw && !legacy) return;
+      const p = JSON.parse(raw ?? legacy!) as PersistedPlayerState;
+      const music = persistableQueue(raw ? p.queue ?? [] : [], raw ? p.currentTrack ?? null : null);
       setQueue(music.queue);
       setCurrentIndex(music.currentIndex);
       setCurrentTrack(music.currentTrack);
-      if (p.repeatMode) setRepeatModeState(p.repeatMode);
+      if (p.repeatMode === 'off' || p.repeatMode === 'one' || p.repeatMode === 'all') setRepeatModeState(p.repeatMode);
       if (typeof p.isShuffle === 'boolean') setIsShuffle(p.isShuffle);
-      if (p.playbackRate) setPlaybackRateState(p.playbackRate);
+      if (typeof p.playbackRate === 'number' && Number.isFinite(p.playbackRate) && p.playbackRate > 0 && p.playbackRate <= 4) setPlaybackRateState(p.playbackRate);
       if (typeof p.isAutoplay === 'boolean') setIsAutoplay(p.isAutoplay);
       if (typeof p.isMuted === 'boolean') setIsMuted(p.isMuted);
     } catch {
-      window.localStorage.removeItem(STORAGE_KEY);
+      window.localStorage.removeItem(storageKey);
     }
   }, []);
 
   // ── Persist state ──────────────────────────────────────────────────────────
   const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !storageKey) return;
     if (persistTimerRef.current) clearTimeout(persistTimerRef.current);
     persistTimerRef.current = setTimeout(() => {
       const payload: PersistedPlayerState = {
         ...persistableQueue(queue, currentTrack),
         repeatMode, isShuffle, playbackRate, isAutoplay, isMuted
       };
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      if (storageKey) window.localStorage.setItem(storageKey, JSON.stringify(payload));
     }, 500);
-  }, [queue, currentIndex, currentTrack, repeatMode, isShuffle, playbackRate, isAutoplay, isMuted]);
+    return () => { if (persistTimerRef.current) clearTimeout(persistTimerRef.current); };
+  }, [queue, currentIndex, currentTrack, repeatMode, isShuffle, playbackRate, isAutoplay, isMuted, storageKey]);
 
   // A hard navigation rescue destroys the audio element itself. The header
   // signals this specific path synchronously, before window.location.assign.
@@ -323,7 +355,7 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
           repeatMode, isShuffle, playbackRate, isAutoplay, isMuted,
         };
         const marker: PlayerNavigationRecovery = { memberId, trackId: currentTrack.id, path, at: Date.now(), seconds: audio.currentTime };
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+        if (storageKey) window.localStorage.setItem(storageKey, JSON.stringify(payload));
         window.sessionStorage.setItem(PLAYER_NAVIGATION_RESCUE_KEY, JSON.stringify(marker));
       } catch { /* a storage failure must never prevent the navigation */ }
     };

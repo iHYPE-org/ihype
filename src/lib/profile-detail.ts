@@ -91,3 +91,10 @@ export function pastShowWhere(now: Date = new Date()) {
     ],
   };
 }
+
+/** The private editor’s published availability is only displayed on the Tour pane.
+ * Delay constructing the query until that pane is selected; null still means a
+ * failed read on Tour, never a claim that the artist has no dates. */
+export function loadArtistTourCalendar<T>(activeTab: string, read: () => Promise<T[] | null>): Promise<T[] | null> {
+  return activeTab === 'tour' ? read() : Promise.resolve([]);
+}

@@ -736,14 +736,14 @@ test.describe('Music · Map · Me shell', () => {
   test('swipe opens the player and preserves the loaded audio and queue across navigation', async ({ page, context }) => {
     const listener = await applySessionCookie(context, 'e2e-mmm-player-retention@ihype.org', { profiles: [] });
     const warmed = await seedPlayableStation({ fanUserId: listener.user.id, key: 'player-retention', includeNeighbour: true });
-    await context.addInitScript(() => {
+    await context.addInitScript((accountId) => {
       try {
         localStorage.setItem('ihype_cookie_consent', 'accepted');
         // Repeat the existing one-second chime to avoid racing its natural
         // end. The test never enables radio autoplay.
-        localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+        localStorage.setItem(`ihype-global-media-player:${accountId}`, JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
       } catch { /* storage may be unavailable */ }
-    });
+    }, listener.user.id);
     await page.setViewportSize({ width: 393, height: 852 });
     await page.goto(`/app/playlists/${warmed.playlistId}`);
     await expect(page.locator('.mmm-frame:visible')).toHaveCount(1);
@@ -813,14 +813,52 @@ test.describe('Music · Map · Me shell', () => {
     await expect(audio).toHaveAttribute('data-retention-probe', 'same-element');
   });
 
+  test('music queue resumes paused for its own account and never follows another account', async ({ page, context }) => {
+    const stamp = Date.now();
+    const email = `e2e-player-resume-${stamp}@ihype.test`;
+    const listener = await applySessionCookie(context, email);
+    const warmed = await seedPlayableStation({ fanUserId: listener.user.id, key: `resume-${stamp}`, includeNeighbour: true });
+    await context.addInitScript((id) => {
+      localStorage.setItem('ihype_cookie_consent', 'accepted');
+      const key = `ihype-global-media-player:${id}`;
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+    }, listener.user.id);
+    await page.setViewportSize({ width: 320, height: 600 });
+    await page.goto(`/app/playlists/${warmed.playlistId}`);
+    await page.getByRole('button', { name: `Play ${warmed.title}`, exact: true }).click();
+    const audio = page.locator('audio').first();
+    const pill = page.locator('.mmm-mini:visible');
+    await expect.poll(() => audio.evaluate(a => !(a as HTMLAudioElement).paused)).toBe(true);
+    await expect.poll(() => page.evaluate(id => JSON.parse(localStorage.getItem(`ihype-global-media-player:${id}`) ?? '{}').queue?.length, listener.user.id)).toBe(2);
+    await page.reload();
+    await expect(pill.locator('.mmm-mini-title')).toHaveText(warmed.title);
+    await expect.poll(() => audio.evaluate(a => (a as HTMLAudioElement).paused)).toBe(true);
+    await pill.locator('.mmm-mini-open').click();
+    await page.locator('.mmm-full:visible').getByRole('tab', { name: /Up next/ }).click();
+    await expect(page.getByRole('region', { name: 'Up next' }).getByText(warmed.neighbourTitle)).toBeVisible();
+    await page.locator('.mmm-full:visible').getByRole('button', { name: 'Shrink back to the mini player' }).click();
+    await pill.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect.poll(() => audio.evaluate(a => !(a as HTMLAudioElement).paused)).toBe(true);
+    // The real NextAuth visibility refresh discovers the changed browser cookie
+    // and must drop the old media graph without navigating the document.
+    await applySessionCookie(context, `e2e-player-other-${stamp}@ihype.test`);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(pill).toHaveCount(0);
+    await expect.poll(() => audio.evaluate(a => (a as HTMLAudioElement).paused)).toBe(true);
+    await applySessionCookie(context, email);
+    await page.goto('/app/me');
+    await expect(pill.locator('.mmm-mini-title')).toHaveText(warmed.title);
+    await expect.poll(() => audio.evaluate(a => (a as HTMLAudioElement).paused)).toBe(true);
+  });
+
   test('a late first-run guide waits for the immersive player and restores its opener after dismissal', async ({ page, context }) => {
     const listener = await applySessionCookie(context, `e2e-guide-player-${Date.now()}@ihype.org`);
     const warmed = await seedPlayableStation({ fanUserId: listener.user.id, key: 'guide-player' });
-    await context.addInitScript(() => {
+    await context.addInitScript((accountId) => {
       Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false });
       localStorage.setItem('ihype_cookie_consent', 'accepted');
-      localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
-    });
+      localStorage.setItem(`ihype-global-media-player:${accountId}`, JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+    }, listener.user.id);
     // Hold the real, authenticated guide response, not a fabricated payload.
     let release = () => {};
     const hold = new Promise<void>(resolve => { release = resolve; });
@@ -950,12 +988,12 @@ test.describe('Music · Map · Me shell', () => {
         videoRequests.push(route.request().url());
         await route.fulfill({ status: 200, contentType: 'text/html', body: '<html><body>QA fixture only</body></html>' });
       });
-      await context.addInitScript(() => {
+      await context.addInitScript((accountId) => {
         try {
           localStorage.setItem('ihype_cookie_consent', 'accepted');
-          localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+          localStorage.setItem(`ihype-global-media-player:${accountId}`, JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
         } catch { /* storage unavailable */ }
-      });
+      }, listener.user.id);
       await page.setViewportSize({ width: 393, height: 852 });
       const shellDocument = await page.goto(`/app/playlists/${warmed.playlistId}`);
       const policy = shellDocument?.headers()['content-security-policy'];
@@ -1082,14 +1120,14 @@ test.describe('Music · Map · Me shell', () => {
   test('document navigation rescue restores the same seek position paused, never autoplaying', async ({ page, context }) => {
     const listener = await applySessionCookie(context, 'e2e-mmm-player-rescue@ihype.org', { profiles: [] });
     const warmed = await seedPlayableStation({ fanUserId: listener.user.id, key: 'player-rescue' });
-    await context.addInitScript(() => {
+    await context.addInitScript((accountId) => {
       try {
         localStorage.setItem('ihype_cookie_consent', 'accepted');
-        if (!localStorage.getItem('ihype-global-media-player')) {
-          localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+        if (!localStorage.getItem(`ihype-global-media-player:${accountId}`)) {
+          localStorage.setItem(`ihype-global-media-player:${accountId}`, JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
         }
       } catch { /* storage may be unavailable */ }
-    });
+    }, listener.user.id);
 
     // The checked-in chime is the existing fixture, not a new generated
     // recording. Supply standards-correct byte ranges explicitly because the
@@ -1239,9 +1277,9 @@ test.describe('Music · Map · Me shell', () => {
     const warmed = await warmListener(context);
     const presser = await applySessionCookie(context, 'e2e-mmm-hype-listener@ihype.org', { profiles: [], hypeBalance: 5 });
     await openHypeWindow({ fanUserId: presser.user.id, profileSlug: warmed.artistSlug });
-    await context.addInitScript(() => {
-      try { window.localStorage.setItem('ihype-global-media-player', JSON.stringify({ isAutoplay: false })); } catch { /* storage may be unavailable */ }
-    });
+    await context.addInitScript((accountId) => {
+      try { window.localStorage.setItem(`ihype-global-media-player:${accountId}`, JSON.stringify({ isAutoplay: false })); } catch { /* storage may be unavailable */ }
+    }, presser.user.id);
 
     await page.setViewportSize({ width: 393, height: 852 });
     await page.goto(`/app/tracks/${warmed.trackHexId}`);

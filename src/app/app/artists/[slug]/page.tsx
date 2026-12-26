@@ -17,7 +17,7 @@ import { ReportButton } from '@/components/ReportButton';
 import { MmmMissing } from '@/components/mmm/MmmMissing';
 import { MmmPlayHere } from '@/components/mmm/MmmPlayHere';
 import { getDemoCreatorExclusion, isDemoUser, shouldHideDemoContent } from '@/lib/runtime-flags';
-import { upcomingShowWhere } from '@/lib/profile-detail';
+import { loadArtistTourCalendar, upcomingShowWhere } from '@/lib/profile-detail';
 import { ProfileQuickActions } from '@/components/profile/ProfileQuickActions';
 import { ProfileTabs } from '@/components/profile/ProfileTabs';
 import { ARTIST_TABS, resolveTab } from '@/lib/profile-tabs';
@@ -112,7 +112,6 @@ export default async function MmmArtistPage({
 
   const activeTab = resolveTab(ARTIST_TABS, requestedTab);
   const siteSharePath = publicSiteSharePath(profile);
-  const trackSharePaths = activeTab === 'albums' && siteSharePath ? await publicTrackSharePaths(profile) : new Map<string, string>();
   const isOwner = profile.ownerId === session.user.id;
 
   const now = new Date();
@@ -122,7 +121,7 @@ export default async function MmmArtistPage({
      artist's "tonight" is still today at 3am UTC and dropping the gig while
      the band is on stage would be the wrong kind of precise. */
   const calendarFloor = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - 12 * 3_600_000);
-  const [userHype, upcomingRead, releasesRead, calendarRead, albumsRead, listeners, similarArtists] = await Promise.all([
+  const [userHype, upcomingRead, releasesRead, calendarRead, albumsRead, listeners, similarArtists, trackSharePaths] = await Promise.all([
     /* The four list reads go through `readList()` so a FAILED read reaches
        the render as `null` rather than as an empty array — the panels below
        must not tell a fan the artist has published nothing when the query
@@ -208,7 +207,7 @@ export default async function MmmArtistPage({
        schema has always said venues see on the public page and which, until
        this query, nothing rendered. Both are what the editor's hint promises
        will appear here. */
-    readList(
+    loadArtistTourCalendar(activeTab, () => readList(
       db.availabilityDate
       .findMany({
         where: { profileId: profile.id, date: { gte: calendarFloor } },
@@ -216,7 +215,7 @@ export default async function MmmArtistPage({
         take: 24,
         select: { id: true, date: true, note: true, kind: true },
       })
-    ),
+    )),
     /* The artist's album folders (2026-09-02). Tracks are grouped under them
        on the Albums tab; tracks in no folder list as singles below. A track's
        own cover wins; the album's fills in where a track has none. */
@@ -253,6 +252,8 @@ export default async function MmmArtistPage({
       ? getSimilarArtists(profile.slug, 6, { name: profile.name, genres: profile.genres, bio: profile.bio })
         .catch((): SimilarArtist[] => [])
       : Promise.resolve([] as SimilarArtist[]),
+    // The public share-path lookup is independent of the other pane reads.
+    activeTab === 'albums' && siteSharePath ? publicTrackSharePaths(profile) : Promise.resolve(new Map<string, string>()),
   ]);
   const upcoming = upcomingRead ?? [];
   const releases = releasesRead ?? [];

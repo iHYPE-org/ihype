@@ -27,11 +27,11 @@ test('listen, swipe views, follow and discover approved shows without leaving pl
     await prisma.mediaListen.create({ data: { userId: member.user.id, mediaId: '0xdeadb33f', title: 'Unavailable historical track', artistName: 'Former artist', mediaUrl: '/audio/samples/signal-chime.wav', completedAt: new Date() } });
     expect((await request.get(`/api/media/${seed.trackHexId}/player-scene`)).status()).toBe(401);
     expect((await request.get('/api/follow/library')).status()).toBe(401);
-    await context.addInitScript(() => {
+    await context.addInitScript((accountId) => {
       localStorage.setItem('ihype_cookie_consent', 'accepted');
       localStorage.setItem('ihype-accessibility-settings', JSON.stringify({ textScale: 1.4 }));
-      localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
-    });
+      localStorage.setItem(`ihype-global-media-player:${accountId}`, JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+    }, member.user.id);
     await page.setViewportSize({ width: 393, height: 600 });
     const sceneRequests: string[] = [];
     page.on('request', req => { if (req.url().endsWith('/player-scene')) sceneRequests.push(req.url()); });

@@ -30,10 +30,10 @@ test('data-saving playback is optional, prevents speculative requests and keeps 
       url.searchParams.set('playback-data-saver', index === 0 ? 'current' : 'next');
       await prisma.fanPlaylistItem.update({ where: { id: item.id }, data: { url: url.toString(), artworkUrl: index === 0 ? artwork : null } });
     }
-    await context.addInitScript(() => {
+    await context.addInitScript((accountId) => {
       localStorage.setItem('ihype_cookie_consent', 'accepted');
-      if (!localStorage.getItem('ihype-global-media-player')) localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
-    });
+      if (!localStorage.getItem(`ihype-global-media-player:${accountId}`)) localStorage.setItem(`ihype-global-media-player:${accountId}`, JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+    }, member.user.id);
     await page.setViewportSize({ width: 393, height: 720 });
     // The Workerd static fixture answers a Range request with plain 200 and
     // no Accept-Ranges, unlike the real /cdn media endpoint. As in the
@@ -203,11 +203,11 @@ test('an interrupted audio request advances to available music and explicit repl
       url.searchParams.set('qa-network-walk', index === 0 ? 'first' : 'next');
       await prisma.fanPlaylistItem.update({ where: { id: item.id }, data: { url: url.toString() } });
     }
-    await context.addInitScript(() => {
+    await context.addInitScript((accountId) => {
       localStorage.setItem('ihype_cookie_consent', 'accepted');
       localStorage.setItem('ihype-data-saving-playback', '1');
-      if (!localStorage.getItem('ihype-global-media-player')) localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
-    });
+      if (!localStorage.getItem(`ihype-global-media-player:${accountId}`)) localStorage.setItem(`ihype-global-media-player:${accountId}`, JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+    }, member.user.id);
     await page.route(/\/audio\/samples\/signal-chime\.wav\?.*qa-network-walk=/, async route => {
       const tag = new URL(route.request().url()).searchParams.get('qa-network-walk') ?? '';
       attempted.push(tag);
@@ -269,10 +269,10 @@ test('keyboard transport and Media Session actions operate on the same real queu
       url.searchParams.set('qa-session', index === 0 ? 'first' : 'next');
       await prisma.fanPlaylistItem.update({ where: { id: item.id }, data: { url: url.toString() } });
     }
-    await context.addInitScript(() => {
+    await context.addInitScript((accountId) => {
       localStorage.setItem('ihype_cookie_consent', 'accepted');
       localStorage.setItem('ihype-data-saving-playback', '1');
-      if (!localStorage.getItem('ihype-global-media-player')) localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+      if (!localStorage.getItem(`ihype-global-media-player:${accountId}`)) localStorage.setItem(`ihype-global-media-player:${accountId}`, JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
       const session = navigator.mediaSession;
       if (!session) return;
       const nativeRegister = session.setActionHandler.bind(session);
@@ -289,7 +289,7 @@ test('keyboard transport and Media Session actions operate on the same real queu
           handler(details);
         },
       });
-    });
+    }, member.user.id);
     await page.route(/\/audio\/samples\/signal-chime\.wav\?.*qa-session=/, async route => {
       requests.push(new URL(route.request().url()).searchParams.get('qa-session') ?? '');
       const range = parseRangeHeader(route.request().headers().range ?? null, chime.length);

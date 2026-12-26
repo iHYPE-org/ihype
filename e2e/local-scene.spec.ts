@@ -270,18 +270,18 @@ test('an empty known scene offers deliberate wider listening and a public invita
   const stamp = Date.now().toString(36);
   const seedFan = await applySessionCookie(context, `e2e-empty-scene-seed-${stamp}@ihype.test`);
   await seedPlayableStation({ fanUserId: seedFan.user.id, key: `empty-scene-${stamp}` });
-  await applySessionCookie(context, `e2e-empty-scene-fan-${stamp}@ihype.test`, { profiles: [] });
-  await context.addInitScript(() => {
+  const emptyFan = await applySessionCookie(context, `e2e-empty-scene-fan-${stamp}@ihype.test`, { profiles: [] });
+  await context.addInitScript((accountId) => {
     localStorage.setItem('ihype_cookie_consent', 'accepted');
     localStorage.setItem('ihype-accessibility-settings', JSON.stringify({ textScale: 1.4 }));
-    localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+    localStorage.setItem(`ihype-global-media-player:${accountId}`, JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
     // Capture only the OS boundary: no external recipient, message, or
     // clipboard write is made by this test.
     Object.defineProperty(navigator, 'share', {
       configurable: true,
       value: async (value: ShareData) => { (window as Window & { sceneShare?: ShareData }).sceneShare = value; },
     });
-  });
+  }, emptyFan.user.id);
   const city = `Scratch Empty ${stamp}`;
   // A genuine city-only area with no eligible public fixture in that city.
   // No GPS or geocoding is requested or provided.
@@ -372,10 +372,10 @@ test('instant local listening plays the actual queue and leaves existing playbac
     }
     await prisma.profile.updateMany({ where: { ownerId: viewer.user.id, type: 'LISTENER' }, data: { city } });
   } finally { await prisma.$disconnect(); }
-  await context.addInitScript(() => {
+  await context.addInitScript((accountId) => {
     localStorage.setItem('ihype_cookie_consent', 'accepted');
-    localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'off', isAutoplay: false }));
-  });
+    localStorage.setItem(`ihype-global-media-player:${accountId}`, JSON.stringify({ repeatMode: 'off', isAutoplay: false }));
+  }, viewer.user.id);
   await page.setViewportSize({ width: 320, height: 600 });
   const requests: string[] = [];
   page.on('request', req => { const path = new URL(req.url()).pathname; if (/^\/api\/stations\/[^/]+\/tracks$/.test(path)) requests.push(path); });
@@ -434,4 +434,56 @@ test('instant local listening plays the actual queue and leaves existing playbac
   await expect(mini.locator('.mmm-mini-title')).toHaveText(titles[1]);
   await expect.poll(() => audio.evaluate(el => !(el as HTMLAudioElement).paused && (el as HTMLAudioElement).readyState >= 2)).toBe(true);
   expect(requests).toEqual(['/api/stations/local/tracks', '/api/stations/local/tracks', '/api/stations/local/tracks']);
+});
+
+
+test('Tonight’s shows shows only upcoming same-local-date eligible events, without extra feed requests', async ({ context, page }) => {
+  const stamp = Date.now().toString(36);
+  const viewer = await applySessionCookie(context, `e2e-tonight-${stamp}@ihype.test`);
+  const host = await seedSessionCookie(`e2e-tonight-host-${stamp}@ihype.test`, { profiles: [{ type: 'VENUE', name: 'Tonight scratch venue', verified: true }] });
+  const city = `Tonight Scratch ${stamp}`;
+  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+  const now = new Date();
+  const starts = new Date(now.getTime() + 30 * 60_000);
+  const zone = ['America/New_York', 'America/Los_Angeles', 'Europe/Paris', 'Asia/Tokyo'].find(timeZone => {
+    const date = new Intl.DateTimeFormat('en-CA', { timeZone, dateStyle: 'short' });
+    return date.format(now) === date.format(starts);
+  })!;
+  try {
+    await db.profile.update({ where: { id: host.profiles[0].id }, data: { city, stateRegion: 'ME', country: 'US', discoverable: true } });
+    const common = { creatorId: host.user.id, venueProfileId: host.profiles[0].id, timeZone: zone, status: 'SCHEDULED' as const, moderationStatus: 'APPROVED' as const, isTicketed: false, tags: [] };
+    await db.show.createMany({ data: [
+      { ...common, slug: `tonight-${stamp}`, title: `Tonight show ${stamp}`, startsAt: starts },
+      { ...common, slug: `tomorrow-${stamp}`, title: `Tomorrow show ${stamp}`, startsAt: new Date(now.getTime() + 48 * 3600_000) },
+      { ...common, slug: `canceled-${stamp}`, title: `Canceled show ${stamp}`, startsAt: starts, canceledAt: now },
+      { ...common, slug: `held-${stamp}`, title: `Held show ${stamp}`, startsAt: starts, moderationStatus: 'PENDING' },
+    ] });
+    await context.addInitScript(() => { localStorage.setItem('ihype_cookie_consent', 'accepted'); localStorage.setItem('ihype-accessibility-settings', JSON.stringify({ textScale: 1.4 })); });
+    await page.setExtraHTTPHeaders({ 'cf-ipcity': city, 'cf-region-code': 'ME', 'cf-ipcountry': 'US' });
+    for (const width of [320, 393]) {
+      await page.setViewportSize({ width, height: 600 });
+      await page.goto('/app/music/discover');
+      const scene = page.getByRole('region', { name: 'Your local scene' });
+      await expect(scene.getByText(`Tonight show ${stamp}`)).toBeVisible();
+      await expect(scene.getByText(`Tomorrow show ${stamp}`)).toBeVisible();
+      await expect(scene.getByText(`Canceled show ${stamp}`)).toHaveCount(0);
+      await expect(scene.getByText(`Held show ${stamp}`)).toHaveCount(0);
+      const toggle = scene.getByRole('button', { name: 'Tonight’s shows' });
+      const rect = (await toggle.boundingBox())!;
+      expect(rect.height).toBeGreaterThanOrEqual(44);
+      expect(rect.width).toBeGreaterThanOrEqual(44);
+      const requested: string[] = [];
+      const listener = (request: import('@playwright/test').Request) => { if (request.resourceType() === 'fetch') requested.push(new URL(request.url()).pathname); };
+      page.on('request', listener);
+      await toggle.click();
+      await expect(scene.getByRole('region', { name: 'Tonight’s shows' }).getByText(`Tonight show ${stamp}`)).toBeVisible();
+      await expect(scene.getByText(`Tomorrow show ${stamp}`)).toHaveCount(0);
+      await expect(scene.getByRole('button', { name: 'Upcoming shows' })).toHaveAttribute('aria-pressed', 'true');
+      await scene.getByRole('button', { name: 'Upcoming shows' }).click();
+      await expect(scene.getByText(`Tomorrow show ${stamp}`)).toBeVisible();
+      page.off('request', listener);
+      expect(requested.filter(path => /local-scene|\/api\/stations/.test(path))).toEqual([]);
+    }
+    expect(viewer.user.id).not.toBe(host.user.id);
+  } finally { await db.$disconnect(); }
 });

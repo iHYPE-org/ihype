@@ -21,10 +21,10 @@ export function SiteMediaSettings({ site, profile, disabled, onChange, onUploadH
   const hero = siteHeroImage(site, profile);
   const crop = site.backgroundFrames.hero ?? DEFAULT_SITE_FRAME;
 
-  function uploader(label: string, upload: (file: File) => Promise<void>, atLimit = false) {
+  function uploader(id: string, label: string, upload: (file: File) => Promise<void>, atLimit = false) {
     return <label className="ih-builder-background">
       {label}
-      <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" disabled={disabled || atLimit}
+      <input id={id} type="file" accept="image/jpeg,image/png,image/webp,image/gif" disabled={disabled || atLimit}
         onChange={event => {
           const file = event.currentTarget.files?.[0];
           event.currentTarget.value = '';
@@ -46,7 +46,7 @@ export function SiteMediaSettings({ site, profile, disabled, onChange, onUploadH
       </label>
       <label className="ih-builder-background">
         {t('siteBuilder.websiteBio', 'Website bio')}
-        <textarea maxLength={5000} rows={4} disabled={disabled} value={site.bio}
+        <textarea id="site-owner-bio" maxLength={5000} rows={4} disabled={disabled} value={site.bio}
           onChange={event => onChange({ bio: event.currentTarget.value })} />
       </label>
       <p className="ih-builder-note">{t('siteBuilder.websiteProfileFallback', 'Leave the name or bio blank to use your iHYPE profile text.')}</p>
@@ -58,7 +58,7 @@ export function SiteMediaSettings({ site, profile, disabled, onChange, onUploadH
       {site.accentColor && <button type="button" disabled={disabled} onClick={() => onChange({ accentColor: '' })}>
         {t('siteBuilder.resetWebsiteAccent', 'Use theme accent')}
       </button>}
-      {uploader(t('siteBuilder.uploadWebsiteHero', 'Upload website header image'), onUploadHero)}
+      {uploader('site-owner-artwork', t('siteBuilder.uploadWebsiteHero', 'Upload website header image'), onUploadHero)}
       {hero && site.backgroundImages.hero && <button type="button" disabled={disabled} onClick={onRemoveHero}>
         {t('siteBuilder.resetWebsiteHero', 'Use profile header image')}
       </button>}
@@ -72,14 +72,14 @@ export function SiteMediaSettings({ site, profile, disabled, onChange, onUploadH
             } })} />
         </label>
       ))}
-      {uploader(t('siteBuilder.uploadWebsiteGallery', 'Add gallery image'), onUploadGallery, site.galleryImages.length >= 12)}
+      {uploader(site.galleryImages.length >= 12 ? 'site-owner-gallery-upload' : 'site-owner-gallery', t('siteBuilder.uploadWebsiteGallery', 'Add gallery image'), onUploadGallery, site.galleryImages.length >= 12)}
       {site.galleryImages.map((file, index) => {
         const description = site.galleryDescriptions[file] ?? { alt: '', caption: '' };
         return <fieldset key={file} className="ih-builder-background" disabled={disabled}>
           <legend>{t('siteBuilder.galleryImageNumber', 'Gallery image {number}').replace('{number}', String(index + 1))}</legend>
           <label>
             {t('siteBuilder.galleryImageAlt', 'Image description for screen readers')}
-            <input maxLength={240} value={description.alt} onChange={event => onChange({
+            <input id={index === 0 && site.galleryImages.length >= 12 ? "site-owner-gallery" : undefined} maxLength={240} value={description.alt} onChange={event => onChange({
               galleryDescriptions: { ...site.galleryDescriptions, [file]: { ...description, alt: event.currentTarget.value } },
             })} />
           </label>
@@ -101,7 +101,7 @@ export function SiteMediaSettings({ site, profile, disabled, onChange, onUploadH
         <div key={index} className="ih-builder-background">
           <label>
             {t('siteBuilder.externalVideoUrl', 'YouTube or Vimeo URL')}
-            <input type="url" maxLength={2048} value={link} disabled={disabled}
+            <input id={index === 0 ? "site-owner-video-link" : undefined} type="url" maxLength={2048} value={link} disabled={disabled}
               onChange={event => onChange({ videoLinks: site.videoLinks.map((value, i) => i === index ? event.currentTarget.value : value) })} />
           </label>
           <button type="button" disabled={disabled} onClick={() => onChange({ videoLinks: site.videoLinks.filter((_, i) => i !== index) })}>
@@ -109,11 +109,11 @@ export function SiteMediaSettings({ site, profile, disabled, onChange, onUploadH
           </button>
         </div>
       ))}
-      <button type="button" disabled={disabled || site.videoLinks.length >= 8} onClick={() => onChange({
+      <button id={!site.videoLinks.length ? "site-owner-video-link" : undefined} type="button" disabled={disabled || site.videoLinks.length >= 8} onClick={() => onChange({
         videoLinks: [...site.videoLinks, ''], sections: { ...site.sections, videos: true },
       })}>{t('siteBuilder.addExternalVideo', 'Add YouTube or Vimeo video')}</button>
       {profile.type === 'ARTIST' && <>
-        <Link onClick={onLeave} href={`/app/me/profiles?profile=${encodeURIComponent(profile.id)}&workspace=media`}>
+        <Link id="site-owner-tracks" onClick={onLeave} href={`/app/me/profiles?profile=${encodeURIComponent(profile.id)}&workspace=media`}>
           {t('siteBuilder.manageWebsiteTracks', 'Upload or manage tracks')}
         </Link>
         <label className="ih-builder-background">

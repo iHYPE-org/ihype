@@ -264,3 +264,11 @@ body:has(#main-content .ih-site[data-embedded-preview]) .site-shell { padding: 0
 .ih-site[data-embedded-preview] .ih-site-nav,
 .ih-site[data-embedded-preview] .ih-site-quick-dock,
 .ih-site[data-embedded-preview] .ih-site-bottom-player { position: static; }
+
+/* Only the authorized embedded owner draft renders these non-mutating edit
+   shortcuts. Keep visitor layout and interactions untouched. */
+.ih-site-owner-edit-row { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 8px; }
+.ih-site-owner-edit { display: inline-flex; align-items: center; gap: 8px; min-width: 48px; min-height: 48px; max-width: 100%; padding: 8px 12px; border: 1px solid var(--site-accent); border-radius: 8px; background: var(--site-card); color: var(--site-ink); font: inherit; font-weight: 700; cursor: pointer; overflow-wrap: anywhere; margin-block-end: 8px; }
+.ih-site-owner-edit svg { flex: none; }
+.ih-site-owner-edit span { min-width: 0; overflow-wrap: anywhere; }
+.ih-site-owner-edit:focus-visible { outline: 3px solid var(--site-ink); outline-offset: 2px; }

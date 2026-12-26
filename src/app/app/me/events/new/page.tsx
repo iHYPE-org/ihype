@@ -5,6 +5,7 @@ import { formatUsd } from '@/lib/format-locale';
 import type { CSSProperties } from 'react';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import { useSession } from 'next-auth/react';
 import Link from 'next/link';
 import { useI18n } from '@/components/I18nProvider';
 import { useFormDraft } from '@/lib/use-form-draft';
@@ -127,6 +128,12 @@ function ProfilePicker({
 const wrapStyle: CSSProperties = { width: '100%', maxWidth: 520, margin: '0 auto' };
 
 export default function EventsNewPage() {
+  const { data, status } = useSession();
+  const account = status === 'authenticated' ? data?.user?.id : undefined;
+  return account ? <EventForm key={account} account={account} /> : null;
+}
+
+function EventForm({ account }: { account: string }) {
   const { locale, t } = useI18n();
   const router = useRouter();
   const [step, setStep] = useState<Step>(0);
@@ -164,7 +171,7 @@ export default function EventsNewPage() {
   const draftDirty = Boolean(title.trim() || date || venueProfile || headliner || description.trim() || notes.trim() || step > 0);
   const clearDraft = useFormDraft({
     dirty: draftDirty && !publishedSlug,
-    key: 'ihype-draft-event',
+    key: `ihype-draft-event:${account}`,
     onRestore: (saved: typeof draft) => {
       setStep(saved.step >= 0 && saved.step <= 3 ? saved.step : 0);
       setTitle(saved.title ?? '');
