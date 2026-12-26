@@ -123,7 +123,7 @@ const DEFAULT_TEST_SHARDS = [
   ['e2e/signed-in-header.spec.ts'],
   ['e2e/mobile-member-audit.spec.ts'],
   ['e2e/ticket-transfer.spec.ts', 'e2e/offline-ticket.spec.ts'],
-  ['e2e/mmm-panes.spec.ts'],
+  ['e2e/mmm-panes.spec.ts', 'e2e/profile-referral-nav.spec.ts'],
   // The quick-start guide (row 526): the one dialog a new member sees first.
   ['e2e/getting-started.spec.ts'],
   ['e2e/responsive.spec.ts'],

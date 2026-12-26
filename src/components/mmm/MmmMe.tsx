@@ -397,35 +397,20 @@ export function MmmMe({ data }: { data: MmmMeData }) {
 
 
 
-      {/* The HYPE link is not a drawer, and it is not a page either.
-
-          It stays above the four drawers and remains visible without opening a
-          section — it had been nested inside the old About Me drawer since the
-          accordion rebuild, which hid a fan's primary surface behind a
-          collapsed panel labelled "What artists and venues see", the one thing
-          the HYPE link is not. Two e2e tests assert it visible and that stays
-          true.
-
-          WHAT CHANGED 2026-09-03 (owner: "Hype link sits on the top of all ME
-          pages and takes up a ton of space"). It does sit on all of them —
-          this block is outside every `activeId` section, so Info, Settings and
-          Tickets all carried a ~340px card whose working part is one line. The
-          fix is not to hide it again: the LINK and its Copy button stay
-          visible on every panel, and only the EXPLANATION folds away. A
-          scoreboard reading "0 tickets · $0 earned" is also gone until there
-          is something to report — permanent zeros were a third of the card
-          saying nothing. */}
+      {/* Keep one compact copy row and the purpose visible on every role.
+          Detailed attribution limits stay optional. */}
       {data.hypeLink && (
-        <div className="mmm-card mmm-hype-link">
+        <section className="mmm-card mmm-hype-link" aria-labelledby="mmm-hype-link-heading">
+          <h2 id="mmm-hype-link-heading" className="mmm-hype-link-label">{t('mmmMe.hypeLink.label', 'Your HYPE link')}</h2>
+          <p className="mmm-hype-link-purpose">{t('mmmMe.hypeLink.fanBody', 'Invite friends to iHYPE. Eligible signups can earn you HYPE and eligible ticket referrals are credited to you, with no cash payout.')}</p>
           <div className="mmm-hype-link-row">
-            <span className="mmm-eyebrow mmm-eyebrow-accent mmm-hype-link-label">{t('mmmMe.hypeLink.label', 'HYPE link')}</span>
             <span className="mmm-link-value">{data.hypeLink.url}</span>
             <button
               className="mmm-btn-primary mmm-link-copy"
               onClick={() => void copy()}
               type="button"
             >
-              {copied ? t('mmmMe.hypeLink.copied', 'Copied') : t('mmmMe.hypeLink.copy', 'Copy')}
+              <span role="status">{copied ? t('mmmMe.hypeLink.copied', 'Copied') : t('mmmMe.hypeLink.copy', 'Copy')}</span>
             </button>
           </div>
 
@@ -442,15 +427,10 @@ export function MmmMe({ data }: { data: MmmMeData }) {
           <details className="mmm-hype-link-more">
             <summary>{t('mmmMe.hypeLink.howThisWorks', 'How this works')}</summary>
             <div className="mmm-hype-link-body">
-              {data.role === 'fan' && (
-                <p>{t('mmmMe.hypeLink.fanBody', 'Share it — friends see what you hype, and shows you can go to together.')}</p>
-              )}
-              <p>
-                {t('mmmMe.hypeLink.bodyTracks', 'Share any show with this link. Every ticket it helps sell is recorded as your referral; a HYPE link earns no share of the ticket. Sharing needs no role and no signup.')}
-              </p>
+              <p>{t('mmmMe.hypeLink.bodyTracks', 'New visitors go to sign-up; members go to the map. Referral attribution can last up to 30 days in the same browser and may be replaced by another referral. HYPE awards have daily limits. This is not a playlist or a show-specific link.')}</p>
             </div>
           </details>
-        </div>
+        </section>
       )}
 
       {activeId === 'profiles' && (
@@ -566,7 +546,7 @@ export function MmmMe({ data }: { data: MmmMeData }) {
       </div>
 
       <p className="mmm-me-note">
-        {t('mmmMe.promotingNoteTracks', 'Promoting is not a profile. Every account can share its HYPE Link, and every ticket sold through it is credited as its referral.')}
+        {t('mmmMe.promotingNoteTracks', 'Sharing is part of membership. Eligible ticket referrals are credited, not paid.')}
       </p>
       <AboutMeActivity data={data} />
       </section>

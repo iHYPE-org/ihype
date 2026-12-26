@@ -385,12 +385,12 @@ export function MmmSettings() {
   /* One sentence, used by the OS share sheet and by the three channel links
      below it, so a member's link never arrives bare with no idea what it is. */
   const hypeLinkShareText = inviteHexId
-    ? t('settingsPage.hypeLinkShareTextFee', 'Come find live music with me on iHYPE — face-value tickets and a 0% platform fee: https://ihype.org/invite/{code}').replace('{code}', inviteHexId)
+    ? t('settingsPage.hypeLinkShareTextFee', 'Come discover local music with me on iHYPE: {link}').replace('{link}', `https://ihype.org/h/${inviteHexId}`)
     : '';
 
   async function shareInviteLink() {
     if (!inviteHexId) return;
-    const link = `https://ihype.org/invite/${inviteHexId}`;
+    const link = `https://ihype.org/h/${inviteHexId}`;
     try {
       if (navigator.share) {
         await navigator.share({ title: t('settingsPage.shareTitle', 'Join me on iHYPE'), text: t('settingsPage.shareText', 'Join me on iHYPE — music discovery, tickets, and more.'), url: link });
@@ -531,10 +531,9 @@ export function MmmSettings() {
             </p>
           )}
           {/* The HYPE link, first (owner, 2026-08-24: "put HYPE link at top —
-              it does a lot"). One link, four jobs: shares liked playlists,
-              shares events, helps new members join iHYPE, and records
-              the tickets it helps sell (a referral, not a share, since
-              2026-09-25). The scoreboard below is
+              it does a lot"). The canonical personal referral link invites
+              new members and records eligible referrals, not ticket commissions.
+              The scoreboard below is
               /api/me/hype-link-stats — every figure a real table, an em dash
               where one could not be read. */}
           {inviteHexId && (
@@ -547,8 +546,8 @@ export function MmmSettings() {
                       {inviteCopied ? t('settingsPage.copied', 'Copied ✓') : t('settingsPage.share', 'Share')}
                     </button>
                   }
-                  detail={`ihype.org/invite/${inviteHexId}`}
-                  label={t('settingsPage.yourHypeLink', 'Share everything through it')}
+                  detail={`ihype.org/h/${inviteHexId}`}
+                  label={t('settingsPage.yourHypeLink', 'Invite friends to iHYPE')}
                 />
                 {/* Somewhere to send it. "Share" is the OS sheet, which is the
                     right default on a phone and nothing at all on a desktop
@@ -577,7 +576,7 @@ export function MmmSettings() {
                   </a>
                 </div>
                 <p className="settings-invite-note">
-                  {t('settingsPage.hypeLinkNoteTracks', 'Your HYPE link shares liked playlists and events, helps new members join iHYPE, and records every ticket it helps sell as your referral.')}
+                  {t('settingsPage.hypeLinkNoteTracks', 'Eligible signups can earn you HYPE and eligible ticket referrals are credited to you, with no cash payout.')}
                 </p>
                 <div className="settings-hype-stats">
                   {([
@@ -603,7 +602,7 @@ export function MmmSettings() {
           {/* Money methods — BOTH, for every role (owner, 2026-08-24:
               "Settings needs payment method AND payout method"). A payment
               method buys tickets; a payout method receives an artist's or a
-              venue's share. A HYPE link earns nothing since 2026-09-25, so the
+              venue's share. A HYPE link earns no ticket share since 2026-09-25, so the
               payout card tells a member with no creator page that they do not
               need one. Both run through Stripe's hosted pages. */}
           <div className="settings-section">

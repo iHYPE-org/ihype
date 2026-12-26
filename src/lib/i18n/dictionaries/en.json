@@ -1,4 +1,11 @@
 {
+  "mmmMe.hypeLink.label": "Your HYPE link",
+  "mmmMe.hypeLink.fanBody": "Invite friends to iHYPE. Eligible signups can earn you HYPE and eligible ticket referrals are credited to you, with no cash payout.",
+  "mmmMe.hypeLink.bodyTracks": "New visitors go to sign-up; members go to the map. Referral attribution can last up to 30 days in the same browser and may be replaced by another referral. HYPE awards have daily limits. This is not a playlist or a show-specific link.",
+  "mmmMe.promotingNoteTracks": "Sharing is part of membership. Eligible ticket referrals are credited, not paid.",
+  "settingsPage.yourHypeLink": "Invite friends to iHYPE",
+  "settingsPage.hypeLinkNoteTracks": "Eligible signups can earn you HYPE and eligible ticket referrals are credited to you, with no cash payout.",
+  "settingsPage.hypeLinkShareTextFee": "Come discover local music with me on iHYPE: {link}",
   "mmmPlayerScene.title": "Artist & upcoming shows",
   "mmmPlayerScene.failed": "Artist details could not be loaded.",
   "mmmPlayerScene.unavailable": "Artist details are unavailable.",
