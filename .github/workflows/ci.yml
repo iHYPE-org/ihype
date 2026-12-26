@@ -472,6 +472,7 @@ jobs:
           PLAYWRIGHT_AUTH_COOKIE_SECURE: 'true'
           EMAIL_SINK_URL: http://127.0.0.1:8791/emails
           EMAIL_FROM: admin@ihype.org
+          CRON_SECRET: ci-only-acceptance-cron-secret-0123456789
 
       - name: Cloudflare build
         run: npm run cf:build

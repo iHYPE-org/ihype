@@ -3099,5 +3099,14 @@
   "nightOut.map": "Abrir mapa",
   "nightOut.calendar": "Ficheiro de calendário",
   "nightOut.remove": "Remover",
-  "nightOut.calendarHelp": "Abra o ficheiro de calendário no telemóvel para adicionar o espetáculo. Confirme alterações antes de sair."
+  "nightOut.calendarHelp": "Abra o ficheiro de calendário no telemóvel para adicionar o espetáculo. Confirme alterações antes de sair.",
+  "agreementDelivery.history": "Acordos assinados",
+  "agreementDelivery.superseded": "Substituído por uma proposta revista",
+  "agreementDelivery.historical": "Cópia histórica; entrega não registada",
+  "agreementDelivery.review": "Algumas cópias precisam de revisão da entrega. Download disponível.",
+  "agreementDelivery.accepted": "O fornecedor aceitou todas as cópias; receção não confirmada.",
+  "agreementDelivery.queued": "Cópias concluídas em fila para envio separado.",
+  "agreementDelivery.exactText": "Texto assinado exato (UTF-8)",
+  "agreementDelivery.pdfReading": "Cópia PDF de leitura",
+  "agreementDelivery.copyDisclosure": "Após ambas as assinaturas, o acordo fica em fila para envio separado aos endereços verificados dos signatários e à iHYPE."
 }

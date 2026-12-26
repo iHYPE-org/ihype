@@ -286,23 +286,30 @@ test.describe('uploading a track', () => {
 });
 
 test.describe('creating an event', () => {
-  test('an artist with a venue creates a ticketed event and is sent to its lineup offer', async ({ context, page }) => {
+  test('independent venue and artist review, sign and download a ticketed event agreement', async ({ context, page, browser }) => {
     const seeded = await signIn(context, `e2e-create-event-${RUN}@ihype.org`, [
       { type: 'ARTIST', name: 'E2E Event Artist' },
       { type: 'VENUE', name: 'E2E Event Venue' },
     ]);
+    await page.setViewportSize({ width: 393, height: 600 });
+    const artistContext = await browser.newContext({ baseURL: process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3000', viewport: { width: 393, height: 600 } });
+    const artist = await signIn(artistContext, `e2e-agreement-artist-${RUN}@ihype.test`, [{ type: 'ARTIST', name: 'E2E Independent Agreement Act' }]);
+    const artistProfile = artist.profiles[0];
+    const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+    try {
+    await db.profile.update({ where: { id: artistProfile.id }, data: { payoutMethodKind: 'PAYMENT_APP', payoutMethodDetails: 'Scratch payment handle' } });
     await page.goto('/app/me/events/new');
 
     const title = await settled(page, 'input#event-title');
     await title.fill('Creation Flow Showcase');
 
     /* The artist and venue pickers are typeahead searches over live rows —
-       which is why the fixture seeds both profiles under this same user: the
-       search must FIND something this test controls. */
+       which is why the fixture seeds the venue and an independently owned act:
+       the search must FIND something this test controls. */
     const artistSearch = page.getByPlaceholder(/^Search artist/i).locator('visible=true');
     await expect(artistSearch).toHaveCount(1);
-    await artistSearch.fill('E2E Event Artist');
-    await page.getByText('E2E Event Artist').last().click();
+    await artistSearch.fill('E2E Independent Agreement Act');
+    await page.getByText('E2E Independent Agreement Act').last().click();
     const venueSearch = page.getByPlaceholder(/^Search venue/i).locator('visible=true');
     await expect(venueSearch).toHaveCount(1);
     await venueSearch.fill('E2E Event Venue');
@@ -313,7 +320,7 @@ test.describe('creating an event', () => {
        step is Continue × the steps between. The loop stops when Publish
        appears rather than assuming the step count, so an added step moves the
        walk instead of breaking it. */
-    await page.locator('#event-date:visible').fill('2026-12-31');
+    await page.locator('#event-date:visible').fill(new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10));
     await page.locator('#event-time:visible').fill('19:00');
     const publish = page.getByRole('button', { name: /Create event & send the lineup offer/i });
     for (let hop = 0; hop < 5 && !(await publish.count()); hop += 1) {
@@ -334,9 +341,9 @@ test.describe('creating an event', () => {
        them ahead of the split agreement as Part B. */
     await offerLink.click();
     await page.waitForURL(/\/lineup$/);
-    const artistSlug = seeded.profiles.find((p) => p.type === 'ARTIST')!.slug;
+    const artistSlug = artistProfile.slug;
     const slugField = await settled(page, 'input.vlc-input-slug');
-    if (!(await slugField.inputValue())) await slugField.fill(artistSlug);
+    await slugField.fill(artistSlug);
     await page.locator('input.vlc-input-pct').fill('70');
     await page.getByLabel('Purchaser’s contact (email or phone)').fill('booking@example.com');
     await page.getByLabel('Doors').fill('19:00');
@@ -348,6 +355,60 @@ test.describe('creating an event', () => {
     const text = page.locator('.vlc-agreement-text').first();
     await expect(text).toContainText('ARTIST PERFORMANCE AGREEMENT', { timeout: 20_000 });
     await expect(text).toContainText('PART B. SHOW REVENUE SPLIT AGREEMENT');
+    const offeredText = await text.textContent();
+    await page.getByLabel('Your full legal name').fill('Venue Signer');
+    const send = page.getByRole('button', { name: 'Send offer' });
+    await expect(send).toBeDisabled();
+    await page.getByLabel(/I have read these agreements/).check();
+    await send.click();
+    await expect(page.getByText('E2E Independent Agreement Act', { exact: true }).first()).toBeVisible();
+    const lineupUrl = page.url();
+    const slug = new URL(lineupUrl).pathname.split('/').at(-2)!;
+    const show = await db.show.findUniqueOrThrow({ where: { slug }, select: { id: true, status: true } });
+    await expect.poll(async () => Boolean((await db.showLineupSlot.findFirst({ where: { showId: show.id } }))?.venueConsentAt)).toBe(true);
+    expect(show.status).toBe('DRAFT');
+    const actPage = await artistContext.newPage();
+    await actPage.goto(lineupUrl);
+    const read = actPage.locator('.lsr-text:visible');
+    await expect(read).toHaveText(offeredText!);
+    const accept = actPage.getByRole('button', { name: /accept and sign/i });
+    await expect(accept).toBeDisabled();
+    await expect(actPage.getByLabel('Your full legal name')).toBeEnabled();
+    await actPage.getByLabel('Your full legal name').fill('演奏者 Sam');
+    await actPage.getByLabel(/I have read this agreement/).check();
+    await expect(accept).toBeEnabled();
+    await accept.click();
+    const exact = actPage.getByRole('link', { name: 'Exact signed text (UTF-8)' });
+    await expect(exact).toBeVisible();
+    const copy = await artistContext.request.get(await exact.getAttribute('href') ?? '');
+    expect(copy.status()).toBe(200);
+    expect(await copy.text()).toContain('演奏者 Sam');
+    expect(copy.headers()['cache-control']).toContain('no-store');
+    const signed = await db.showSplitAgreement.findFirstOrThrow({ where: { showId: show.id } });
+    expect(signed.venueSignerUserId).toBe(seeded.user.id);
+    expect(signed.artistSignerUserId).toBe(artist.user.id);
+    expect(signed.venueConsentAt).toBeTruthy();
+    expect(signed.artistConsentAt).toBeTruthy();
+    expect(signed.text).toBe(offeredText);
+    expect((await db.show.findUniqueOrThrow({ where: { id: show.id } })).status).toBe('SCHEDULED');
+    const jobs = await db.notificationJob.findMany({ where: { type: 'SIGNED_AGREEMENT_COPY', entityId: signed.id }, select: { recipientEmail: true, status: true } });
+    expect(jobs.map(job => job.recipientEmail).sort()).toEqual(['admin@ihype.org', seeded.user.email.toLowerCase(), artist.user.email.toLowerCase()].sort());
+    expect(jobs.every(job => job.status === 'PENDING')).toBe(true);
+    await page.reload();
+    await expect(page.getByRole('link', { name: 'Exact signed text (UTF-8)' })).toBeVisible();
+    // Replay cannot create another signature or delivery job.
+    const replay = await artistContext.request.patch(`/api/shows/${show.id}/lineup/respond`, { headers: { Origin: new URL(lineupUrl).origin }, data: { status: 'ACCEPTED', profileId: artistProfile.id, electronicConsent: true, signerName: '演奏者 Sam', agreementHash: signed.textHash } });
+    expect(replay.ok()).toBe(false);
+    expect(await db.notificationJob.count({ where: { type: 'SIGNED_AGREEMENT_COPY', entityId: signed.id } })).toBe(3);
+    const outsider = await browser.newContext({ baseURL: process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3000' });
+    try {
+      await signIn(outsider, `e2e-agreement-outsider-${RUN}@ihype.test`);
+      expect((await outsider.request.get(await exact.getAttribute('href') ?? '')).status()).toBe(404);
+    } finally { await outsider.close(); }
+    for (const agreementPage of [page, actPage]) {
+      expect(await agreementPage.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
+    }
+    } finally { await db.$disconnect(); await artistContext.close(); }
   });
 });
 

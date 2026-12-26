@@ -3098,5 +3098,14 @@
   "nightOut.map": "地図を開く",
   "nightOut.calendar": "カレンダーファイル",
   "nightOut.remove": "削除",
-  "nightOut.calendarHelp": "スマートフォンでカレンダーファイルを開いて公演を追加してください。出発前に変更を確認しましょう。"
+  "nightOut.calendarHelp": "スマートフォンでカレンダーファイルを開いて公演を追加してください。出発前に変更を確認しましょう。",
+  "agreementDelivery.history": "署名済み契約",
+  "agreementDelivery.superseded": "改訂オファーにより置換",
+  "agreementDelivery.historical": "過去の控え。配信状況の記録なし",
+  "agreementDelivery.review": "一部の控えは配信確認が必要です。ダウンロードできます。",
+  "agreementDelivery.accepted": "メール配信サービスが全て受理しました。受信は未確認です。",
+  "agreementDelivery.queued": "完成した控えは個別のメール配信を待っています。",
+  "agreementDelivery.exactText": "正確な署名済みテキスト (UTF-8)",
+  "agreementDelivery.pdfReading": "閲覧用PDF控え",
+  "agreementDelivery.copyDisclosure": "両者が署名すると、完成した契約は署名者2人の確認済みアドレスとiHYPEへの個別配信待ちになります。"
 }

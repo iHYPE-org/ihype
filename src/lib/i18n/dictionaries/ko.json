@@ -3099,5 +3099,14 @@
   "nightOut.map": "지도 열기",
   "nightOut.calendar": "캘린더 파일",
   "nightOut.remove": "삭제",
-  "nightOut.calendarHelp": "휴대폰에서 캘린더 파일을 열어 공연을 추가하세요. 출발 전에 변경 사항을 확인하세요."
+  "nightOut.calendarHelp": "휴대폰에서 캘린더 파일을 열어 공연을 추가하세요. 출발 전에 변경 사항을 확인하세요.",
+  "agreementDelivery.history": "서명된 계약",
+  "agreementDelivery.superseded": "수정 제안으로 대체됨",
+  "agreementDelivery.historical": "이전 사본; 발송 상태 기록 없음",
+  "agreementDelivery.review": "일부 사본은 발송 검토가 필요합니다. 다운로드할 수 있습니다.",
+  "agreementDelivery.accepted": "이메일 서비스가 모든 사본을 접수했습니다. 수신은 확인되지 않았습니다.",
+  "agreementDelivery.queued": "완료된 사본은 개별 이메일 발송 대기 중입니다.",
+  "agreementDelivery.exactText": "정확한 서명 텍스트 (UTF-8)",
+  "agreementDelivery.pdfReading": "PDF 열람용 사본",
+  "agreementDelivery.copyDisclosure": "양측이 서명하면 완료된 계약은 두 서명자의 확인된 주소와 iHYPE에 개별 발송 대기합니다."
 }

@@ -205,6 +205,17 @@ export async function executeAccountErasure(
   // 1. Hype votes first (needs the userId link that later steps sever).
   await executeHypeWipe(userId, actorUserId);
 
+  // Pending agreement email routing is personal data. Preserve immutable
+  // signed contracts, but clear the erased signer's queued recipient address.
+  const signed = await db.showSplitAgreement.findMany({ where: { OR: [{ venueSignerUserId: userId }, { artistSignerUserId: userId }] }, select: { id: true, venueSignerUserId: true, artistSignerUserId: true } });
+  await db.notificationJob.updateMany({ where: {
+    type: 'SIGNED_AGREEMENT_COPY', recipientEmail: { not: null },
+    OR: [
+      { recipientKind: 'VENUE', entityId: { in: signed.filter(a => a.venueSignerUserId === userId).map(a => a.id) } },
+      { recipientKind: 'ARTIST', entityId: { in: signed.filter(a => a.artistSignerUserId === userId).map(a => a.id) } },
+    ],
+  }, data: { recipientEmail: null, status: 'FAILED', lockedAt: null, lastError: 'Signer account erased; delivery review required.' } });
+
   // 2. Credentials, sessions, devices, and purely-personal rows.
   await Promise.all([
     db.session.deleteMany({ where: { userId } }),

@@ -8,12 +8,24 @@ vi.mock('@/lib/notify', () => ({ notifyUser: vi.fn().mockResolvedValue(undefined
 const showFindUnique = vi.fn();
 const orderCount = vi.fn().mockResolvedValue(0);
 const profileFindMany = vi.fn().mockResolvedValue([]);
+const slotFindMany = vi.fn().mockResolvedValue([]);
+const slotCreate = vi.fn();
+const slotDelete = vi.fn();
+const supersede = vi.fn();
+const showUpdate = vi.fn();
+const userFind = vi.fn().mockResolvedValue({ email: 'venue@example.test', emailVerified: new Date() });
 vi.mock('@/lib/db', () => ({
   db: {
     show: { findUnique: (...a: unknown[]) => showFindUnique(...a) },
     ticketOrder: { count: (...a: unknown[]) => orderCount(...a) },
     profile: { findMany: (...a: unknown[]) => profileFindMany(...a) },
-    $transaction: vi.fn(),
+    showLineupSlot: { findMany: (...a: unknown[]) => slotFindMany(...a) },
+    $transaction: async (callback: (t: unknown) => unknown) => callback({
+      show: { findUnique: (...a: unknown[]) => showFindUnique(...a), update: (...a: unknown[]) => showUpdate(...a) },
+      user: { findUnique: (...a: unknown[]) => userFind(...a) }, ticketOrder: { count: (...a: unknown[]) => orderCount(...a) },
+      showLineupSlot: { findMany: (...a: unknown[]) => slotFindMany(...a), createMany: (...a: unknown[]) => slotCreate(...a), deleteMany: (...a: unknown[]) => slotDelete(...a) },
+      showSplitAgreement: { updateMany: (...a: unknown[]) => supersede(...a) },
+    }),
   },
 }));
 
@@ -21,9 +33,9 @@ import { auth } from '@/lib/auth';
 import { POST } from './route';
 
 const SHOW = {
-  id: 'show_1', slug: 'the-night', title: 'The Night', status: 'SCHEDULED', startsAt: new Date(Date.now() + 14 * 86_400_000), timeZone: 'America/New_York',
+  id: 'show_1', slug: 'the-night', title: 'The Night', status: 'SCHEDULED', updatedAt: new Date(), startsAt: new Date(Date.now() + 14 * 86_400_000), timeZone: 'America/New_York',
   isTicketed: true, ticketPriceCents: 1_800,
-  venueProfile: { id: 'venue_1', ownerId: 'venue-owner', name: 'The Room', paymentReportHoldAt: null, addressLine1: '1 Main St', city: 'Portland', stateRegion: 'ME', postalCode: '04101' },
+  venueProfile: { id: 'venue_1', ownerId: 'venue-owner', type: 'VENUE', name: 'The Room', paymentReportHoldAt: null, addressLine1: '1 Main St', city: 'Portland', stateRegion: 'ME', postalCode: '04101' },
 };
 const params = { params: Promise.resolve({ showId: 'show_1' }) };
 const OFFER = {
@@ -34,7 +46,7 @@ const OFFER = {
 
 function post(body: unknown) {
   return new Request('https://ihype.org/api/shows/show_1/lineup', {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    method: 'POST', headers: { 'content-type': 'application/json', Origin: 'https://ihype.org' }, body: JSON.stringify(body),
   });
 }
 
@@ -62,4 +74,21 @@ describe('POST /api/shows/[showId]/lineup — the offer cannot be revised under 
     expect(await res.json()).toMatchObject({ error: expect.stringContaining('could not be found') });
     expect(orderCount).toHaveBeenCalledWith({ where: { showId: 'show_1', status: 'CAPTURED' } });
   });
+});
+
+it('requires reviewed revision, explicit consent, actual venue ownership and rejects stale resend', async () => {
+  profileFindMany.mockResolvedValue([{ id: OFFER.slots[0].profileId, name: 'The Act', ownerId: 'artist-owner' }]);
+  slotFindMany.mockResolvedValue([]);
+  const preview = await POST(post(OFFER), params);
+  expect(preview.status).toBe(200);
+  const { agreements, revision } = await preview.json();
+  const ready = { ...OFFER, preview: false, signerName: 'Venue Signer', agreementHashes: { [OFFER.slots[0].profileId]: agreements[0].hash }, revision };
+  expect((await POST(post(ready), params)).status).toBe(400);
+  expect(slotCreate).not.toHaveBeenCalled();
+  expect((await POST(post({ ...ready, electronicConsent: true }), params)).status).toBe(200);
+  expect(slotCreate).toHaveBeenCalledOnce();
+  expect(slotCreate.mock.calls[0][0].data[0]).toMatchObject({ agreementText: agreements[0].text, agreementHash: agreements[0].hash, venueConsentAt: expect.any(Date), venueSignerUserId: 'venue-owner' });
+  slotFindMany.mockResolvedValue([{ id: 'new-slot', status: 'ACCEPTED', agreementHash: agreements[0].hash }]);
+  expect((await POST(post({ ...ready, electronicConsent: true }), params)).status).toBe(409);
+  expect(slotCreate).toHaveBeenCalledOnce();
 });

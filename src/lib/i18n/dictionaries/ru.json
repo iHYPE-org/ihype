@@ -3099,5 +3099,14 @@
   "nightOut.map": "Открыть карту",
   "nightOut.calendar": "Файл календаря",
   "nightOut.remove": "Удалить",
-  "nightOut.calendarHelp": "Откройте файл календаря на телефоне, чтобы добавить концерт. Проверьте изменения перед выходом."
+  "nightOut.calendarHelp": "Откройте файл календаря на телефоне, чтобы добавить концерт. Проверьте изменения перед выходом.",
+  "agreementDelivery.history": "Подписанные соглашения",
+  "agreementDelivery.superseded": "Заменено пересмотренным предложением",
+  "agreementDelivery.historical": "Историческая копия; доставка не записана",
+  "agreementDelivery.review": "Некоторые копии требуют проверки доставки. Скачивание доступно.",
+  "agreementDelivery.accepted": "Провайдер принял все копии; получение не подтверждено.",
+  "agreementDelivery.queued": "Готовые копии в очереди на отдельную отправку.",
+  "agreementDelivery.exactText": "Точный подписанный текст (UTF-8)",
+  "agreementDelivery.pdfReading": "PDF-копия для чтения",
+  "agreementDelivery.copyDisclosure": "После обеих подписей соглашение ставится в очередь на отдельную отправку по подтверждённым адресам подписантов и iHYPE."
 }

@@ -3099,5 +3099,14 @@
   "nightOut.map": "افتح الخريطة",
   "nightOut.calendar": "ملف التقويم",
   "nightOut.remove": "إزالة",
-  "nightOut.calendarHelp": "افتح ملف التقويم على هاتفك لإضافة العرض. تحقق من التغييرات قبل المغادرة."
+  "nightOut.calendarHelp": "افتح ملف التقويم على هاتفك لإضافة العرض. تحقق من التغييرات قبل المغادرة.",
+  "agreementDelivery.history": "الاتفاقيات الموقعة",
+  "agreementDelivery.superseded": "تم استبدالها بعرض منقح",
+  "agreementDelivery.historical": "نسخة تاريخية؛ حالة التسليم غير مسجلة",
+  "agreementDelivery.review": "تحتاج بعض النسخ إلى مراجعة التسليم. التنزيل متاح.",
+  "agreementDelivery.accepted": "قبل مزود البريد جميع النسخ؛ لم يؤكد الاستلام.",
+  "agreementDelivery.queued": "النسخ المكتملة في قائمة انتظار الإرسال المنفصل.",
+  "agreementDelivery.exactText": "النص الموقع الدقيق (UTF-8)",
+  "agreementDelivery.pdfReading": "نسخة PDF للقراءة",
+  "agreementDelivery.copyDisclosure": "بعد توقيع الطرفين، توضع الاتفاقية المكتملة في قائمة انتظار الإرسال المنفصل إلى العنوانين الموثقين للموقعين وإلى iHYPE."
 }

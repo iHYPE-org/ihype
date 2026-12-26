@@ -3097,5 +3097,14 @@
   "nightOut.map": "打开地图",
   "nightOut.calendar": "日历文件",
   "nightOut.remove": "移除",
-  "nightOut.calendarHelp": "在手机上打开日历文件以添加演出。出发前请查看是否有变更。"
+  "nightOut.calendarHelp": "在手机上打开日历文件以添加演出。出发前请查看是否有变更。",
+  "agreementDelivery.history": "已签署协议",
+  "agreementDelivery.superseded": "已被修订报价替代",
+  "agreementDelivery.historical": "历史副本；未记录送达状态",
+  "agreementDelivery.review": "部分副本需要核查投递。仍可下载。",
+  "agreementDelivery.accepted": "邮件服务已接受所有副本；收件尚未确认。",
+  "agreementDelivery.queued": "完成的副本已排队等待分别发送。",
+  "agreementDelivery.exactText": "准确签署文本（UTF-8）",
+  "agreementDelivery.pdfReading": "PDF 阅读副本",
+  "agreementDelivery.copyDisclosure": "双方签署后，完成的协议将排队分别发送至两位签署者已验证的地址及 iHYPE。"
 }

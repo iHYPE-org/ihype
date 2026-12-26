@@ -170,7 +170,7 @@ function ok(result: ApiResult, expected: number[] = [200, 201]) {
  * read back. The worker and the walk must agree on the URL, which is why it
  * is one env var set on both (see the nightly's walk step).
  */
-type SunkEmail = { from: string; to: string | string[]; subject: string; text: string; html: string; receivedAt: number };
+type SunkEmail = { from: string; to: string | string[]; subject: string; text: string; html: string; idempotencyKey?: string; attachments?: string[]; receivedAt: number };
 const EMAIL_SINK_URL = process.env.EMAIL_SINK_URL ?? '';
 
 async function startEmailSink(inbox: SunkEmail[]): Promise<{ close: () => Promise<void>; error: string | null }> {
@@ -802,16 +802,16 @@ async function main() {
     assert(offer?.hash, `offer preview returned no agreement hash: ${JSON.stringify(preview).slice(0, 160)}`);
     ok(await api(`/api/shows/${showId}/lineup`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ slots, engagement, signerName: 'Walk Venue Signer', agreementHashes: { [artistProfile.id]: offer.hash } }),
+      headers: { 'content-type': 'application/json', Origin: new URL(BASE).origin },
+      body: JSON.stringify({ slots, engagement, signerName: 'Walk Venue Signer', electronicConsent: true, revision: preview.revision, agreementHashes: { [artistProfile.id]: offer.hash } }),
       cookie: creator.cookie,
     }), [200, 201]);
     const beforeSign = await prisma.show.findUnique({ where: { id: showId }, select: { status: true } });
     assert(beforeSign?.status === 'DRAFT', 'the show left DRAFT before the act signed');
     ok(await api(`/api/shows/${showId}/lineup/respond`, {
       method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ status: 'ACCEPTED', agreementHash: offer.hash, signerName: 'Walk Artist Signer' }),
+      headers: { 'content-type': 'application/json', Origin: new URL(BASE).origin },
+      body: JSON.stringify({ status: 'ACCEPTED', profileId: artistProfile.id, electronicConsent: true, agreementHash: offer.hash, signerName: 'Walk Artist Signer' }),
       cookie: creator.cookie,
     }), [200]);
 
@@ -820,6 +820,23 @@ async function main() {
     assert(stored.status === 'SCHEDULED' && stored.ticketingOpensAt, `the last signature did not schedule the show and open sales (${stored.status})`);
     const agreement = await prisma.showSplitAgreement.findFirst({ where: { showId, supersededAt: null } });
     assert(agreement?.textHash === offer.hash, 'no signed agreement row carries the hash both parties signed');
+    assert(agreement?.venueConsentAt && agreement.artistConsentAt, 'explicit electronic consents missing');
+    const copyJobs = await prisma.notificationJob.findMany({ where: { entityId: agreement!.id, type: 'SIGNED_AGREEMENT_COPY' } });
+    // This walk deliberately uses one account for both profiles: two DISTINCT
+    // addresses (the authorized signer and iHYPE), separate jobs, no duplicate.
+    assert(copyJobs.length === 2 && copyJobs.every(job => job.status === 'PENDING'), 'copy outbox not created transactionally');
+    if (!sink.error && EMAIL_SINK_URL && CRON_SECRET) {
+      const dispatch = () => api('/api/cron/notification-jobs', { headers: { authorization: 'Bearer ' + CRON_SECRET } });
+      assert((await dispatch()).status === 200, 'copy outbox cron failed');
+      const keys = new Set(copyJobs.map(job => job.dedupeKey));
+      const accepted = sinkInbox.filter(message => message.idempotencyKey && keys.has(message.idempotencyKey));
+      assert(accepted.length === 2 && accepted.every(message => typeof message.to === 'string' && message.attachments?.length === 2), 'signed copy sink did not accept separate attached PDFs');
+      assert(accepted.some(message => message.to === 'admin@ihype.org'), 'official iHYPE copy missing');
+      assert((await dispatch()).status === 200, 'copy replay cron failed');
+      assert(sinkInbox.filter(message => message.idempotencyKey && keys.has(message.idempotencyKey)).length === 2, 'completed outbox replay duplicated mail');
+    } else {
+      throw new Error('agreement mail rehearsal requires configured loopback sink and scratch cron secret');
+    }
     // Private night-out planning uses the same real approved-show read as the
     // map; never changes RSVP/attendance counts or purchases a ticket.
     const venueBefore = await prisma.profile.findUniqueOrThrow({ where: { id: venueProfile.id }, select: { latitude: true, longitude: true, discoverable: true } });

@@ -3099,5 +3099,14 @@
   "nightOut.map": "Apri mappa",
   "nightOut.calendar": "File calendario",
   "nightOut.remove": "Rimuovi",
-  "nightOut.calendarHelp": "Apri il file calendario sul telefono per aggiungere il concerto. Controlla eventuali modifiche prima di partire."
+  "nightOut.calendarHelp": "Apri il file calendario sul telefono per aggiungere il concerto. Controlla eventuali modifiche prima di partire.",
+  "agreementDelivery.history": "Accordi firmati",
+  "agreementDelivery.superseded": "Sostituito da un’offerta aggiornata",
+  "agreementDelivery.historical": "Copia storica; consegna non registrata",
+  "agreementDelivery.review": "Alcune copie richiedono una verifica della consegna. Download disponibile.",
+  "agreementDelivery.accepted": "Il provider ha accettato tutte le copie; ricezione non confermata.",
+  "agreementDelivery.queued": "Copie complete in coda per invio separato.",
+  "agreementDelivery.exactText": "Testo firmato esatto (UTF-8)",
+  "agreementDelivery.pdfReading": "Copia PDF di lettura",
+  "agreementDelivery.copyDisclosure": "Dopo entrambe le firme, l’accordo sarà messo in coda per invio separato agli indirizzi verificati dei firmatari e a iHYPE."
 }

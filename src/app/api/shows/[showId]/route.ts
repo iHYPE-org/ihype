@@ -161,7 +161,8 @@ export async function PATCH(
        (one created before the agreement, or unticketed) edits as before. */
     const termsChanged =
       (body.title !== undefined && body.title !== show.title) ||
-      (body.startsAt !== undefined && new Date(body.startsAt).getTime() !== show.startsAt.getTime());
+      (body.startsAt !== undefined && new Date(body.startsAt).getTime() !== show.startsAt.getTime()) ||
+      (body.timeZone !== undefined && show.timeZone === null);
     if (termsChanged) {
       const [liveAgreements, soldOrders] = await Promise.all([
         db.showSplitAgreement.count({ where: { showId: show.id, supersededAt: null } }),
@@ -178,7 +179,7 @@ export async function PATCH(
       }
     }
 
-    const updated = await db.show.update({
+    const edit = {
       where: { id: show.id },
       data: {
         ...(body.title !== undefined && { title: body.title }),
@@ -189,18 +190,34 @@ export async function PATCH(
         ...(body.timeZone !== undefined && show.timeZone === null && { timeZone: body.timeZone }),
       },
       select: { id: true, slug: true, status: true },
-    });
-
+    } as const;
+    let saved: { updated: { id: string; slug: string; status: string }; reset: number } | null;
     if (termsChanged) {
       const now = new Date();
-      const reset = await db.$transaction(async (tx) => {
-        await tx.showSplitAgreement.updateMany({ where: { showId: show.id, supersededAt: null }, data: { supersededAt: now } });
-        const slots = await tx.showLineupSlot.updateMany({
-          where: { showId: show.id },
-          data: { status: 'PENDING', respondedAt: null, agreementHash: null, venueSignedAt: null },
-        });
-        return slots.count;
-      });
+      try {
+        saved = await db.$transaction(async (tx) => {
+          const [liveAgreements, captured] = await Promise.all([
+            tx.showSplitAgreement.count({ where: { showId: show.id, supersededAt: null } }),
+            tx.ticketOrder.count({ where: { showId: show.id, status: 'CAPTURED' } }),
+          ]);
+          if (liveAgreements > 0 && captured > 0) return null;
+          // A changed term and its invalidated signatures must commit together.
+          const updated = await tx.show.update(edit);
+          await tx.showSplitAgreement.updateMany({ where: { showId: show.id, supersededAt: null }, data: { supersededAt: now } });
+          const slots = await tx.showLineupSlot.updateMany({
+            where: { showId: show.id },
+            data: { status: 'PENDING', respondedAt: null, agreementHash: null, agreementText: null, venueConsentAt: null, venueSignerUserId: null, venueSignerName: null, venueSignedAt: null, venueSignerIp: null, venueSignerDevice: null },
+          });
+          return { updated, reset: slots.count };
+        }, { isolationLevel: 'Serializable' });
+      } catch (error) {
+        if ((error as { code?: unknown })?.code !== 'P2034') throw error;
+        saved = null;
+      }
+      if (!saved) return NextResponse.json({ error: 'The show or its tickets changed. Review the current agreement before editing.', code: 'AGREEMENT_CHANGED' }, { status: 409 });
+    } else saved = { updated: await db.show.update(edit), reset: 0 };
+    const { updated, reset } = saved;
+    if (termsChanged) {
       const venueOwnerId = show.venueProfile?.ownerId;
       if (reset > 0 && venueOwnerId) {
         await notifyUser(venueOwnerId, {
