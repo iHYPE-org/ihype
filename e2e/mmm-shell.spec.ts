@@ -483,8 +483,8 @@ test.describe('Music · Map · Me shell', () => {
     await page.setViewportSize({ width: 393, height: 600 });
     await page.goto('/app/music/discover');
     const section = page.getByRole('button', { name: /Sections in MUSIC: Discover/i });
-    const search = page.getByRole('button', { name: 'Search artists, tracks, venues, cities and playlists' });
-    const field = page.getByRole('searchbox', { name: 'Search artists, tracks, venues, cities and playlists' });
+    const search = page.getByRole('button', { name: 'Search artists, tracks, venues, events, cities and playlists' });
+    const field = page.getByRole('searchbox', { name: 'Search artists, tracks, venues, events, cities and playlists' });
     await expect(search).toBeVisible();
     await expect(field).toHaveCount(0);
     const sectionBox = await section.boundingBox(), searchBox = await search.boundingBox();
@@ -497,10 +497,12 @@ test.describe('Music · Map · Me shell', () => {
     await expect(field).toBeFocused();
     await field.fill('Portland');
     await page.keyboard.press('Tab');
-    await expect(page.getByRole('button', { name: 'Everything', exact: true })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Clear search', exact: true })).toBeFocused();
     await page.keyboard.press('Tab');
-    await page.keyboard.press('Enter');
-    await expect(page.getByRole('button', { name: 'Artists', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    const filter = page.getByRole('combobox', { name: 'Filter results' });
+    await expect(filter).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(filter).toHaveValue('artists');
     await page.keyboard.press('Escape');
     await expect(search).toBeFocused();
     await expect(field).toHaveCount(0);
@@ -2256,20 +2258,18 @@ test.describe('ME with a real profile', () => {
      Asserting ONE visible card first is both the settle and a real check: a
      genuine double render is two cards and fails here, so the `.first()` below
      can no longer absorb one. */
-  test('the HYPE link card renders and states that sharing needs no role', async ({ page }) => {
+  test('the HYPE link card explains its referral purpose without opening details', async ({ page }) => {
     await page.goto('/app/me');
     await expect(page.locator('.mmm-me-section:visible')).toHaveCount(1);
-    /* Same streaming anchor. The count assertion is also the genuine-double
-       -render guard this test's own preamble asks for, so it replaces nothing. */
-    await expect(page.locator('.mmm-hype-link')).toHaveCount(1);
-    await expect(page.locator('.mmm-hype-link')).toBeVisible();
-    /* The claim moved behind a disclosure when the card was made compact
-       (2026-09-03) — it sits above every ME panel, so its resting height is a
-       tax on all of them. The LINK stays visible; only the explanation folds.
-       Asserting it after opening keeps the claim pinned without pinning the
-       340px card back into place. */
-    await page.getByRole('group').filter({ hasText: 'How this works' }).locator('summary').first().click();
-    await expect(page.getByText(/Sharing needs no role and no signup/i).first()).toBeVisible();
+    const card = page.locator('.mmm-hype-link:visible');
+    await expect(card).toHaveCount(1);
+    await expect(card.getByRole('heading', { name: 'Your HYPE link' })).toBeVisible();
+    await expect(card.getByText('Invite friends to iHYPE. Eligible signups can earn you HYPE and eligible ticket referrals are credited to you, with no cash payout.')).toBeVisible();
+    const details = card.locator('details');
+    await expect(details).not.toHaveAttribute('open', '');
+    await details.locator('summary').click();
+    await expect(card.getByText(/Referral attribution can last up to 30 days in the same browser/)).toBeVisible();
+    await expect(card.getByText(/This is not a playlist or a show-specific link/)).toBeVisible();
   });
 
   // The fan page creator was removed; Artist and Venue keep theirs. The role

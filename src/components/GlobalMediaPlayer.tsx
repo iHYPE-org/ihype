@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -20,6 +21,8 @@ import { observeConfirmedAdPlayback, isAdvertisingTrack } from '@/lib/confirmed-
 import { resolvePlaybackFailure } from '@/lib/player-recovery';
 import { TrackLyrics } from '@/components/TrackLyrics';
 import { resolvePlaybackGain } from '@/lib/track-gain';
+import { appendRadioPage, continuationUrl, readRadioSource, type RadioSource } from '@/lib/radio-source';
+import { toQueue, localStationQueue, type PlayableRow } from '@/lib/mmm-play';
 import { PLAYER_NAVIGATION_RESCUE_EVENT, PLAYER_NAVIGATION_RESCUE_KEY, PLAYER_NAVIGATION_RECOVERY_MAX_AGE_MS, matchesPlayerNavigationRecovery, recoverySeek, type PlayerNavigationRecovery } from '@/lib/player-navigation-recovery';
 
 /* Loaded only when the public pages' player sheet opens (2026-09-24, DESIGN_SYNC
@@ -60,6 +63,7 @@ export type MediaTrack = {
   /** True peak in dBTP. Absent means the track is never boosted — see
    *  resolvePlaybackGain: guessing at headroom is how a boost clips. */
   truePeakDbtp?: number | null;
+  radioSource?: RadioSource;
 };
 
 export type RepeatMode = 'off' | 'one' | 'all';
@@ -141,8 +145,8 @@ type PersistedPlayerState = {
 const STORAGE_KEY = 'ihype-global-media-player';
 const DEFAULT_PLAYBACK_GAIN = 0.85;
 
-function persistableTrack({ id, title, artistName, url, mediaId, artistProfileSlug, loudnessLufs, truePeakDbtp }: MediaTrack): MediaTrack {
-  return { id, title, artistName, url, mediaId, artistProfileSlug, loudnessLufs, truePeakDbtp };
+function persistableTrack({ id, title, artistName, url, mediaId, artistProfileSlug, loudnessLufs, truePeakDbtp, radioSource }: MediaTrack): MediaTrack {
+  return { id, title, artistName, url, mediaId, artistProfileSlug, loudnessLufs, truePeakDbtp, radioSource: readRadioSource(radioSource) };
 }
 
 function persistableQueue(queue: MediaTrack[], track: MediaTrack | null) {
@@ -212,7 +216,8 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
          allowed to be missing; playback is not. */
   const audioGraphRef = useRef<{ context: AudioContext; gain: GainNode } | null>(null);
   const graphUnavailableRef = useRef(false);
-  const autoplayFetchingRef = useRef(false);
+  const autoplayFetchingRef = useRef<AbortController | null>(null);
+  const cancelRadioExtension = useCallback(() => { autoplayFetchingRef.current?.abort(); autoplayFetchingRef.current = null; }, []);
 
   const [queue, setQueue] = useState<MediaTrack[]>([]);
   const [currentIndex, setCurrentIndex] = useState(-1);
@@ -233,21 +238,27 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
   const sleepEndTimeRef = useRef<number | null>(null);
 
   const toggleMute = useCallback(() => setIsMuted(muted => !muted), []);
+  // Pending extension belongs to the exact selected queue, track, and
+  // member. Navigation alone preserves them; a new selection or logout does not.
+  useLayoutEffect(() => cancelRadioExtension, [currentTrack, queue, memberId, memberSessionStatus, isAutoplay, repeatMode, cancelRadioExtension]);
   const togglePlayback = useCallback(() => {
+    cancelRadioExtension();
     if (currentTrack) setIsPlaying(playing => !playing);
-  }, [currentTrack]);
+  }, [currentTrack, cancelRadioExtension]);
 
   // ── Keyboard shortcuts ─────────────────────────────────────────────────────
   usePlayerKeyboard(audioRef, {
     togglePlayPause: togglePlayback,
     skipNext: useCallback(() => {
+      cancelRadioExtension();
       setQueue(prev => { setCurrentIndex(ci => { const n = ci >= 0 && ci < prev.length - 1 ? ci + 1 : ci; if (n !== ci) { setCurrentTrack(prev[n] ?? null); setIsPlaying(true); } return n; }); return prev; });
-    }, []),
+    }, [cancelRadioExtension]),
     skipPrevious: useCallback(() => {
+      cancelRadioExtension();
       setQueue(prev => { setCurrentIndex(ci => { const p = ci > 0 ? ci - 1 : ci; if (p !== ci) { setCurrentTrack(prev[p] ?? null); setIsPlaying(true); } return p; }); return prev; });
-    }, []),
+    }, [cancelRadioExtension]),
     toggleMute,
-    setCurrentTime,
+    setCurrentTime: useCallback((time: number) => { cancelRadioExtension(); setCurrentTime(time); }, [cancelRadioExtension]),
   });
 
   // ── Restore persisted state ────────────────────────────────────────────────
@@ -385,13 +396,14 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
         setSleepMinutes(null);
         setSleepRemainingSeconds(null);
         sleepEndTimeRef.current = null;
+        cancelRadioExtension();
         setIsPlaying(false);
       } else {
         setSleepRemainingSeconds(remaining);
       }
     }, 1000);
     return () => clearInterval(interval);
-  }, [sleepMinutes]);
+  }, [sleepMinutes, cancelRadioExtension]);
 
   // ── Preload next track ─────────────────────────────────────────────────────
   useEffect(() => {
@@ -427,29 +439,34 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
           ]
         : [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
     });
-    navigator.mediaSession.setActionHandler('play', () => setIsPlaying(true));
-    navigator.mediaSession.setActionHandler('pause', () => setIsPlaying(false));
+    navigator.mediaSession.setActionHandler('play', () => { cancelRadioExtension(); setIsPlaying(true); });
+    navigator.mediaSession.setActionHandler('pause', () => { cancelRadioExtension(); setIsPlaying(false); });
     navigator.mediaSession.setActionHandler('previoustrack', () => {
+      cancelRadioExtension();
       const a = audioRef.current;
       if (a && a.currentTime > 4) { a.currentTime = 0; setCurrentTime(0); return; }
       setQueue(prev => { setCurrentIndex(ci => { const p = ci > 0 ? ci - 1 : ci; if (p !== ci) { setCurrentTrack(prev[p] ?? null); setIsPlaying(true); } return p; }); return prev; });
     });
     navigator.mediaSession.setActionHandler('nexttrack', () => {
+      cancelRadioExtension();
       setQueue(prev => { setCurrentIndex(ci => { const n = ci >= 0 && ci < prev.length - 1 ? ci + 1 : ci; if (n !== ci) { setCurrentTrack(prev[n] ?? null); setIsPlaying(true); } return n; }); return prev; });
     });
     navigator.mediaSession.setActionHandler('seekto', (d) => {
+      cancelRadioExtension();
       const a = audioRef.current;
       if (a && d.seekTime != null) { a.currentTime = d.seekTime; setCurrentTime(d.seekTime); }
     });
     navigator.mediaSession.setActionHandler('seekforward', (d) => {
+      cancelRadioExtension();
       const a = audioRef.current;
       if (a) { a.currentTime = Math.min(a.duration || 0, a.currentTime + (d.seekOffset ?? 10)); setCurrentTime(a.currentTime); }
     });
     navigator.mediaSession.setActionHandler('seekbackward', (d) => {
+      cancelRadioExtension();
       const a = audioRef.current;
       if (a) { a.currentTime = Math.max(0, a.currentTime - (d.seekOffset ?? 10)); setCurrentTime(a.currentTime); }
     });
-  }, [currentTrack, dataSaving, t]);
+  }, [currentTrack, dataSaving, t, cancelRadioExtension]);
 
   // ── Track history ──────────────────────────────────────────────────────────
   useEffect(() => {
@@ -462,41 +479,54 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
   }, [currentTrack]);
 
   // ── Autoplay radio fetch ───────────────────────────────────────────────────
-  function fetchRadioTracks(existingQueue: MediaTrack[], afterIndex: number) {
+  function fetchRadioTracks(existingQueue: MediaTrack[], source: RadioSource | undefined) {
     if (autoplayFetchingRef.current) return;
-    autoplayFetchingRef.current = true;
-    const excludeIds = existingQueue.map(t => t.mediaId).filter(Boolean).join(',');
-    void fetch(`/api/radio?exclude=${encodeURIComponent(excludeIds)}`)
-      .then(r => r.json())
-      .then(data => {
-        const radioTracks: MediaTrack[] = (data.tracks ?? []).map((t: {
-          hexId: string; title: string; notes: string | null;
-          url: string; artistName: string; artistSlug: string; artworkUrl: string | null;
-        }) => ({
-          /* The hexId, as every other surface names a queue entry — a `radio-`
-             prefix here made the same track a different entry from its station
-             row (never "current" there) and, through the heart, a different
-             favourite (row 437). */
-          id: t.hexId,
-          title: t.title,
-          artistName: t.artistName,
-          url: t.url,
-          mediaId: t.hexId,
-          artistProfileSlug: t.artistSlug,
-          notes: t.notes,
-          artworkUrl: t.artworkUrl,
-          shareUrl: `/artists/${t.artistSlug}`
-        }));
-        if (radioTracks.length > 0) {
-          setQueue(q => [...q, ...radioTracks.filter(rt => !q.some(qt => qt.id === rt.id))]);
-          // Auto-start the first radio track
-          setCurrentIndex(afterIndex + 1);
-          setCurrentTrack(radioTracks[0] ?? null);
-          setIsPlaying(true);
+    const excludeIds = [...new Set(existingQueue.flatMap(track => track.mediaId ? [track.mediaId] : []))];
+    const origin = readRadioSource(source);
+    if (source && !origin) return;
+    const url = continuationUrl(origin, excludeIds);
+    if (!url) {
+      if (origin) setPlaybackError(t('radioContinue.finished', 'Radio queue finished.'));
+      return;
+    }
+    const controller = new AbortController();
+    autoplayFetchingRef.current = controller;
+    const timer = setTimeout(() => controller.abort(), 15000);
+    void fetch(url, { cache: 'no-store', signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) throw new Error('Radio unavailable');
+        const payload = await response.json();
+        if (controller.signal.aborted || autoplayFetchingRef.current !== controller) return;
+        let page: MediaTrack[];
+        if (origin) {
+          page = localStationQueue(payload);
+          if (page.some(track => track.radioSource?.kind !== origin.kind || track.radioSource.slug !== origin.slug)) throw new Error('Radio source changed');
+        } else {
+          // Ordinary direct/playlist playback retains its existing general
+          // autoplay preference. This is not an explicit ad-supported rotation.
+          if (!Array.isArray(payload.tracks)) throw new Error('Invalid radio response');
+          page = toQueue(payload.tracks.filter((row: PlayableRow) => !row.adClipId)).map(track => {
+            const row = payload.tracks.find((item: PlayableRow) => item.hexId === track.mediaId);
+            return { ...track, notes: typeof row?.notes === 'string' ? row.notes : null, shareUrl: track.artistProfileSlug ? `/artists/${track.artistProfileSlug}` : null, radioSource: undefined };
+          });
         }
+        const extension = appendRadioPage(existingQueue, page);
+        if (!extension.length) {
+          if (origin) setPlaybackError(t('radioContinue.finished', 'Radio queue finished.'));
+          return;
+        }
+        setQueue([...existingQueue, ...extension]);
+        setCurrentIndex(existingQueue.length);
+        setCurrentTrack(extension[0]);
+        setIsPlaying(true);
       })
-      .catch(() => {})
-      .finally(() => { autoplayFetchingRef.current = false; });
+      .catch(() => {
+        if (origin && autoplayFetchingRef.current === controller) setPlaybackError(t('radioContinue.failed', 'Radio could not continue.'));
+      })
+      .finally(() => {
+        clearTimeout(timer);
+        if (autoplayFetchingRef.current === controller) autoplayFetchingRef.current = null;
+      });
   }
 
   // ── Audio event listeners ──────────────────────────────────────────────────
@@ -542,7 +572,7 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
           return 0;
         }
         // Queue exhausted — fetch radio tracks if autoplay is on
-        if (isAutoplay) fetchRadioTracks(queue, index);
+        if (isAutoplay) fetchRadioTracks(queue, currentTrack?.radioSource);
         return index;
       });
     };
@@ -760,6 +790,7 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
 
   // ── Actions ────────────────────────────────────────────────────────────────
   const playTrack = useCallback((track: MediaTrack, nextQueue?: MediaTrack[]) => {
+    cancelRadioExtension();
     setQueue(prev => {
       const resolved = nextQueue ?? prev;
       if (nextQueue) originalQueueRef.current = nextQueue;
@@ -769,9 +800,10 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
       setIsPlaying(true);
       return resolved;
     });
-  }, []);
+  }, [cancelRadioExtension]);
 
   const playNext = useCallback(() => {
+    cancelRadioExtension();
     setQueue(prev => {
       setCurrentIndex(ci => {
         const next = ci >= 0 && ci < prev.length - 1 ? ci + 1 : ci;
@@ -780,9 +812,10 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
       });
       return prev;
     });
-  }, []);
+  }, [cancelRadioExtension]);
 
   const playPrevious = useCallback(() => {
+    cancelRadioExtension();
     const audio = audioRef.current;
     if (audio && audio.currentTime > 4) { audio.currentTime = 0; setCurrentTime(0); return; }
     setQueue(prev => {
@@ -793,33 +826,38 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
       });
       return prev;
     });
-  }, []);
+  }, [cancelRadioExtension]);
 
   const seekTo = useCallback((time: number) => {
+    cancelRadioExtension();
     const a = audioRef.current;
     if (!a || !Number.isFinite(time)) return;
     a.currentTime = time;
     setCurrentTime(time);
-  }, []);
+  }, [cancelRadioExtension]);
 
   const addToQueue = useCallback((track: MediaTrack) => {
+    cancelRadioExtension();
     setQueue(prev => prev.some(t => t.id === track.id) ? prev : [...prev, track]);
-  }, []);
+  }, [cancelRadioExtension]);
 
   const removeFromQueue = useCallback((id: string) => {
+    cancelRadioExtension();
     setQueue(prev => {
       const idx = prev.findIndex(t => t.id === id);
       if (idx < 0) return prev;
       if (idx < currentIndex) setCurrentIndex(ci => ci - 1);
       return prev.filter(t => t.id !== id);
     });
-  }, [currentIndex]);
+  }, [currentIndex, cancelRadioExtension]);
 
   const cycleRepeat = useCallback(() => {
+    cancelRadioExtension();
     setRepeatModeState(m => m === 'off' ? 'all' : m === 'all' ? 'one' : 'off');
-  }, []);
+  }, [cancelRadioExtension]);
 
   const toggleShuffle = useCallback(() => {
+    cancelRadioExtension();
     setIsShuffle(prev => {
       const next = !prev;
       setCurrentIndex(ci => {
@@ -838,7 +876,7 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
       });
       return next;
     });
-  }, []);
+  }, [cancelRadioExtension]);
 
   const cycleSpeed = useCallback(() => {
     setPlaybackRateState(prev => {
@@ -850,7 +888,7 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const toggleAutoplay = useCallback(() => setIsAutoplay(v => !v), []);
+  const toggleAutoplay = useCallback(() => { cancelRadioExtension(); setIsAutoplay(v => !v); }, [cancelRadioExtension]);
 
   const cycleSleepTimer = useCallback(() => {
     setSleepMinutes(prev => {

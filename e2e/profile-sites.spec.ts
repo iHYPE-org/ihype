@@ -865,3 +865,181 @@ test('public sharing opens the real published site, exact released track and app
     await db.$disconnect();
   }
 });
+
+test('visitor deliberately plays a cleared public track, then joins to choose HYPE or save the show', async ({ browser, context }) => {
+  test.setTimeout(120_000);
+  const base = new URL(process.env.PLAYWRIGHT_BASE_URL ?? 'http://invalid.invalid');
+  const scratch = new URL(process.env.E2E_WORKERD_DATABASE_URL ?? 'postgresql://invalid.invalid');
+  const loopback = new Set(['localhost', '127.0.0.1', '[::1]']);
+  expect(base.protocol).toBe('http:');
+  expect(loopback.has(base.hostname) && loopback.has(scratch.hostname)).toBe(true);
+  expect(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY).toBe('1x00000000000000000000AA');
+  for (const name of ['STRIPE_SECRET_KEY', 'STRIPE_TEST_SECRET_KEY', 'RESEND_API_KEY', 'MUX_TOKEN_ID', 'MUX_TOKEN_SECRET', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'ACRCLOUD_ACCESS_KEY', 'OPENAI_API_KEY']) {
+    expect(Boolean(process.env[name]), 'Provider credential must be absent: ' + name).toBe(false);
+  }
+  const owner = await applySessionCookie(context, 'e2e-public-listen-owner-' + RUN + '@example.test', { profiles: [
+    { type: 'ARTIST', name: 'Public Listen Scratch Artist', verified: true }, { type: 'VENUE', name: 'Public Listen Scratch Venue', verified: true },
+  ] });
+  const hidden = await applySessionCookie(context, 'e2e-public-listen-hidden-' + RUN + '@example.test', { profiles: [{ type: 'ARTIST', name: 'Unverified private listen fixture' }] });
+  const artist = owner.profiles.find(p => p.type === 'ARTIST')!;
+  const venue = owner.profiles.find(p => p.type === 'VENUE')!;
+  const site = { ...newProfileSite('ARTIST'), published: true };
+  const venueSite = { ...newProfileSite('VENUE'), published: true };
+  const pureHex = (key: string) => '0x' + createHash('sha256').update('listen-first-' + key + RUN).digest('hex').slice(0, 32);
+  const liveHex = pureHex('live'), heldHex = pureHex('held'), futureHex = pureHex('future'), unverifiedHex = pureHex('unverified');
+  const bytes = readFileSync('public/audio/samples/signal-chime.wav');
+  const trackTitle = 'Public Listening QA chime ' + RUN;
+  const showTitle = 'Public Listening QA Show ' + RUN;
+  const showSlug = 'public-listening-qa-show-' + RUN;
+  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+  const guest = await browser.newContext({ baseURL: base.origin, viewport: { width: 393, height: 600 } });
+  try {
+    await db.profile.update({ where: { id: artist.id }, data: { discoverable: true, siteConfig: site } });
+    await db.profile.update({ where: { id: venue.id }, data: { discoverable: true, siteConfig: venueSite, city: 'Example City', latitude: 43.5, longitude: -70.2 } });
+    await db.profile.update({ where: { id: hidden.profiles[0].id }, data: { discoverable: true, siteConfig: site } });
+    const media = { originalFileName: 'signal-chime.wav', mimeType: 'audio/wav', fileSizeBytes: bytes.length, fileDataBase64: bytes.toString('base64') };
+    await db.artistMediaAsset.createMany({ data: [
+      { ...media, hexId: liveHex, profileId: artist.id, title: trackTitle, isPublished: true },
+      { ...media, hexId: heldHex, profileId: artist.id, title: 'Private held audio ' + RUN, isPublished: false },
+      { ...media, hexId: futureHex, profileId: artist.id, title: 'Private scheduled audio ' + RUN, isPublished: true, publishAt: new Date(Date.now() + 86400000) },
+      { ...media, hexId: unverifiedHex, profileId: hidden.profiles[0].id, title: 'Private unverified audio ' + RUN, isPublished: true },
+    ] });
+    const scheduled = { creatorId: owner.user.id, venueProfileId: venue.id, headlinerProfileId: artist.id, startsAt: new Date(Date.now() + 1800000), timeZone: 'America/New_York', isTicketed: false, tags: [] };
+    const show = await db.show.create({ data: { ...scheduled, slug: showSlug, title: showTitle, status: 'SCHEDULED', moderationStatus: 'APPROVED' } });
+    await db.show.createMany({ data: [
+      { ...scheduled, slug: showSlug + '-held', title: 'Private held show ' + RUN, status: 'SCHEDULED', moderationStatus: 'PENDING' },
+      { ...scheduled, slug: showSlug + '-draft', title: 'Private draft show ' + RUN, status: 'DRAFT', moderationStatus: 'APPROVED' },
+      { ...scheduled, slug: showSlug + '-cancel', title: 'Private canceled show ' + RUN, status: 'CANCELED', moderationStatus: 'APPROVED', canceledAt: new Date() },
+    ] });
+
+    await guest.addInitScript(() => localStorage.setItem('ihype_cookie_consent', 'accepted'));
+    // No live assets, payments, mail or production account in this rehearsal.
+    await guest.route('**/*', route => {
+      const url = new URL(route.request().url());
+      return url.origin === base.origin || url.origin === 'https://challenges.cloudflare.com' ? route.continue() : route.abort();
+    });
+    const page = await guest.newPage();
+    const mediaRequests: string[] = [];
+    page.on('request', req => { if (new URL(req.url()).pathname.startsWith('/api/public-media/')) mediaRequests.push(req.url()); });
+    await page.goto('/');
+    await page.getByRole('link', { name: 'Listen before joining' }).click();
+    await expect(page).toHaveURL(/\/listen-first$/);
+    await expect(page.getByRole('heading', { name: 'Listen before joining' })).toBeVisible();
+    const track = page.locator('.public-listen-tracks li').filter({ hasText: trackTitle });
+    await expect(track).toBeVisible();
+    await expect(page.getByText('Private held audio ' + RUN)).toHaveCount(0);
+    await expect(page.getByText('Private scheduled audio ' + RUN)).toHaveCount(0);
+    await expect(page.getByText('Private unverified audio ' + RUN)).toHaveCount(0);
+    await expect(page.getByText('Private held show ' + RUN)).toHaveCount(0);
+    await expect(page.getByText('Private draft show ' + RUN)).toHaveCount(0);
+    await expect(page.getByText('Private canceled show ' + RUN)).toHaveCount(0);
+    const showCard = page.locator('.public-listen-shows li').filter({ hasText: showTitle });
+    await expect(showCard).toBeVisible();
+    const saveLink = showCard.getByRole('link', { name: 'Join to save show' });
+    expect(new URL(await saveLink.getAttribute('href') ?? '', base).searchParams.get('callbackUrl')).toBe('/app/shows/' + showSlug + '?from=listen#save-show');
+    await expect(page.locator('.public-listen-player audio')).not.toHaveAttribute('src', /.+/);
+    expect(mediaRequests).toHaveLength(0);
+    const play = track.getByRole('button', { name: 'Play ' + trackTitle + ' · ' + artist.name });
+    await expect(play).toBeEnabled();
+    const playBox = await play.boundingBox();
+    expect(playBox?.height).toBeGreaterThanOrEqual(44);
+    const streamed = page.waitForResponse(r => new URL(r.url()).pathname === '/api/public-media/' + liveHex);
+    await play.click();
+    const mediaResponse = await streamed;
+    expect([200, 206]).toContain(mediaResponse.status());
+    expect(mediaResponse.headers()['cache-control']).toContain('no-store');
+    const audio = page.locator('.public-listen-player audio');
+    await expect.poll(() => audio.evaluate(el => (el as HTMLAudioElement).currentTime > 0)).toBe(true);
+    await expect.poll(() => audio.evaluate(el => (el as HTMLAudioElement).ended)).toBe(true);
+    expect(mediaRequests.every(url => new URL(url).pathname === '/api/public-media/' + liveHex)).toBe(true);
+    const legacyTrack = (hex: string) => '/api/public-media/' + hex;
+    const strictTrack = (hex: string) => legacyTrack(hex) + '?source=listen';
+    for (const hex of [heldHex, futureHex, unverifiedHex]) {
+      expect((await guest.request.get(strictTrack(hex))).status()).toBe(404);
+      expect((await guest.request.get(legacyTrack(hex))).status()).toBe(404);
+      expect((await guest.request.get('/embed/' + hex)).status()).toBe(404);
+    }
+    // The independent published-track embed intentionally still works without
+    // a published microsite. No visitor catalog access is implied by that.
+    await db.profile.update({ where: { id: artist.id }, data: { siteConfig: { ...site, published: false } } });
+    expect((await guest.request.get(strictTrack(liveHex), { headers: { Range: 'bytes=0-15' } })).status()).toBe(404);
+    const legacy = await guest.request.get(legacyTrack(liveHex), { headers: { Range: 'bytes=0-15' } });
+    expect(legacy.status()).toBe(206);
+    expect(legacy.headers()['cache-control']).toContain('no-store');
+    const embed = await guest.request.get('/embed/' + liveHex);
+    expect(embed.status()).toBe(200);
+    expect(embed.headers()['cache-control']).toContain('no-store');
+    expect(await embed.text()).toContain(trackTitle);
+    const artistHex = (await db.profile.findUniqueOrThrow({ where: { id: artist.id }, select: { hexId: true } })).hexId;
+    const profileEmbed = await guest.request.get('/embed/' + artistHex);
+    expect(profileEmbed.status()).toBe(200);
+    expect(await profileEmbed.text()).toContain(trackTitle);
+    // Revoking the public artist itself must also revoke legacy bytes and
+    // embed metadata even when the visitor already knows the exact media ID.
+    await db.profile.update({ where: { id: artist.id }, data: { discoverable: false } });
+    for (const path of [strictTrack(liveHex), legacyTrack(liveHex), '/embed/' + liveHex, '/embed/' + artistHex]) {
+      expect((await guest.request.get(path)).status()).toBe(404);
+    }
+    await db.profile.update({ where: { id: artist.id }, data: { siteConfig: site, discoverable: true } });
+    // Existing editor ownership, not a permissive public URL, is the private
+    // preview authorization. The hidden fixture owner holds this context's
+    // scratch session while the visitor remains signed out.
+    const previewPage = await context.newPage();
+    await previewPage.goto('/site/' + hidden.profiles[0].slug + '?preview=draft&embedded=1');
+    await expect(previewPage.locator('#main-content #music audio[src="/api/media/' + unverifiedHex + '"]')).toHaveCount(1);
+    const ownerPreview = await context.request.get('/api/media/' + unverifiedHex, { headers: { Range: 'bytes=0-15' } });
+    expect(ownerPreview.status()).toBe(206);
+    expect(ownerPreview.headers()['cache-control']).toContain('no-store');
+    expect((await guest.request.get('/api/media/' + unverifiedHex)).status()).toBe(401);
+    await previewPage.close();
+    const range = await guest.request.get(strictTrack(liveHex), { headers: { Range: 'bytes=0-15' } });
+    expect(range.status()).toBe(206);
+    expect(range.headers()['content-range']).toBe('bytes 0-15/' + bytes.length);
+    await page.goto('/listen-first?track=' + liveHex);
+    await expect(page.locator('.public-listen-tracks li').first()).toContainText(trackTitle);
+    await expect(page.locator('.public-listen-player audio')).not.toHaveAttribute('src', /.+/);
+    await page.setViewportSize({ width: 320, height: 600 });
+    await page.evaluate(() => document.documentElement.style.fontSize = '125%');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
+    await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
+    await page.setViewportSize({ width: 393, height: 600 });
+    const cdp = await guest.newCDPSession(page);
+    await cdp.send('WebAuthn.enable');
+    const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: {
+      protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true,
+    } });
+    try {
+      const joinLink = track.getByRole('link', { name: 'Join to HYPE & follow' });
+      const artistDestination = '/app/artists/' + artist.slug;
+      await expect(joinLink).toHaveAttribute('href', '/register?callbackUrl=' + encodeURIComponent(artistDestination));
+      await joinLink.click();
+      // Next Link starts a client transition; clicking is not proof that the
+      // URL has committed. Wait for the exact actual read-only destination.
+      await expect(page).toHaveURL(url => url.pathname === '/register' && url.searchParams.get('callbackUrl') === artistDestination);
+      await page.getByRole('tab', { name: /^Passkey/ }).click();
+      await page.getByRole('checkbox', { name: /13 years/ }).check();
+      await expect(page.locator('input[name="cf-turnstile-response"]')).toHaveValue(/.+/, { timeout: 25_000 });
+      const registered = page.waitForResponse(r => new URL(r.url()).pathname === '/api/register' && r.request().method() === 'POST');
+      const verified = page.waitForResponse(r => new URL(r.url()).pathname === '/api/auth/passkey/register-first' && r.request().method() === 'POST');
+      await page.getByRole('button', { name: 'Create account with passkey' }).click();
+      const registration = await registered;
+      expect(registration.ok()).toBe(true);
+      const newId: string = (await registration.json()).id;
+      expect((await verified).ok()).toBe(true);
+      await expect(page).toHaveURL(new RegExp('/app/artists/' + artist.slug + '$'), { timeout: 20_000 });
+      expect((await (await page.request.get('/api/auth/session')).json()).user.id).toBe(newId);
+      expect(await db.profileHypeEvent.count({ where: { userId: newId } })).toBe(0);
+      expect(await db.follow.count({ where: { followerId: newId } })).toBe(0);
+      expect(await db.savedShow.count({ where: { userId: newId } })).toBe(0);
+      // The show return is a read-only destination: no implicit save. The
+      // same existing private NightOut action runs only after explicit tap.
+      await page.goto('/app/shows/' + showSlug + '?from=listen#save-show');
+      const save = page.locator('#save-show').getByRole('button', { name: 'Save show' });
+      await expect(save).toBeEnabled();
+      expect(await db.savedShow.count({ where: { userId: newId } })).toBe(0);
+      await save.click();
+      await expect(page.locator('#save-show').getByRole('button', { name: 'Saved' })).toBeVisible();
+      expect(await db.savedShow.count({ where: { userId: newId, showId: show.id } })).toBe(1);
+    } finally { await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId }); }
+  } finally { await guest.close(); await db.$disconnect(); }
+});

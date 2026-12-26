@@ -115,7 +115,7 @@ const DEFAULT_TEST_SHARDS = [
   // the two above — these write member state, and a fresh workerd keeps the
   // shard clear of the per-request PrismaClient growth.
   ['e2e/engagement-flows.spec.ts'],
-  ['e2e/local-scene.spec.ts'],
+  ['e2e/local-scene.spec.ts', 'e2e/artist-radio.spec.ts'],
   ['e2e/auth.spec.ts', 'e2e/passkey.spec.ts'],
   ['e2e/mmm-shell.spec.ts'],
   ['e2e/data-saving-playback.spec.ts'],
@@ -124,7 +124,7 @@ const DEFAULT_TEST_SHARDS = [
   ['e2e/signed-in-header.spec.ts'],
   ['e2e/mobile-member-audit.spec.ts'],
   ['e2e/ticket-transfer.spec.ts', 'e2e/offline-ticket.spec.ts'],
-  ['e2e/mmm-panes.spec.ts'],
+  ['e2e/mmm-panes.spec.ts', 'e2e/profile-referral-nav.spec.ts'],
   // The quick-start guide (row 526): the one dialog a new member sees first.
   ['e2e/getting-started.spec.ts'],
   ['e2e/responsive.spec.ts'],

@@ -264,7 +264,10 @@ describe('public media listings share one release rule', () => {
     'src/app/api/media-listens/route.ts',
     'src/app/api/profile/[slug]/route.ts',
     'src/app/api/public-media/[hexId]/route.ts',
+    'src/app/embed/[hexId]/route.ts',
+    'src/lib/public-listen.ts',
     'src/app/api/radio/route.ts',
+    'src/app/api/radio/artist/route.ts',
     'src/app/api/recommend/route.ts',
     'src/app/api/search/route.ts',
     'src/app/api/shows/[showId]/media/[hexId]/route.ts',
@@ -275,7 +278,7 @@ describe('public media listings share one release rule', () => {
     'src/app/api/stations/[slug]/tracks/route.ts',
   ];
 
-  const readsTheRule = (f: string) => /\b(releasedMediaWhere|stationWhere)\b/.test(code(f));
+  const readsTheRule = (f: string) => /\b(releasedMediaWhere|stationWhere|publicPlayableMediaWhere)\b/.test(code(f));
 
   it('reads releasedMediaWhere on every public listing', () => {
     const handRolled = publicListings.filter((f) => !readsTheRule(f));
@@ -285,6 +288,9 @@ describe('public media listings share one release rule', () => {
     ).toEqual([]);
   });
 
+  it('requires the public media helper to compose the canonical release rule', () => {
+    expect(code('src/lib/public-media-access.ts')).toMatch(/\breleasedMediaWhere\(now\)/);
+  });
   it('names only files that really list media', () => {
     // A stale entry would pass forever while guarding nothing.
     const notListings = publicListings.filter((f) => !/artistMediaAsset\.(findMany|findFirst)/.test(code(f)));

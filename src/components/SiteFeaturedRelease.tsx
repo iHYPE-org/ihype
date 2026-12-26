@@ -8,10 +8,11 @@ function clock(seconds: number) {
   return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 }
 
-export function SiteFeaturedRelease({ track, layout, date }: {
+export function SiteFeaturedRelease({ track, layout, date, privatePreview = false }: {
   track: { hexId: string; title: string; artworkUrl: string | null };
   layout: SiteConfig['moduleLayouts']['release'];
   date?: string;
+  privatePreview?: boolean;
 }) {
   const { t } = useI18n();
   const audio = useRef<HTMLAudioElement>(null);
@@ -45,7 +46,7 @@ export function SiteFeaturedRelease({ track, layout, date }: {
       <div className="ih-site-release-body">
         <strong>{track.title}</strong>
         {date && <small>{date}</small>}
-        <audio ref={audio} controls={!enhanced} preload="none" src={`/api/public-media/${track.hexId}`} aria-label={track.title}
+        <audio ref={audio} controls={!enhanced} preload="none" src={privatePreview ? `/api/media/${track.hexId}` : `/api/public-media/${track.hexId}`} aria-label={track.title}
           onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
           onLoadedMetadata={event => setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)}
           onDurationChange={event => setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)}

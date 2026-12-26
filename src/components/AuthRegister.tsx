@@ -5,6 +5,7 @@ import type { FormEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { startRegistration } from '@simplewebauthn/browser';
 import { postJson } from '@/lib/api-client';
+import { publicListenReturnPath } from '@/lib/public-listen-paths';
 import { resolvePostAuthRedirect, WELCOME_PATH } from '@/lib/auth-redirects';
 import {
   AuthCardShell,
@@ -30,12 +31,13 @@ type PasskeyRegistrationOptions = Parameters<typeof startRegistration>[0]['optio
  * so those callers keep type-checking rather than being silently rewritten.
  */
 export function RegisterScreen({
-  initialRef
+  initialRef, initialCallback
 }: {
   /** The inviting member's HYPE code from `?ref=`, sent with the signup so
    *  the referral is credited (row 513). */
   initialRef?: string;
   initialRole?: RoleOption;
+  initialCallback?: string;
 }) {
   const { t } = useI18n();
   const [authMethod, setAuthMethod] = useState<AuthMethod>('email');
@@ -120,7 +122,7 @@ export function RegisterScreen({
   }
 
   async function sendSignupMagicLink() {
-    await postJson('/api/auth/magic-link', { email: email.trim() });
+    await postJson('/api/auth/magic-link', { email: email.trim(), callbackUrl: publicListenReturnPath(initialCallback) });
     setStep('magic-link-sent');
     setStatus(t('authRegister.magicLinkSentStatus', 'Account created. Check your inbox for a one-tap sign-in link.'));
     trackSignupFunnel('login_magic_link_sent', { role, method: 'email', step: 'register', variant: signupVariant });
@@ -163,7 +165,7 @@ export function RegisterScreen({
     // redirect step, and it is the one moment it is worth showing. Requested
     // explicitly because `resolvePostAuthRedirect` now defaults to the map:
     // that default serves signing IN, and cannot tell the two apart on its own.
-    window.location.href = resolvePostAuthRedirect(verifyRes.redirect ?? WELCOME_PATH);
+    window.location.href = resolvePostAuthRedirect(publicListenReturnPath(initialCallback) ?? verifyRes.redirect ?? WELCOME_PATH);
   }
 
   async function createAccount(event: FormEvent<HTMLFormElement>) {
@@ -461,7 +463,7 @@ export function RegisterScreen({
       {status ? <p className="authcard-status">{status}</p> : null}
       {error ? <p className="authcard-status authcard-status-error">{error}</p> : null}
 
-      <p className="authcard-fine">{t('authRegister.alreadyHaveAccount', 'Already have an account?')} <Link href="/login">{t('authRegister.signInLink', 'Sign in')}</Link></p>
+      <p className="authcard-fine">{t('authRegister.alreadyHaveAccount', 'Already have an account?')} <Link href={initialCallback ? '/login?callbackUrl=' + encodeURIComponent(initialCallback) : '/login'}>{t('authRegister.signInLink', 'Sign in')}</Link></p>
     </AuthCardShell>
   );
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { log } from '@/lib/logger';
+import { publicListenReturnPath } from '@/lib/public-listen-paths';
 import { sendMagicLinkEmail } from '@/lib/magic-link';
 import { isAllowedAdminEmail } from '@/lib/admin-allowlist';
 import { consumeRateLimit } from '@/lib/rate-limit';
@@ -44,9 +45,11 @@ async function requestMagicLink(request: Request, onSent: (digest: string) => vo
     }
 
     let email: string;
+    let callbackUrl: string | undefined;
     try {
       const body = await request.json();
       email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+      callbackUrl = publicListenReturnPath(body.callbackUrl);
     } catch {
       return NextResponse.json({ error: 'Invalid request.' }, { status: 400 });
     }
@@ -81,7 +84,7 @@ async function requestMagicLink(request: Request, onSent: (digest: string) => vo
       return NextResponse.json({ ok: true });
     }
 
-    onSent(await sendMagicLinkEmail(user.id, email));
+    onSent(await sendMagicLinkEmail(user.id, email, callbackUrl));
 
     return NextResponse.json({ ok: true });
   } catch (error) {

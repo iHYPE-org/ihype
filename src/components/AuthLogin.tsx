@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { publicListenReturnPath } from '@/lib/public-listen-paths';
 import type { LoginLinkError } from '@/lib/login-link-error';
 import type { FormEvent } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -68,10 +69,12 @@ import { useI18n } from '@/components/I18nProvider';
 export function LoginScreen({
   initialIdentifier = '',
   justRegistered = false,
+  initialCallback,
   linkError,
 }: {
   initialIdentifier?: string;
   justRegistered?: boolean;
+  initialCallback?: string;
   linkError?: LoginLinkError;
 }) {
   const { t } = useI18n();
@@ -158,7 +161,7 @@ export function LoginScreen({
     // The user has chosen email, so stop offering the passkey dropdown.
     WebAuthnAbortService.cancelCeremony();
     try {
-      await postJson('/api/auth/magic-link', { email });
+      await postJson('/api/auth/magic-link', { email, callbackUrl: publicListenReturnPath(initialCallback) });
       setSent(true);
       trackSignupFunnel('login_magic_link_sent', { method: 'email', step: 'login' });
     } catch (err) {
@@ -238,7 +241,7 @@ export function LoginScreen({
 
       {error && <p className="authcard-status authcard-status-error">{error}</p>}
 
-      <p className="authcard-fine">{t('authLogin.newToIhype', 'New to iHYPE?')} <Link href="/register">{t('authLogin.createAccount', 'Create an account')}</Link></p>
+      <p className="authcard-fine">{t('authLogin.newToIhype', 'New to iHYPE?')} <Link href={initialCallback ? '/register?callbackUrl=' + encodeURIComponent(initialCallback) : '/register'}>{t('authLogin.createAccount', 'Create an account')}</Link></p>
     </AuthCardShell>
   );
 }
