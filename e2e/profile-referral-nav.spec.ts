@@ -208,7 +208,12 @@ test('legacy and canonical visitor profiles share the compact viewer header and 
     const headerBox = (await header.boundingBox())!;
     const titleBox = (await title.boundingBox())!;
     const artBox = (await header.locator('.mmm-profile-art').boundingBox())!;
-    expect(titleBox.x).toBeGreaterThanOrEqual(artBox.x + artBox.width);
+    // At 393 the compact identity is one row; a narrow enlarged-text title
+    // gets the full width on the next row instead of a 130px vertical sliver.
+    if (width === 320) {
+      expect(titleBox.y).toBeGreaterThanOrEqual(artBox.y + artBox.height);
+      expect(headerBox.height).toBeLessThanOrEqual(190);
+    } else expect(titleBox.x).toBeGreaterThanOrEqual(artBox.x + artBox.width);
     expect(titleBox.x + titleBox.width).toBeLessThanOrEqual(width);
     expect(headerBox.y - railBox.y - railBox.height).toBeLessThanOrEqual(24);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);

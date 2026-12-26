@@ -41,6 +41,10 @@ test('My Pages uses one profile rail, real selected tools, preserves edits and h
     });
     expect(geometry.width).toBeGreaterThanOrEqual(44);
     expect(geometry.height).toBeGreaterThanOrEqual(44);
+    if (width === 320 && expectedName.length > 24) {
+      expect(geometry.width).toBeGreaterThanOrEqual(width - 36);
+      expect(geometry.height).toBeLessThanOrEqual(100);
+    }
     expect(geometry.textOverflowX).toBeLessThanOrEqual(1);
     expect(geometry.textOverflowY).toBeLessThanOrEqual(1);
     for (const action of await identity.locator('button, a').all()) {

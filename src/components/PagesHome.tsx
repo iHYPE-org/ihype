@@ -503,13 +503,13 @@ export function PagesHome({
             <>
               {creatorWorkspace && selectedProfile ? (
                 <div className="creator-workspace">
-                  <div className="creator-workspace-identity">
+                  <div className="creator-workspace-identity" data-long-name={selectedProfile.name.length > 24}>
                     <CompactProfilePicker label={t('siteBuilder.chooseProfile', 'Choose profile')} value={selectedProfile.id} selectedLabel={selectedProfile.name}
                       options={myProfiles.map(p => ({ value: p.id, label: `${p.name} · ${typeLabel(p.type)}` }))} onChange={selectPage} />
                     <button type="button" title={t('pagesHome.newPage', '+ New page')} aria-label={t('pagesHome.newPage', '+ New page')} onClick={openCreator}>+</button>
                     <Link href={profileRoute(selectedProfile.type, selectedProfile.slug)} title={t('pagesHome.viewAsVisitor', 'View as visitor')} aria-label={t('pagesHome.viewAsVisitor', 'View as visitor')} onClick={event => { if (editorDirty && !window.confirm(t('pagesHome.discardEdits', 'You have unsaved changes. Switch pages and discard them?'))) event.preventDefault(); }}><span aria-hidden="true">↗</span></Link>
+                    <p className="creator-workspace-verification">{typeLabel(selectedProfile.type)} · {selectedProfile.verificationStatus === 'VERIFIED' ? t('payoutSettingsPanel.verified', 'Verified') : t('pagesHome.notVerified', 'Not verified')}</p>
                   </div>
-                  <p className="creator-workspace-verification">{typeLabel(selectedProfile.type)} · {selectedProfile.verificationStatus === 'VERIFIED' ? t('payoutSettingsPanel.verified', 'Verified') : t('pagesHome.notVerified', 'Not verified')}</p>
                   <div className="creator-workspace-panel" role="region" data-profile-id={selectedProfile.id} data-workspace={activeWorkspace} aria-label={workspaceItems.find(item => item.href === activeWorkspace)?.text}>
                     <PageEditor initialSection={initialEditorSection} key={`editor:${selectedProfile.id}`} profileId={selectedProfile.id} workspace={activeWorkspace} onWorkspaceChange={chooseWorkspace} onDirtyChange={setEditorDirty} />
                     {['dashboard', 'stats', 'tour'].includes(activeWorkspace) && <PageRoleModules key={`toolkit:${selectedProfile.id}`} color={TYPE_COLOR[selectedProfile.type] ?? 'var(--accent)'} initialTool={initialTool} profile={selectedProfile} workspace={activeWorkspace} />}
