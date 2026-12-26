@@ -141,9 +141,9 @@ export async function seedSessionCookie(
 
     const seededProfiles: SeededProfile[] = [];
     for (const profile of options.profiles ?? []) {
-      // Slug is derived from the user id so repeated runs are idempotent and
-      // two concurrently-seeded users cannot collide on it.
-      const slug = `e2e-${profile.type.toLowerCase()}-${user.id.slice(0, 8)}`;
+      // Use the entire CUID: its timestamp prefix is shared by users
+      // seeded milliseconds apart. Never let an upsert reuse another owner.
+      const slug = `e2e-${profile.type.toLowerCase()}-${user.id}`;
       // hexId is non-null and unique too, and is what /invite/[hexId] and the
       // embed route look profiles up by. Derived from the same seed as the slug
       // so it is stable across runs.
@@ -156,8 +156,9 @@ export async function seedSessionCookie(
         // fails only on the second run — the worst kind of flake.
         update: { ...verification },
         create: { slug, hexId, name: profile.name, type: profile.type, ownerId: user.id, genres: [], ...verification },
-        select: { id: true, slug: true, name: true, type: true },
+        select: { id: true, slug: true, name: true, type: true, ownerId: true },
       });
+      if (row.ownerId !== user.id) throw new Error("Scratch profile owner mismatch");
       seededProfiles.push({ id: row.id, slug: row.slug, name: row.name, type: profile.type });
     }
 
@@ -242,7 +243,7 @@ export async function seedSessionCookie(
       cookie,
       user: { id: user.id, email: user.email!, name: user.name!, role: user.role },
       /* The seeded profiles, so a spec can reach one WITHOUT recomputing
-       * `e2e-artist-${userId.slice(0,8)}` for itself. That recomputation
+       * `e2e-artist-${userId}` for itself. That recomputation
        * couples a spec to this function's private naming, and it breaks
        * silently — a wrong slug is a 404, which reads as "the page is gone"
        * rather than "the test built the wrong URL". Needed the moment a spec
