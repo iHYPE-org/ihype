@@ -8,7 +8,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { MMM_ME_PANELS } from '@/lib/mmm-nav';
 import { useRegisterStations } from './MmmStations';
 import { ME_PANEL_ROWS, canonicalMePanelId, isMePanelId, type MePanelId } from '@/lib/mmm-me-panels';
-import { shareHypeLink } from '@/lib/share-hype-link';
+import { copyHypeLink, shareHypeLink } from '@/lib/share-hype-link';
 import type { MmmMeData, MmmMeRole } from '@/lib/mmm-me';
 import { useI18n } from '@/components/I18nProvider';
 import { translateMeRow, translateMeStatLabel, translateRoleLabel } from '@/lib/mmm-shell-labels';
@@ -288,6 +288,13 @@ export function MmmMe({ data }: { data: MmmMeData }) {
     profilePath: '/app/me',
   });
 
+  const markCopied = () => {
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1800);
+  };
+  const copy = async () => {
+    if (data.hypeLink && await copyHypeLink(`https://${data.hypeLink.url}`) === 'copied') markCopied();
+  };
   const share = async () => {
     if (!data.hypeLink) return;
     const result = await shareHypeLink(
@@ -296,8 +303,7 @@ export function MmmMe({ data }: { data: MmmMeData }) {
       t('settingsPage.shareText', 'Join me on iHYPE — music discovery, tickets, and more.'),
     );
     if (result === 'copied') {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      markCopied();
     } else if (result === 'manual') {
       setHypeDetails(true);
     }
@@ -350,6 +356,7 @@ export function MmmMe({ data }: { data: MmmMeData }) {
             <p>{t('mmmMe.hypeLink.fanBody', 'Invite friends to iHYPE. Eligible signups can earn you HYPE and eligible ticket referrals are credited to you, with no cash payout.')}</p>
             <p>{t('mmmMe.hypeLink.bodyTracks', 'New visitors go to sign-up; members go to the map. Referral attribution can last up to 30 days in the same browser and may be replaced by another referral. HYPE awards have daily limits. This is not a playlist or a show-specific link.')}</p>
             <p dir="ltr" className="mmm-link-value">{`https://${data.hypeLink.url}`}</p>
+            <button className="mmm-btn-ghost mmm-hype-copy" type="button" onClick={() => void copy()}>{t('mmmMe.hypeLink.copy', 'Copy')}</button>
             {(Boolean(data.hypeLink.tickets) || Boolean(data.hypeLink.earnedCents)) && (
               <p className="mmm-hype-link-meta">
                 {data.hypeLink.tickets ? (data.hypeLink.tickets === 1 ? t('mmmMe.hypeLink.oneTicket', '1 ticket') : t('mmmMe.hypeLink.nTickets', '{n} tickets').replace('{n}', String(data.hypeLink.tickets))) : null}

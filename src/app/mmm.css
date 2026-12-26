@@ -2107,6 +2107,7 @@ input.mmm-row-title { min-height: 44px; }
 .mmm-hype-share-title { display: block; font-size: 1rem; font-weight: 700; }
 .mmm-hype-share-sub { display: block; font-size: .9375rem; }
 .mmm-hype-info.mmm-btn-ghost { flex: 0 0 48px; min-width: 48px; min-height: 48px; padding: 0; font-size: 1.25rem; }
+.mmm-hype-copy.mmm-btn-ghost { min-width: 48px; min-height: 48px; }
 .mmm-hype-link-meta { margin: 6px 4px 0; font-size: .9375rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .mmm-hype-link-body p { margin: 8px 6px; font-size: .9375rem; line-height: 1.5; color: var(--ink-2); overflow-wrap: anywhere; }
 .mmm-hype-link-body .mmm-link-value { white-space: normal; user-select: all; overflow-wrap: anywhere; }

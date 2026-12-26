@@ -9,6 +9,10 @@ export async function shareHypeLink(url: string, title: string, text: string): P
       if (error instanceof DOMException && error.name === 'AbortError') return 'cancelled';
     }
   }
+  return copyHypeLink(url);
+}
+
+export async function copyHypeLink(url: string): Promise<'copied' | 'manual'> {
   try {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(url);

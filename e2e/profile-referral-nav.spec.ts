@@ -68,6 +68,15 @@ test('Me and Settings explain and share the same account HYPE referral on narrow
   await page.evaluate(() => Object.defineProperty(navigator,'share',{configurable:true,value:async (data:ShareData) => { (window as Window & {qaHypeShare?:ShareData}).qaHypeShare=data; }}));
   await page.locator('.mmm-hype-link:visible').getByRole('button',{name:'Share: Your HYPE link'}).click();
   await expect.poll(() => page.evaluate(() => (window as Window & {qaHypeShare?:ShareData}).qaHypeShare?.url)).toBe(canonical);
+  if (browserName === 'chromium') {
+    const card = page.locator('.mmm-hype-link:visible');
+    const info = card.getByRole('button',{name:'How this works'});
+    await info.click();
+    await card.getByRole('button',{name:'Copy',exact:true}).click();
+    await expect(card.getByRole('status')).toHaveText('Copied');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(canonical);
+    await info.click();
+  }
   // Unavailable platform share AND denied clipboard reveal the selectable URL.
   await page.evaluate(() => {
     Object.defineProperty(navigator,'share',{configurable:true,value:undefined});
