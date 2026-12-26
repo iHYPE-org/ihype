@@ -720,3 +720,7 @@ html.a11y-reduce-motion .mmm-settings-pill { transition: none !important; }
   justify-content: flex-end;
   gap: 12px;
 }
+
+.event-draft-choice { display: grid; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.event-draft-choice > button, .event-draft-choice > a { min-height: 48px; white-space: normal; overflow-wrap: anywhere; }
+.event-draft-choice > a { display: flex; align-items: center; color: var(--accent-text); }

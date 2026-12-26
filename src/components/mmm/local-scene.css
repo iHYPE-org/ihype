@@ -26,3 +26,6 @@
 .local-scene-action:disabled { color: var(--ink-2); cursor: wait; }
 
 .local-scene-listen { flex: none; width: 100%; gap: 8px; border-color: var(--accent-text); font-weight: 700; }
+
+.local-scene-feed > .local-scene-actions > .local-scene-listen { flex: 1 1 10.5rem; width: auto; }
+.local-scene-action[aria-pressed=true] { border-color: var(--accent-text); font-weight: 700; }

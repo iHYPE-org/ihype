@@ -21,7 +21,7 @@ export async function readLocalScene(): Promise<SceneFeed | null> {
     const profileSelect = { id: true, name: true, slug: true, city: true, avatarImage: true, heroImage: true, hypeCount: true } as const;
     const now = new Date();
     const [showRows, releases, artistRows, venueRows] = await Promise.all([
-      db.show.findMany({ where: { status: 'SCHEDULED', moderationStatus: 'APPROVED', startsAt: { gte: now }, venueProfile: { is: venues }, ...getDemoCreatorExclusion() }, orderBy: [{ startsAt: 'asc' }, { id: 'asc' }], take: 3,
+      db.show.findMany({ where: { status: 'SCHEDULED', moderationStatus: 'APPROVED', canceledAt: null, startsAt: { gte: now }, venueProfile: { is: venues }, ...getDemoCreatorExclusion() }, orderBy: [{ startsAt: 'asc' }, { id: 'asc' }], take: 3,
         select: { id: true, title: true, slug: true, posterImage: true, startsAt: true, timeZone: true, hypeCount: true, venueProfile: { select: { name: true, city: true } } } }),
       db.artistMediaAsset.findMany({ where: { ...releasedMediaWhere(now), storageUrl: { not: null, notIn: [''] }, profile: artists,
         createdAt: { gte: new Date(now.getTime() - 7 * 86400000) } }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: 3,

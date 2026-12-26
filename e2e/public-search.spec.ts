@@ -93,11 +93,11 @@ test('signed-out and member search group verified catalog results, retain keyboa
       ['draft event', 'DRAFT', 'APPROVED', venue.id], ['hidden venue event', 'SCHEDULED', 'APPROVED', hidden.id],
     ] as const) await prisma.show.create({ data: { slug: `search-${suffix.replaceAll(' ', '-')}-${run}`, title: `${needle} ${suffix}`, creatorId: seeded.user.id, headlinerProfileId: artist.id, venueProfileId, status, moderationStatus, startsAt: new Date(Date.now() + 172800000), timeZone: 'America/New_York' } });
     await prisma.fanPlaylist.create({ data: { userId: seeded.user.id, name: `${needle} private playlist`, isPublic: false } });
-    for (const ctx of [context, visitorContext]) await ctx.addInitScript(() => {
+    for (const ctx of [context, visitorContext]) await ctx.addInitScript((accountId) => {
       localStorage.setItem('ihype_cookie_consent', 'accepted');
       localStorage.setItem('ihype-accessibility-settings', JSON.stringify({ textScale: 1.4 }));
-      localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
-    });
+      localStorage.setItem(`ihype-global-media-player:${accountId}`, JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+    }, seeded.user.id);
 
     const guest = await visitorContext.newPage();
     await guest.goto('/mission');

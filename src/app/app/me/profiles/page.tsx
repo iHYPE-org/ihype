@@ -24,6 +24,8 @@ export default async function PagesPage({
   const resolvedSearchParams = searchParams ? await searchParams : {};
   return (
     <PagesHome
+      key={session.user.id}
+      accountId={session.user.id}
       initialCreate={resolvedSearchParams.create}
       initialEditorSection={resolvedSearchParams.editor}
       initialProfileId={resolvedSearchParams.profile}

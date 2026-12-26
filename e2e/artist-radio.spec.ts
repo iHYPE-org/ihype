@@ -64,10 +64,10 @@ test('artist radio plays its chosen track, extends only related eligible music w
     const ad = await prisma.ad.findFirstOrThrow({ where: { advertiserId: advertiser.user.id, title: spotTitle } });
     adId = ad.id;
     await prisma.ad.update({ where: { id: ad.id }, data: { audioUrl: seedAsset.storageUrl, audioDurationSecs: 15, scope: 'LOCAL' } });
-    await context.addInitScript(() => {
+    await context.addInitScript((accountId) => {
       localStorage.setItem('ihype_cookie_consent', 'accepted');
       const radioStage = sessionStorage.getItem('artistRadioTestStage') === 'radio';
-      localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: radioStage ? 'off' : 'one', isAutoplay: radioStage }));
+      localStorage.setItem(`ihype-global-media-player:${accountId}`, JSON.stringify({ repeatMode: radioStage ? 'off' : 'one', isAutoplay: radioStage }));
       // Exercise the actual callback registered with the native Media Session,
       // not a simulated platform lock-screen or a mocked audio element.
       const session = navigator.mediaSession;
@@ -86,7 +86,7 @@ test('artist radio plays its chosen track, extends only related eligible music w
           handler(details);
         },
       });
-    });
+    }, viewer.user.id);
     await page.setViewportSize({ width: 393, height: 852 });
     await page.goto(`/app/tracks/${seed.trackHexId}`);
     const start = page.getByRole('button', { name: 'Artist radio', exact: true });

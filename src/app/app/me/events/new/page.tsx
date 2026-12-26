@@ -4,7 +4,8 @@ import type { Locale } from '@/lib/i18n/locales';
 import { formatUsd } from '@/lib/format-locale';
 import type { CSSProperties } from 'react';
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { useSession } from 'next-auth/react';
 import Link from 'next/link';
 import { useI18n } from '@/components/I18nProvider';
 import { useFormDraft } from '@/lib/use-form-draft';
@@ -127,6 +128,61 @@ function ProfilePicker({
 const wrapStyle: CSSProperties = { width: '100%', maxWidth: 520, margin: '0 auto' };
 
 export default function EventsNewPage() {
+  const { data, status } = useSession();
+  const params = useSearchParams();
+  const account = status === 'authenticated' ? data?.user?.id : undefined;
+  const venueId = params.get('venue') ?? '';
+  const artistId = params.get('artist') ?? '';
+  return account ? <EventDraftEntry key={`${account}:${venueId}:${artistId}`} account={account} venueId={venueId} artistId={artistId} /> : null;
+}
+
+type DraftIdentity = { title?: string; venueProfile?: ProfileHit | null; headliner?: ProfileHit | null };
+function readDraftIdentity(key: string): DraftIdentity | null {
+  try { return JSON.parse(window.localStorage.getItem(key) ?? 'null'); }
+  catch { return null; }
+}
+
+function EventDraftEntry({ account, venueId, artistId }: { account: string; venueId: string; artistId: string }) {
+  const { t } = useI18n();
+  const [profiles, setProfiles] = useState<ProfileHit[] | null>(null);
+  const [choice, setChoice] = useState<'existing' | 'selected' | null>(null);
+  const mainKey = `ihype-draft-event:${account}`;
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/pages/home', { cache: 'no-store', signal: controller.signal })
+      .then(response => response.ok ? response.json() : null)
+      .then((result: { myProfiles?: ProfileHit[] } | null) => { if (!controller.signal.aborted) setProfiles(result?.myProfiles ?? []); })
+      .catch(() => { if (!controller.signal.aborted) setProfiles([]); });
+    return () => controller.abort();
+  }, []);
+  if (!profiles) return <p role="status">{t('mmmMusic.loading', 'Loading…')}</p>;
+  const venue = profiles.find(profile => profile.id === venueId && profile.type === 'VENUE');
+  const artist = profiles.find(profile => profile.id === artistId && profile.type === 'ARTIST');
+  const existing = readDraftIdentity(mainKey);
+  const conflict = (venue && existing?.venueProfile?.id && existing.venueProfile.id !== venue.id ? venue : null)
+    ?? (artist && existing?.headliner?.id && existing.headliner.id !== artist.id ? artist : null);
+  // Keep the primary event draft and the explicitly targeted alternate slot
+  // independent. Cross-role links still fill an empty counterpart in the
+  // primary draft. Never write either slot until an explicit choice is made.
+  const directTarget = conflict ?? venue ?? artist;
+  const targeted = directTarget ? `${mainKey}:profile:${directTarget.id}` : mainKey;
+  const alternate = targeted !== mainKey ? readDraftIdentity(targeted) : null;
+  if (conflict && !choice) {
+    return <section className="event-draft-choice" style={wrapStyle}>
+      <h1>{t('eventsNewPage.chooseDraft', 'Choose your event draft')}</h1>
+      <p>{t('eventsNewPage.keepDraft', 'Your unfinished event is saved on this device. Open it or work on a separate event for {name}.').replace('{name}', conflict.name)}</p>
+      {existing?.title && <strong>{existing.title}</strong>}
+      <button type="button" className="mmm-btn-primary" onClick={() => setChoice('existing')}>{t('eventsNewPage.resumeExisting', 'Resume existing draft')}</button>
+      <button type="button" className="mmm-btn-primary" onClick={() => setChoice('selected')}>{(alternate ? t('eventsNewPage.resumeSelected', 'Resume draft for {name}') : t('eventsNewPage.startSelected', 'New draft for {name}')).replace('{name}', conflict.name)}</button>
+      <Link href="/app/me/profiles">{t('eventsNewPage.backCta', 'Back')}</Link>
+    </section>;
+  }
+  const useAlternate = Boolean(conflict ? choice === 'selected' : alternate);
+  const draftKey = useAlternate ? targeted : mainKey;
+  return <EventForm key={draftKey} draftKey={draftKey} myProfiles={profiles} ownedVenue={conflict?.type === 'VENUE' && !useAlternate ? undefined : venue} ownedArtist={conflict?.type === 'ARTIST' && !useAlternate ? undefined : artist} />;
+}
+
+function EventForm({ draftKey, myProfiles, ownedVenue, ownedArtist }: { draftKey: string; myProfiles: ProfileHit[]; ownedVenue?: ProfileHit; ownedArtist?: ProfileHit }) {
   const { locale, t } = useI18n();
   const router = useRouter();
   const [step, setStep] = useState<Step>(0);
@@ -151,10 +207,6 @@ export default function EventsNewPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [publishedSlug, setPublishedSlug] = useState<string | null>(null);
-  /* What the member owns, so the form can tell a venue scheduling its own night
-     apart from an act asking for one. Loaded once; an empty list simply means
-     every venue is someone else's, which is the safe reading. */
-  const [myProfiles, setMyProfiles] = useState<ProfileHit[]>([]);
   const [savedAsDraft, setSavedAsDraft] = useState(false);
 
   const draft = useMemo(() => ({
@@ -164,7 +216,7 @@ export default function EventsNewPage() {
   const draftDirty = Boolean(title.trim() || date || venueProfile || headliner || description.trim() || notes.trim() || step > 0);
   const clearDraft = useFormDraft({
     dirty: draftDirty && !publishedSlug,
-    key: 'ihype-draft-event',
+    key: draftKey,
     onRestore: (saved: typeof draft) => {
       setStep(saved.step >= 0 && saved.step <= 3 ? saved.step : 0);
       setTitle(saved.title ?? '');
@@ -198,23 +250,9 @@ export default function EventsNewPage() {
   const s0Valid = Boolean(title.trim() && date && venueProfile);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const venueId = params.get('venue');
-    const artistId = params.get('artist');
-    let cancelled = false;
-    fetch('/api/pages/home')
-      .then((response) => response.ok ? response.json() : null)
-      .then((data: { myProfiles?: ProfileHit[] } | null) => {
-        if (cancelled) return;
-        setMyProfiles(data?.myProfiles ?? []);
-        const ownedVenue = data?.myProfiles?.find((profile) => profile.id === venueId && profile.type === 'VENUE');
-        const ownedArtist = data?.myProfiles?.find((profile) => profile.id === artistId && profile.type === 'ARTIST');
-        if (ownedVenue) setVenueProfile(current => current ?? ownedVenue);
-        if (ownedArtist) setHeadliner(current => current ?? ownedArtist);
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, []);
+    if (ownedVenue) setVenueProfile(current => current ?? ownedVenue);
+    if (ownedArtist) setHeadliner(current => current ?? ownedArtist);
+  }, [ownedArtist, ownedVenue]);
 
   /* Who may actually schedule this date. `POST /api/shows` lets the venue's
      owner publish, and lets anyone who owns the act save an unticketed DRAFT

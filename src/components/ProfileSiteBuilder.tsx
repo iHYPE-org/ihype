@@ -13,6 +13,7 @@ import { SiteMediaSettings } from '@/components/SiteMediaSettings';
 import { SiteBackgroundSelect } from '@/components/SiteBackgroundSelect';
 import { PublicNavigation } from '@/components/PublicNavigation';
 import { CompactProfilePicker } from '@/components/profile/CompactProfilePicker';
+import type { OwnerEditTarget } from '@/lib/site-owner-edit';
 import { EmbeddedSitePreview } from '@/components/EmbeddedSitePreview';
 import './fan-first-landing.css';
 import { SiteCreatorCanvas, type SitePreviewContent } from '@/components/SiteCreatorCanvas';
@@ -136,6 +137,25 @@ export function ProfileSiteBuilder({ profileId, profiles, fanMail }: { profileId
     } catch {
       setMessage(t('siteBuilder.copyLinkManually', 'Open your website and copy the address from your browser.'));
     }
+  }
+
+  function editPreview(target: OwnerEditTarget) {
+    if (editingLocked || uploading || builderMode !== 'automatic' || viewMode !== 'admin' || reviewOpen) return;
+    const fields: Record<OwnerEditTarget, { mode: BuilderMode; id: string }> = {
+      artwork: { mode: 'content', id: 'site-owner-artwork' },
+      bio: { mode: 'content', id: 'site-owner-bio' },
+      tracks: { mode: 'content', id: 'site-owner-tracks' },
+      gallery: { mode: 'content', id: 'site-owner-gallery' },
+      externalVideo: { mode: 'content', id: 'site-owner-video-link' },
+      videos: { mode: 'videos', id: 'site-owner-video-panel' },
+    };
+    const field = fields[target];
+    setBuilderMode(field.mode);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const element = document.getElementById(field.id);
+      element?.focus({ preventScroll: true });
+      element?.scrollIntoView({ block: 'center' });
+    }));
   }
 
   function focusSetting(id: string) {
@@ -595,8 +615,8 @@ export function ProfileSiteBuilder({ profileId, profiles, fanMail }: { profileId
       )}
       {panelOpen && builderMode === 'automatic' && (
         <div className="ih-builder-auto" data-builder-panel="automatic">
-          <EmbeddedSitePreview key={saved.revision ?? profile.id} title={t('siteAuto.preview', 'Automatic page preview')}
-            src={`${publicUrl}?preview=draft&embedded=1&audience=visitor${saved.revision ? '&version=' + encodeURIComponent(saved.revision) : ''}`} />
+          <EmbeddedSitePreview key={saved.revision ?? profile.id} title={t('siteAuto.preview', 'Automatic page preview')} profileId={profile.id} onEdit={editPreview}
+            src={`${publicUrl}?preview=draft&embedded=1&edit=1&audience=visitor${saved.revision ? '&version=' + encodeURIComponent(saved.revision) : ''}`} />
         </div>
       )}
       {panelOpen && builderMode === 'manage' && <section data-builder-panel="manage" className="ih-builder-owner-tools" aria-label={t('siteBuilder.ownerTools', 'Manage your profile')}>
@@ -825,7 +845,7 @@ export function ProfileSiteBuilder({ profileId, profiles, fanMail }: { profileId
         </div>
       </section>}
 
-      {panelOpen && builderMode === 'videos' && <div data-builder-panel="videos" className="ih-builder-video">
+      {panelOpen && builderMode === 'videos' && <div data-builder-panel="videos" className="ih-builder-video" id="site-owner-video-panel" tabIndex={-1}>
         <div className="ih-builder-step"><h2>{t("siteBuilder.uploadAndPublishVideos", "Upload and publish videos")}</h2></div>
         <p>{t("siteBuilder.upload1080pOrTrue4K", "Upload 1080p or true 4K directly to Mux. Viewers get adaptive playback.")}</p>
         {!enabled ? (

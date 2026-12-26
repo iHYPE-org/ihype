@@ -1,4 +1,5 @@
 import { publicProfileCopy } from '@/lib/profile-copy';
+import type { OwnerEditTarget } from '@/lib/site-owner-edit';
 import { geometryStyle } from '@/lib/site-geometry';
 import Link from 'next/link';
 import type { Metadata } from 'next';
@@ -15,7 +16,7 @@ import { SiteRecommend } from '@/components/SiteRecommend';
 import { HypeButton } from '@/components/HypeButton';
 import { SitePitchForm } from '@/components/SitePitchForm';
 import { SiteQuickDock } from '@/components/SiteQuickDock';
-import { getLocale } from '@/lib/i18n/server';
+import { getLocale, getServerT } from '@/lib/i18n/server';
 import { formatCalendarDay, formatDate, formatDoorTime, formatNumber } from '@/lib/format-locale';
 import { notFound } from 'next/navigation';
 import { db } from '@/lib/db';
@@ -65,7 +66,7 @@ async function getDraftPreview(slug: string) {
 
 type SitePageProps = {
   params: Promise<{ slug: string }>;
-  searchParams?: Promise<{ preview?: string; embedded?: string; audience?: string; via?: string }>;
+  searchParams?: Promise<{ preview?: string; embedded?: string; edit?: string; audience?: string; via?: string }>;
 };
 
 export async function generateMetadata({ params, searchParams }: SitePageProps): Promise<Metadata> {
@@ -98,11 +99,30 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
   const query = await searchParams;
   const preview = query?.preview === 'draft';
   const embedded = preview && query?.embedded === '1';
+  const ownerEditing = embedded && query?.edit === '1';
   const audience = preview ? query?.audience : undefined;
   const signedInPreview = audience === 'follower' || audience === 'creator';
   const result = preview ? await getDraftPreview(slug) : await getPublishedSite(slug);
   if (!result) notFound();
   const { profile, site } = result;
+  // The edit capability is only emitted after the owner-authorized draft
+  // lookup above. The parent additionally verifies this exact frame/document.
+  const t = ownerEditing ? await getServerT() : null;
+  const editLabels: Record<OwnerEditTarget, string> | null = t ? {
+    artwork: t('siteOwnerEdit.artwork', 'Edit artwork'),
+    bio: t('siteOwnerEdit.bio', 'Edit bio'),
+    tracks: t('siteOwnerEdit.tracks', 'Edit tracks'),
+    gallery: t('siteOwnerEdit.gallery', 'Edit gallery'),
+    externalVideo: t('siteOwnerEdit.externalVideo', 'Edit video links'),
+    videos: t('siteOwnerEdit.videos', 'Edit videos'),
+  } : null;
+  function editControl(target: OwnerEditTarget) {
+    if (!editLabels) return null;
+    return <button type="button" className="ih-site-owner-edit" data-site-owner-edit={target}>
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 5 4 4M4 20l5-1L20 8a2.8 2.8 0 0 0-4-4L5 15z" /></svg>
+      <span>{editLabels[target]}</span>
+    </button>;
+  }
   const features = activeSiteFeatures(site);
   const [locale, { events, tracks, videos, release, featuredShowId }, session] = await Promise.all([
     getLocale(),
@@ -169,7 +189,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
 
   return (
     <main className={`ih-site ih-site--${site.theme}`} data-custom-accent={site.accentColor || undefined} data-site-background={site.pageBackground}
-      data-embedded-preview={embedded || undefined} data-typography={site.typography} data-align={site.textAlign} data-spacing={site.spacing} style={{ ...micrositeThemeVars(site.theme), '--site-custom-accent': site.accentColor || undefined } as CSSProperties}>
+      data-embedded-preview={embedded || undefined} data-owner-edit-profile={ownerEditing ? profile.id : undefined} data-typography={site.typography} data-align={site.textAlign} data-spacing={site.spacing} style={{ ...micrositeThemeVars(site.theme), '--site-custom-accent': site.accentColor || undefined } as CSSProperties}>
       {!preview && <><SiteVisitTracker profileId={profile.id} viaShareCard={query?.via === 'share-card'} /><SitePublicFragment /></>}
       <SiteBackgroundArt site={site} profile={profile} target="page" />
       <div className="ih-site-inner">
@@ -200,6 +220,12 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
                 {!preview && <PublicShareButton path={`/site/${profile.slug}`} title={name} />}
               </div>
             )}
+            {ownerEditing && <div className="ih-site-owner-edit-row">
+              {editControl('artwork')}
+              {!visible.about && editControl('bio')}
+              {profile.type === 'ARTIST' && !visible.music && !visible.release && editControl('tracks')}
+              {profile.type === 'VENUE' && !visible.gallery && !visible.videos && editControl('gallery')}
+            </div>}
           </div>
         </header>
 
@@ -217,6 +243,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
               <SiteBackgroundArt site={site} profile={profile} target={id} />
               {id === 'about' && (<>
                   <h2>About {profile.name}</h2>
+                  {editControl('bio')}
                   <p className="ih-site-copy">{about}</p>
               </>)}
 
@@ -258,6 +285,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
 
               {id === 'music' && (<>
                   <h2>Music</h2>
+                  {editControl('tracks')}
                   {audio ? <SiteMusicPlayer privatePreview={preview} tracks={tracks} quickActions={{ hype: visible.hype, shows: visible.shows, tickets: events.some(event => event.kind === 'show' && event.isTicketed), contact: visible.contact }} /> : <div className="ih-site-track-list">
                     {tracks.map(track => (
                       <div key={track.hexId} id={publicTrackAnchor(track.hexId) ?? undefined} tabIndex={-1} className="ih-site-track">
@@ -273,6 +301,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
 
               {id === 'videos' && (<>
                   <h2>Videos</h2>
+                  {editControl(videos.length ? 'videos' : 'externalVideo')}
                   <div className="ih-site-video-grid">
                     {externalVideos.map((src, index) => (
                       <figure className="ih-site-video" key={`external-${index}`}>
@@ -290,6 +319,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
 
               {id === 'gallery' && (<>
                   <h2>{siteSectionLabels.gallery}</h2>
+                  {editControl('gallery')}
                   <div className="ih-site-gallery">
                     {site.galleryImages.map((file, index) => (
                       <figure key={index}>
@@ -315,6 +345,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
               {id === 'release' && release && (
                 <>
                   <h2>{siteSectionLabels.release}</h2>
+                  {editControl('tracks')}
                   <SiteFeaturedRelease privatePreview={preview} key={release.hexId} track={release} layout={site.moduleLayouts.release}
                     date={formatDate(locale, release.publishAt ?? release.createdAt, { dateStyle: 'long' })} />
                 </>

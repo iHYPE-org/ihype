@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
-import { applySessionCookie, canSeedSession } from './fixtures/session';
+import { applySessionCookie, canSeedSession, databaseUrl } from './fixtures/session';
+import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { createHash } from 'node:crypto';
 import { chooseCreatorWorkspace } from './fixtures/creator-workspace';
 
 test.skip(!canSeedSession(), 'Needs authenticated Workerd scratch database.');
@@ -148,5 +151,107 @@ test('event entry prefills only owned selected roles and preserves restored draf
     await page.goto(`/app/me/events/new?artist=${foreign.id}`);
     await expect(page.getByText(artist.name, { exact: true })).toBeVisible();
     await expect(page.getByText(foreign.name, { exact: true })).toHaveCount(0);
+    await applySessionCookie(context, `e2e-workspace-draft-other-${Date.now()}@example.test`);
+    await page.goto('/app/me/events/new');
+    await expect(page.getByLabel('Event title')).toHaveValue('');
+    await expect(page.getByText(artist.name, { exact: true })).toHaveCount(0);
   } finally { await outsider.close(); }
+});
+
+
+test('creator dashboard opens both primary tasks directly and remembers only owned profile context', async ({ context, page }) => {
+  test.setTimeout(90_000);
+  page.on('dialog', dialog => dialog.accept());
+  const stamp = Date.now();
+  const email = `e2e-resume-creator-${stamp}@example.test`;
+  const first = await applySessionCookie(context, email, { profiles: [{ type: 'ARTIST', name: 'Resume artist', verified: true }, { type: 'VENUE', name: 'Resume venue', verified: true }] });
+  const [artist, venue] = first.profiles;
+  await context.addInitScript(() => {
+    localStorage.setItem('ihype_cookie_consent', 'accepted');
+    localStorage.setItem('ihype-accessibility-settings', JSON.stringify({ textScale: 1.4 }));
+  });
+  for (const width of [320, 393]) {
+    const profile = width === 320 ? artist : venue;
+    await page.setViewportSize({ width, height: 600 });
+    await page.goto(`/app/me/profiles?profile=${profile.id}&workspace=dashboard`);
+    const actions = page.locator('.creator-quick-actions:visible');
+    await expect(actions.getByRole('link')).toHaveCount(2);
+    for (const link of await actions.getByRole('link').all()) {
+      const rect = (await link.boundingBox())!;
+      expect(rect.height).toBeGreaterThanOrEqual(44);
+      expect(rect.width).toBeGreaterThanOrEqual(44);
+      expect(rect.x + rect.width).toBeLessThanOrEqual(width);
+    }
+    const event = actions.getByRole('link', { name: 'Event creator' });
+    await event.click();
+    await expect(page).toHaveURL(new RegExp(`/app/me/events/new\\?${width === 320 ? 'artist' : 'venue'}=${profile.id}$`));
+    await expect(page.getByLabel('Event title')).toBeVisible();
+    await expect(page.getByText(profile.name, { exact: true })).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`/app/me/profiles\\?profile=${profile.id}&workspace=dashboard$`));
+    await expect(page.locator('.creator-workspace-panel')).toHaveAttribute('data-profile-id', profile.id);
+    await actions.getByRole('link', { name: 'Edit page' }).click();
+    await expect(page).toHaveURL(new RegExp(`/app/me/sites/${profile.id}$`));
+    await page.getByRole('link', { name: 'Back to profiles' }).click();
+    await chooseCreatorWorkspace(page, 'Media', 'media');
+    await page.goto('/app/me/profiles');
+    await expect(page.locator('.creator-workspace-panel')).toHaveAttribute('data-profile-id', profile.id);
+    await expect(page.locator('.creator-workspace-panel')).toHaveAttribute('data-workspace', 'media');
+  }
+  await page.goto(`/app/me/profiles?profile=${artist.id}&workspace=about`);
+  await expect(page.locator('.creator-workspace-panel')).toHaveAttribute('data-workspace', 'about');
+  const other = await applySessionCookie(context, `e2e-resume-other-${stamp}@example.test`, { profiles: [{ type: 'VENUE', name: 'Other venue', verified: true }] });
+  await page.goto('/app/me/profiles');
+  await expect(page.locator('.creator-workspace-panel')).toHaveAttribute('data-profile-id', other.profiles[0].id);
+  await expect(page.locator('.creator-workspace-panel')).toHaveAttribute('data-workspace', 'dashboard');
+  await applySessionCookie(context, email);
+  await page.goto('/app/me/profiles');
+  await expect(page.locator('.creator-workspace-panel')).toHaveAttribute('data-profile-id', artist.id);
+  await expect(page.locator('.creator-workspace-panel')).toHaveAttribute('data-workspace', 'about');
+});
+
+
+test('two owned venues preserve independent unfinished events when a shortcut targets another room', async ({ context, page }) => {
+  test.setTimeout(90_000);
+  const stamp = Date.now();
+  const email = `e2e-conflicting-event-${stamp}@example.test`;
+  const owner = await applySessionCookie(context, email, { profiles: [{ type: 'VENUE', name: 'Draft venue A', verified: true }] });
+  const a = owner.profiles[0];
+  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+  const b = await db.profile.create({ data: { name: 'Draft venue B', ownerId: owner.user.id, type: 'VENUE', verificationStatus: 'VERIFIED', slug: `draft-b-${stamp}`, hexId: '0x'+createHash('sha256').update(`draft-b-${stamp}`).digest('hex').slice(0,32), genres: [] } });
+  try {
+    await context.addInitScript(() => { localStorage.setItem('ihype_cookie_consent', 'accepted'); localStorage.setItem('ihype-accessibility-settings', JSON.stringify({ textScale: 1.4 })); });
+    await page.setViewportSize({ width: 320, height: 600 });
+    await page.goto(`/app/me/events/new?venue=${a.id}`);
+    await expect(page.getByText(a.name, { exact: true })).toBeVisible();
+    await page.getByLabel('Event title').fill('Unfinished A');
+    page.on('dialog', dialog => dialog.accept());
+    await page.goto(`/app/me/profiles?profile=${b.id}&workspace=dashboard`);
+    await page.locator('.creator-quick-actions:visible').getByRole('link', { name: 'Event creator' }).click();
+    await expect(page.getByRole('heading', { name: 'Choose your event draft' })).toBeVisible();
+    await expect(page.getByText('Unfinished A', { exact: true })).toBeVisible();
+    const newB = page.getByRole('button', { name: 'New draft for Draft venue B' });
+    expect((await newB.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await newB.click();
+    await expect(page.getByText(b.name, { exact: true })).toBeVisible();
+    await expect(page.getByText(a.name, { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('Event title')).toHaveValue('');
+    await page.getByLabel('Event title').fill('Unfinished B');
+    await page.goto(`/app/me/events/new?venue=${a.id}`);
+    await expect(page.getByLabel('Event title')).toHaveValue('Unfinished A');
+    await expect(page.getByText(a.name, { exact: true })).toBeVisible();
+    await page.goto(`/app/me/events/new?venue=${b.id}`);
+    await page.getByRole('button', { name: 'Resume draft for Draft venue B' }).click();
+    await expect(page.getByLabel('Event title')).toHaveValue('Unfinished B');
+    await expect(page.getByText(b.name, { exact: true })).toBeVisible();
+    await page.goto(`/app/me/events/new?venue=${b.id}`);
+    await page.getByRole('button', { name: 'Resume existing draft' }).click();
+    await expect(page.getByLabel('Event title')).toHaveValue('Unfinished A');
+    await expect(page.getByText(a.name, { exact: true })).toBeVisible();
+    await applySessionCookie(context, `e2e-conflicting-other-${stamp}@example.test`);
+    await page.goto(`/app/me/events/new?venue=${b.id}`);
+    await expect(page.getByLabel('Event title')).toHaveValue('');
+    await expect(page.getByText(a.name, { exact: true })).toHaveCount(0);
+    await expect(page.getByText(b.name, { exact: true })).toHaveCount(0);
+  } finally { await db.$disconnect(); }
 });

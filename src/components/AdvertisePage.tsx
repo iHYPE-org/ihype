@@ -4,6 +4,7 @@ import type { Locale } from '@/lib/i18n/locales';
 import { formatUsd } from '@/lib/format-locale';
 import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
+import { useSession } from 'next-auth/react';
 import { postJson } from '@/lib/api-client';
 import {
   AD_SCOPES, AD_SCOPE_LABELS, AD_SCOPE_DESCRIPTIONS,
@@ -47,7 +48,7 @@ type SubmitState =
   | { phase: 'done'; status: 'AWAITING_PAYMENT' | 'REJECTED' | 'PENDING'; reasoning: string; message: string }
   | { phase: 'error'; error: string };
 
-function CoverageBuilder() {
+function CoverageBuilder({ account }: { account: string }) {
   const { locale, t } = useI18n();
   const [scope, setScope] = useState<AdScope>('REGIONAL');
   const [months, setMonths] = useState<SponsorshipTermMonths>(1);
@@ -61,7 +62,7 @@ function CoverageBuilder() {
   const draftDirty = !submitted && Boolean(title.trim() || clickUrl.trim() || city.trim() || audio.phase === 'done' || scope !== 'REGIONAL' || months !== 1);
   const clearDraft = useFormDraft({
     dirty: draftDirty,
-    key: 'ihype-draft-ad-campaign',
+    key: `ihype-draft-ad-campaign:${account}`,
     onRestore: (saved: typeof draft) => {
       if (AD_SCOPES.includes(saved.scope)) setScope(saved.scope);
       if ((SPONSORSHIP_TERMS_MONTHS as readonly number[]).includes(saved.months)) setMonths(saved.months);
@@ -388,6 +389,8 @@ function CoverageBuilder() {
 
 export function MmmCampaignBuilderPage() {
   const { t } = useI18n();
+  const { data, status } = useSession();
+  const account = status === 'authenticated' ? data?.user?.id : undefined;
 
   return (
     <div className="adv-compact adv-shell">
@@ -480,7 +483,7 @@ export function MmmCampaignBuilderPage() {
         </div>
       </header>
 
-      <CoverageBuilder />
+      {account && <CoverageBuilder key={account} account={account} />}
 
       <details className="adv-compact-details">
         <summary>{t('advertisePage.screeningAndBilling', 'Screening, eligibility and billing')}</summary>

@@ -1,5 +1,7 @@
-import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
-import { applySessionCookie, canSeedSession, seedShowWithTicket } from './fixtures/session';
+import { expect, test, type Locator, type Page, type Request, type TestInfo } from '@playwright/test';
+import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { applySessionCookie, canSeedSession, databaseUrl, seedPlayableStation, seedShowWithTicket } from './fixtures/session';
 
 test.skip(!canSeedSession(), 'Needs Workerd scratch DB and auth secret.');
 
@@ -125,8 +127,10 @@ test('fan routes: notification inbox, visitor profiles and show detail geometry 
     [`/app/shows/${show.slug}`, show.title],
   ]) {
     await page.setViewportSize(viewports[0]);
-    await checkRoute(page, route);
-    await expect(page.locator('.mmm-pane:visible')).toContainText(identity);
+    await measureJourney(page, info, `route-${route.split('/').filter(Boolean).slice(0, 2).join('-')}-${route.split('/').at(-1) === 'analytics' ? 'analytics' : route.split('/').at(-1) === 'dashboard' ? 'dashboard' : route.endsWith('/new') ? 'editor' : 'detail'}`, 0, async () => {
+      await checkRoute(page, route);
+      await expect(page.locator('.mmm-pane:visible')).toContainText(identity);
+    });
     for (const viewport of viewports) {
       await page.setViewportSize(viewport);
       await geometryReport(page, viewport, info, route);
@@ -148,13 +152,87 @@ test('verified creator routes: real owner dashboards and analytics geometry repo
     [`/app/me/artists/${artist.slug}/analytics`, artist.name],
     [`/app/me/venues/${venue.slug}/dashboard`, venue.name],
     [`/app/me/venues/${venue.slug}/analytics`, 'Analytics'],
+    ['/app/me/events/new', 'Create an event.'],
   ]) {
     await page.setViewportSize(viewports[0]);
-    await checkRoute(page, route);
-    await expect(page.locator('.mmm-pane:visible')).toContainText(identity);
+    await measureJourney(page, info, `route-${route.split('/').filter(Boolean).slice(0, 2).join('-')}-${route.split('/').at(-1) === 'analytics' ? 'analytics' : route.split('/').at(-1) === 'dashboard' ? 'dashboard' : route.endsWith('/new') ? 'editor' : 'detail'}`, 0, async () => {
+      await checkRoute(page, route);
+      await expect(page.locator('.mmm-pane:visible')).toContainText(identity);
+    });
     for (const viewport of viewports) {
       await page.setViewportSize(viewport);
       await geometryReport(page, viewport, info, route);
     }
+  }
+});
+
+
+// Report observable timings and request categories from the actual scratch
+// application. This is not a timing SLA, SQL query counter, or live benchmark.
+async function measureJourney(page: Page, info: TestInfo, label: string, taps: number, action: () => Promise<void>) {
+  const counts = { document: 0, api: 0, otherSameOrigin: 0, external: 0 };
+  const origin = new URL(process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3000').origin;
+  const record = (request: Request) => {
+    const url = new URL(request.url());
+    if (url.origin !== origin) counts.external++;
+    else if (request.isNavigationRequest()) counts.document++;
+    else if (url.pathname.startsWith('/api/')) counts.api++;
+    else counts.otherSameOrigin++;
+  };
+  page.on('request', record);
+  const started = performance.now();
+  try { await action(); } finally { page.off('request', record); }
+  const report = { label, deliberateTaps: taps, elapsedMs: Math.round(performance.now() - started), requestsBeforeVisibleResult: counts, viewport: page.viewportSize() };
+  await info.attach(label, { body: JSON.stringify(report), contentType: 'application/json' });
+  // CI logs preserve successful evidence even if the runner retains only
+  // failure screenshots. Never print URLs, cookies, or user identifiers.
+  console.log('Journey observation:', JSON.stringify(report));
+}
+
+test('artist album and deferred Tour date remain reachable on narrow screens', async ({ page, context }, info) => {
+  test.setTimeout(90_000);
+  const stamp = Date.now().toString(36);
+  const fan = await applySessionCookie(context, `e2e-tour-perf-${stamp}@ihype.test`, { profiles: [] });
+  const seeded = await seedPlayableStation({ fanUserId: fan.user.id, key: `tour-perf-${stamp}` });
+  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+  const profile = await prisma.profile.findUniqueOrThrow({ where: { slug: seeded.artistSlug }, select: { id: true } });
+  const note = 'Scratch scheduled tour date ' + stamp;
+  const date = await prisma.availabilityDate.create({ data: { profileId: profile.id, kind: 'TOUR', date: new Date(Date.now() + 86400_000 * 7), note } });
+  await preferences(page);
+  await context.addInitScript(() => {
+    localStorage.setItem('ihype-data-saving-playback', '1');
+    if (!localStorage.getItem('ihype-global-media-player')) localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+  });
+  try {
+    for (const viewport of viewports.slice(0, 2)) {
+      await page.setViewportSize(viewport);
+      const route = `/app/artists/${seeded.artistSlug}`;
+      await page.goto('/app/music/discover');
+      // The fixture may not be in the finite randomized Discover list on
+      // every run. Open the canonical route directly rather than invent a
+      // baseline tap count. The actual Tour transition below uses the rail.
+      await measureJourney(page, info, `artist-albums-${viewport.width}`, 0, async () => {
+        await page.goto(route);
+        await expect(page.locator('#tunerpanel-albums:visible')).toBeVisible();
+        await expect(page.locator('.profile-quick-actions:visible').getByRole('button', { name: `Play ${seeded.title}`, exact: true })).toBeVisible();
+      });
+      await expect(page.getByText(note, { exact: true })).toHaveCount(0);
+      await measureJourney(page, info, `artist-play-${viewport.width}`, 1, async () => {
+        await page.locator('.profile-quick-actions:visible').getByRole('button', { name: `Play ${seeded.title}`, exact: true }).click();
+        await expect(page.locator('.mmm-mini:visible')).toContainText(seeded.title);
+        await expect.poll(() => page.locator('audio').first().evaluate((el: HTMLAudioElement) => !el.paused && el.readyState >= 2)).toBe(true);
+      });
+      const tour = page.getByRole('navigation', { name: 'Artist sections' }).locator('[data-carousel-position="next"] button');
+      await expect(tour).toHaveText('Tour');
+      await measureJourney(page, info, `artist-tour-${viewport.width}`, 1, async () => {
+        await tour.click();
+        await expect(page).toHaveURL(url => url.searchParams.get('tab') === 'tour');
+        await expect(page.getByText(note, { exact: true })).toBeVisible();
+      });
+      await geometryReport(page, viewport, info, route + '?tab=tour');
+    }
+  } finally {
+    await prisma.availabilityDate.delete({ where: { id: date.id } });
+    await prisma.$disconnect();
   }
 });
