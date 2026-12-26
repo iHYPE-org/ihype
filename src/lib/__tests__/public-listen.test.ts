@@ -6,6 +6,7 @@ vi.mock('@/lib/db', () => ({ db: {
   show: { findMany: f.shows, findFirst: f.show },
 } }));
 vi.mock('@/lib/runtime-flags', () => ({
+  demoUserEmails: ['demo@example.test'],
   getDemoCreatorExclusion: () => ({ creator: { email: { notIn: ['demo@example.test'] } } }),
   getDemoOwnerExclusion: () => ({ owner: { email: { notIn: ['demo@example.test'] } } }),
   shouldHideDemoContent: () => true,

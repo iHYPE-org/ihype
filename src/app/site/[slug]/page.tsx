@@ -258,14 +258,14 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
 
               {id === 'music' && (<>
                   <h2>Music</h2>
-                  {audio ? <SiteMusicPlayer tracks={tracks} quickActions={{ hype: visible.hype, shows: visible.shows, tickets: events.some(event => event.kind === 'show' && event.isTicketed), contact: visible.contact }} /> : <div className="ih-site-track-list">
+                  {audio ? <SiteMusicPlayer privatePreview={preview} tracks={tracks} quickActions={{ hype: visible.hype, shows: visible.shows, tickets: events.some(event => event.kind === 'show' && event.isTicketed), contact: visible.contact }} /> : <div className="ih-site-track-list">
                     {tracks.map(track => (
                       <div key={track.hexId} id={publicTrackAnchor(track.hexId) ?? undefined} tabIndex={-1} className="ih-site-track">
                         <div className="ih-site-track-heading">
                           {track.artworkUrl ? <img src={track.artworkUrl} alt="" loading="lazy" /> : <span className="ih-site-track-placeholder" aria-hidden="true">♫</span>}
                           <strong>{track.title}</strong>
                         </div>
-                        <audio controls preload="none" src={`/api/public-media/${track.hexId}`} aria-label={`Play ${track.title}`} />
+                        <audio controls preload="none" src={preview ? `/api/media/${track.hexId}` : `/api/public-media/${track.hexId}`} aria-label={`Play ${track.title}`} />
                       </div>
                     ))}
                   </div>}
@@ -315,7 +315,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
               {id === 'release' && release && (
                 <>
                   <h2>{siteSectionLabels.release}</h2>
-                  <SiteFeaturedRelease key={release.hexId} track={release} layout={site.moduleLayouts.release}
+                  <SiteFeaturedRelease privatePreview={preview} key={release.hexId} track={release} layout={site.moduleLayouts.release}
                     date={formatDate(locale, release.publishAt ?? release.createdAt, { dateStyle: 'long' })} />
                 </>
               )}

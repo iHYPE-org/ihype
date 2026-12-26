@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { db } from '@/lib/db';
-import { releasedMediaWhere } from '@/lib/media-release';
+import { publicArtistMediaProfileWhere, publicPlayableMediaWhere } from '@/lib/public-media-access';
 import { isPublicSiteEligible, readProfileSiteConfig } from '@/lib/profile-site';
 import { getDemoCreatorExclusion, getDemoOwnerExclusion, isDemoUser, shouldHideDemoContent } from '@/lib/runtime-flags';
 import { isPublicVenueCoordinate } from '@/lib/public-location';
@@ -25,12 +25,11 @@ const siteWhere = (type: 'ARTIST' | 'VENUE', section: 'music' | 'shows'): Prisma
   AND: [{ siteConfig: { path: ['published'], equals: true } }, { siteConfig: { path: ['sections', section], equals: true } }],
 });
 export const publicListenTrackWhere = (now = new Date()): Prisma.ArtistMediaAssetWhereInput => ({
-  mimeType: { startsWith: 'audio/' }, profile: { is: siteWhere('ARTIST', 'music') },
-  AND: [releasedMediaWhere(now), {
-    OR: [
-      { storageUrl: { not: null, notIn: [''] } }, { fileDataBase64: { not: null, notIn: [''] } },
-    ],
-  }],
+  ...publicPlayableMediaWhere(now),
+  profile: { is: {
+    ...publicArtistMediaProfileWhere(),
+    AND: [{ siteConfig: { path: ['published'], equals: true } }, { siteConfig: { path: ['sections', 'music'], equals: true } }],
+  } },
 });
 export const publicListenShowWhere = (now = new Date()): Prisma.ShowWhereInput => ({
   status: 'SCHEDULED', moderationStatus: 'APPROVED', startsAt: { gte: now }, canceledAt: null,

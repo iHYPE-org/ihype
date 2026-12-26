@@ -952,13 +952,46 @@ test('visitor deliberately plays a cleared public track, then joins to choose HY
     await expect.poll(() => audio.evaluate(el => (el as HTMLAudioElement).currentTime > 0)).toBe(true);
     await expect.poll(() => audio.evaluate(el => (el as HTMLAudioElement).ended)).toBe(true);
     expect(mediaRequests.every(url => new URL(url).pathname === '/api/public-media/' + liveHex)).toBe(true);
-    const strictTrack = (hex: string) => '/api/public-media/' + hex + '?source=listen';
-    for (const hex of [heldHex, futureHex, unverifiedHex]) expect((await guest.request.get(strictTrack(hex))).status()).toBe(404);
-    // A card already shown in a stale document cannot cause a fresh fetch
-    // after its profile becomes unpublished.
+    const legacyTrack = (hex: string) => '/api/public-media/' + hex;
+    const strictTrack = (hex: string) => legacyTrack(hex) + '?source=listen';
+    for (const hex of [heldHex, futureHex, unverifiedHex]) {
+      expect((await guest.request.get(strictTrack(hex))).status()).toBe(404);
+      expect((await guest.request.get(legacyTrack(hex))).status()).toBe(404);
+      expect((await guest.request.get('/embed/' + hex)).status()).toBe(404);
+    }
+    // The independent published-track embed intentionally still works without
+    // a published microsite. No visitor catalog access is implied by that.
     await db.profile.update({ where: { id: artist.id }, data: { siteConfig: { ...site, published: false } } });
     expect((await guest.request.get(strictTrack(liveHex), { headers: { Range: 'bytes=0-15' } })).status()).toBe(404);
-    await db.profile.update({ where: { id: artist.id }, data: { siteConfig: site } });
+    const legacy = await guest.request.get(legacyTrack(liveHex), { headers: { Range: 'bytes=0-15' } });
+    expect(legacy.status()).toBe(206);
+    expect(legacy.headers()['cache-control']).toContain('no-store');
+    const embed = await guest.request.get('/embed/' + liveHex);
+    expect(embed.status()).toBe(200);
+    expect(embed.headers()['cache-control']).toContain('no-store');
+    expect(await embed.text()).toContain(trackTitle);
+    const artistHex = (await db.profile.findUniqueOrThrow({ where: { id: artist.id }, select: { hexId: true } })).hexId;
+    const profileEmbed = await guest.request.get('/embed/' + artistHex);
+    expect(profileEmbed.status()).toBe(200);
+    expect(await profileEmbed.text()).toContain(trackTitle);
+    // Revoking the public artist itself must also revoke legacy bytes and
+    // embed metadata even when the visitor already knows the exact media ID.
+    await db.profile.update({ where: { id: artist.id }, data: { discoverable: false } });
+    for (const path of [strictTrack(liveHex), legacyTrack(liveHex), '/embed/' + liveHex, '/embed/' + artistHex]) {
+      expect((await guest.request.get(path)).status()).toBe(404);
+    }
+    await db.profile.update({ where: { id: artist.id }, data: { siteConfig: site, discoverable: true } });
+    // Existing editor ownership, not a permissive public URL, is the private
+    // preview authorization. The hidden fixture owner holds this context's
+    // scratch session while the visitor remains signed out.
+    const previewPage = await context.newPage();
+    await previewPage.goto('/site/' + hidden.profiles[0].slug + '?preview=draft&embedded=1');
+    await expect(previewPage.locator('#main-content #music audio[src="/api/media/' + unverifiedHex + '"]')).toHaveCount(1);
+    const ownerPreview = await context.request.get('/api/media/' + unverifiedHex, { headers: { Range: 'bytes=0-15' } });
+    expect(ownerPreview.status()).toBe(206);
+    expect(ownerPreview.headers()['cache-control']).toContain('no-store');
+    expect((await guest.request.get('/api/media/' + unverifiedHex)).status()).toBe(401);
+    await previewPage.close();
     const range = await guest.request.get(strictTrack(liveHex), { headers: { Range: 'bytes=0-15' } });
     expect(range.status()).toBe(206);
     expect(range.headers()['content-range']).toBe('bytes 0-15/' + bytes.length);
