@@ -1,5 +1,7 @@
 'use client';
 
+import { shareHypeLink } from '@/lib/share-hype-link';
+
 import { useEffect, useState } from 'react';
 import { clearPrivateCaches } from '@/lib/private-cache';
 import { hasPendingDoorScans } from '@/lib/door-local-storage';
@@ -391,18 +393,12 @@ export function MmmSettings() {
   async function shareInviteLink() {
     if (!inviteHexId) return;
     const link = `https://ihype.org/h/${inviteHexId}`;
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: t('settingsPage.shareTitle', 'Join me on iHYPE'), text: t('settingsPage.shareText', 'Join me on iHYPE — music discovery, tickets, and more.'), url: link });
-      } else if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(link);
-        setInviteCopied(true);
-        setTimeout(() => setInviteCopied(false), 1800);
-      } else {
-        window.prompt(t('settingsPage.copyInviteLinkPrompt', 'Copy your invite link'), link);
-      }
-    } catch {
-      // Ignore canceled shares / clipboard failures.
+    const result = await shareHypeLink(link, t('settingsPage.shareTitle', 'Join me on iHYPE'), t('settingsPage.shareText', 'Join me on iHYPE — music discovery, tickets, and more.'));
+    if (result === 'copied') {
+      setInviteCopied(true);
+      setTimeout(() => setInviteCopied(false), 1800);
+    } else if (result === 'manual') {
+      window.prompt(t('settingsPage.copyInviteLinkPrompt', 'Copy your invite link'), link);
     }
   }
 

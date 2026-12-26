@@ -23,32 +23,67 @@ test('Me and Settings explain and share the same account HYPE referral on narrow
   expect(code).toBeTruthy();
   const canonical = `https://ihype.org/h/${code}`;
   if (browserName === 'chromium') await context.grantPermissions(['clipboard-read','clipboard-write']);
+  await page.addInitScript(() => {
+    localStorage.setItem('ihype-accessibility-settings', JSON.stringify({textScale:1.4}));
+    Object.defineProperty(navigator,'share',{configurable:true,value:undefined});
+  });
   for (const [width, role] of [[320,'fan'],[320,'venue'],[393,'artist'],[393,'advertiser']] as const) {
-    await page.setViewportSize({ width, height:852 });
+    await page.setViewportSize({ width, height:600 });
     await page.goto(`/app/me?role=${role}&section=profiles`);
     const card = page.locator('.mmm-hype-link:visible');
     await expect(card).toHaveCount(1);
-    if (width===320) await page.evaluate(()=>document.documentElement.classList.add('a11y-large-text'));
-    await expect(card.getByRole('heading',{name:'Your HYPE link'})).toBeVisible();
-    await expect(card.getByText(/Invite friends to iHYPE\. Eligible signups can earn you HYPE/)).toBeVisible();
-    await expect(card.getByText(/with no cash payout/)).toBeVisible();
-    await expect(card.locator('.mmm-link-value')).toHaveText(`ihype.org/h/${code}`);
-    await expect(card.locator('details')).not.toHaveAttribute('open','');
-    const copy = card.getByRole('button',{name:'Copy',exact:true});
-    const box = await copy.boundingBox();
-    expect(box!.height).toBeGreaterThanOrEqual(44); expect(box!.width).toBeGreaterThanOrEqual(44);
-    expect(box!.x).toBeGreaterThanOrEqual(0); expect(box!.x+box!.width).toBeLessThanOrEqual(width);
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ihype-text-scale').trim())).toBe('1.4');
+    const share = card.getByRole('button',{name:'Share: Your HYPE link',exact:true});
+    const info = card.getByRole('button',{name:'How this works',exact:true});
+    await expect(share).toBeVisible();
+    await expect(card.getByText('Invite friends to iHYPE',{exact:true})).toBeVisible();
+    await expect(info).toHaveAttribute('aria-expanded','false');
+    await expect(card.locator('.mmm-link-value')).toBeHidden();
+    for (const control of [share,info]) {
+      const box = await control.boundingBox();
+      expect(box!.height).toBeGreaterThanOrEqual(44); expect(box!.width).toBeGreaterThanOrEqual(44);
+      expect(box!.x).toBeGreaterThanOrEqual(0); expect(box!.x+box!.width).toBeLessThanOrEqual(width);
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    const resting = (await card.boundingBox())!.height;
     if (browserName === 'chromium') {
-      await copy.click();
-      await expect(card.getByRole('button',{name:'Copied',exact:true})).toBeVisible();
+      await share.focus();
+      await share.press('Enter');
       await expect(card.getByRole('status')).toHaveText('Copied');
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(canonical);
+      await expect(card.getByRole('status')).toHaveText('');
     }
-    await card.locator('summary').click();
+    await info.focus();
+    await info.press('Enter');
+    await expect(card.getByText(/Eligible signups can earn you HYPE/)).toBeVisible();
+    await expect(card.getByText(/with no cash payout/)).toBeVisible();
+    await expect(card.locator('.mmm-link-value')).toHaveText(canonical);
     await expect(card.getByText(/30 days in the same browser/)).toBeVisible();
     await expect(card.getByText(/not a playlist or a show-specific link/)).toBeVisible();
+    expect((await card.boundingBox())!.height).toBeGreaterThan(resting);
+    await info.press('Enter');
+    await expect(info).toHaveAttribute('aria-expanded','false');
   }
+  // Native share is immediate and sends only the canonical referral URL.
+  await page.evaluate(() => Object.defineProperty(navigator,'share',{configurable:true,value:async (data:ShareData) => { (window as Window & {qaHypeShare?:ShareData}).qaHypeShare=data; }}));
+  await page.locator('.mmm-hype-link:visible').getByRole('button',{name:'Share: Your HYPE link'}).click();
+  await expect.poll(() => page.evaluate(() => (window as Window & {qaHypeShare?:ShareData}).qaHypeShare?.url)).toBe(canonical);
+  if (browserName === 'chromium') {
+    const card = page.locator('.mmm-hype-link:visible');
+    const info = card.getByRole('button',{name:'How this works'});
+    await info.click();
+    await card.getByRole('button',{name:'Copy',exact:true}).click();
+    await expect(card.getByRole('status')).toHaveText('Copied');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(canonical);
+    await info.click();
+  }
+  // Unavailable platform share AND denied clipboard reveal the selectable URL.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator,'share',{configurable:true,value:undefined});
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw new Error('denied');}}});
+  });
+  await page.locator('.mmm-hype-link:visible').getByRole('button',{name:'Share: Your HYPE link'}).click();
+  await expect(page.locator('.mmm-hype-link:visible .mmm-link-value')).toBeVisible();
   const member = await context.request.get(`/h/${code}`, { maxRedirects:0 });
   expect([302,307,308]).toContain(member.status());
   expect(new URL(member.headers().location, baseURL!).pathname).toBe('/app/map');
@@ -64,8 +99,8 @@ test('Me and Settings explain and share the same account HYPE referral on narrow
   } finally { await guest.close(); }
   // Exercise the real Settings share action without sending to an external
   // recipient: capture only the browser's native share boundary.
-  await page.addInitScript(() => Object.defineProperty(navigator,'share',{ configurable:true,value:async (data:ShareData) => { (window as Window & { qaHypeShare?:ShareData }).qaHypeShare=data; } }));
   await page.goto('/app/me/settings');
+  await page.evaluate(() => Object.defineProperty(navigator,'share',{ configurable:true,value:async (data:ShareData) => { (window as Window & { qaHypeShare?:ShareData }).qaHypeShare=data; } }));
   const section = page.locator('.settings-section').filter({has:page.getByText('Your HYPE link',{exact:true})});
   await expect(section.getByText(`ihype.org/h/${code}`,{exact:true})).toBeVisible();
   await expect(section.getByText(/Eligible signups can earn you HYPE/)).toBeVisible();

@@ -2322,16 +2322,17 @@ test.describe('ME with a real profile', () => {
      Asserting ONE visible card first is both the settle and a real check: a
      genuine double render is two cards and fails here, so the `.first()` below
      can no longer absorb one. */
-  test('the HYPE link card explains its referral purpose without opening details', async ({ page }) => {
+  test('the HYPE link card invites friends with optional referral details', async ({ page }) => {
     await page.goto('/app/me');
     await expect(page.locator('.mmm-me-section:visible')).toHaveCount(1);
     const card = page.locator('.mmm-hype-link:visible');
     await expect(card).toHaveCount(1);
-    await expect(card.getByRole('heading', { name: 'Your HYPE link' })).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Share: Your HYPE link' })).toBeVisible();
+    await expect(card.getByText('Invite friends to iHYPE', {exact:true})).toBeVisible();
+    const details = card.getByRole('button', {name:'How this works'});
+    await expect(details).toHaveAttribute('aria-expanded', 'false');
+    await details.click();
     await expect(card.getByText('Invite friends to iHYPE. Eligible signups can earn you HYPE and eligible ticket referrals are credited to you, with no cash payout.')).toBeVisible();
-    const details = card.locator('details');
-    await expect(details).not.toHaveAttribute('open', '');
-    await details.locator('summary').click();
     await expect(card.getByText(/Referral attribution can last up to 30 days in the same browser/)).toBeVisible();
     await expect(card.getByText(/This is not a playlist or a show-specific link/)).toBeVisible();
   });
