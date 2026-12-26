@@ -129,6 +129,26 @@ test('My Pages automatically composes two real profiles, loops modes and publish
       await expect(page.getByLabel('Headline or tagline')).toHaveValue('Draft preserved across tools');
       await page.getByLabel('Headline or tagline').fill('');
       await openBuilderMode(page, 'Automatic');
+      // The prior 320px trace showed the selected red lane partly beyond the
+      // pane despite the inner text being readable. Constrain the real rail.
+      const railList = builder.locator('.fan-entry-subnav ul');
+      const selectedLane = railList.locator('[data-carousel-position="center"] button');
+      await expect(selectedLane).toHaveAttribute('aria-pressed', 'true');
+      await expect.poll(async () => {
+        const a = (await railList.boundingBox())!, b = (await selectedLane.boundingBox())!;
+        return Math.abs(a.x + a.width / 2 - b.x - b.width / 2);
+      }).toBeLessThanOrEqual(1);
+      const railBox = (await railList.boundingBox())!;
+      expect(railBox.x).toBeGreaterThanOrEqual(0);
+      expect(railBox.x + railBox.width).toBeLessThanOrEqual(width);
+      for (const control of await railList.locator('li[data-carousel-position] button').all()) {
+        const box = (await control.boundingBox())!;
+        expect(box.width).toBeGreaterThanOrEqual(44);
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        const text = await control.locator('span').evaluate(el => ({ x: el.scrollWidth - el.clientWidth, y: el.scrollHeight - el.clientHeight }));
+        expect(text.x).toBeLessThanOrEqual(1);
+        expect(text.y).toBeLessThanOrEqual(1);
+      }
       const compactStatus = builder.locator('.ih-builder-publish-details');
       await expect(compactStatus).not.toHaveAttribute('open', '');
       const previewFrame = builder.locator('iframe[title="Automatic page preview"]');
