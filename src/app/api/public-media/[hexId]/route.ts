@@ -1,5 +1,6 @@
 import { db } from '@/lib/db';
 import { serveMediaAsset } from '@/lib/media-response';
+import { readPublicListenMedia } from '@/lib/public-listen';
 import { releasedMediaWhere } from '@/lib/media-release';
 
 export async function GET(
@@ -7,6 +8,11 @@ export async function GET(
   { params }: { params: Promise<{ hexId: string }> },
 ) {
   const { hexId } = await params;
+  if (new URL(request.url).searchParams.get('source') === 'listen') {
+    const asset = await readPublicListenMedia(hexId);
+    if (!asset) return Response.json({ error: 'Media not found.' }, { status: 404, headers: { 'Cache-Control': 'private, no-store' } });
+    return serveMediaAsset(request, asset, { cacheControl: 'private, no-store' });
+  }
   const asset = await db.artistMediaAsset.findFirst({
     where: { hexId, ...releasedMediaWhere() },
     select: {

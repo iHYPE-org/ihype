@@ -112,7 +112,7 @@ const BUDGET = {
 const PAGES = [
   '/', '/info', '/login', '/register', '/join',
   '/for-artists', '/for-venues', '/advertise', '/walkthrough',
-  '/journal', '/launch',
+  '/journal', '/launch', '/listen-first',
 ];
 
 // iPhone 15-class logical viewport. Chosen because it is the narrowest of the

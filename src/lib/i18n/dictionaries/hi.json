@@ -3108,5 +3108,14 @@
   "agreementDelivery.queued": "पूर्ण प्रतियाँ अलग ईमेल के लिए कतार में हैं।",
   "agreementDelivery.exactText": "सटीक हस्ताक्षरित टेक्स्ट (UTF-8)",
   "agreementDelivery.pdfReading": "पीडीएफ पढ़ने की प्रति",
-  "agreementDelivery.copyDisclosure": "दोनों के हस्ताक्षर करने पर पूरा समझौता दोनों हस्ताक्षरकर्ताओं के सत्यापित पतों और iHYPE को अलग-अलग ईमेल के लिए कतार में जाएगा।"
+  "agreementDelivery.copyDisclosure": "दोनों के हस्ताक्षर करने पर पूरा समझौता दोनों हस्ताक्षरकर्ताओं के सत्यापित पतों और iHYPE को अलग-अलग ईमेल के लिए कतार में जाएगा।",
+  "publicListen.title": "जुड़ने से पहले सुनें",
+  "publicListen.intro": "कलाकारों का साझा किया संगीत सुनें और आगामी शो खोजें। खाते या स्थान की आवश्यकता नहीं है।",
+  "publicListen.unavailable": "सार्वजनिक संगीत और शो लोड नहीं हो सके। फिर से कोशिश करें।",
+  "publicListen.tracks": "कोई ट्रैक सुनें",
+  "publicListen.emptyTracks": "अभी सुनने योग्य प्रकाशित ट्रैक नहीं हैं। नए कलाकार जुड़ने पर फिर देखें।",
+  "publicListen.joinSave": "शो सहेजने के लिए जुड़ें",
+  "publicListen.artist": "कलाकार का पेज",
+  "publicListen.joinHype": "HYPE और फ़ॉलो करने के लिए जुड़ें",
+  "publicListen.selectedUnavailable": "यह ट्रैक अभी सुनने के लिए उपलब्ध नहीं है।"
 }

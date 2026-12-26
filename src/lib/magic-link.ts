@@ -1,6 +1,8 @@
+import { escapeHtml } from '@/lib/html-escape';
 import { db } from '@/lib/db';
 import { createMagicLinkToken } from '@/lib/magic-link-token';
 import { sendGenericEmail } from '@/lib/mailer';
+import { publicListenReturnPath } from '@/lib/public-listen-paths';
 import { pendingDigest } from '@/lib/magic-link-pending';
 import { getTForLocale } from '@/lib/i18n/server';
 import { readUserLocale } from '@/lib/user-locale';
@@ -17,7 +19,7 @@ import { readUserLocale } from '@/lib/user-locale';
  * the requesting route can let THIS browser's confirm page submit THIS link
  * by itself (src/lib/magic-link-pending.ts).
  */
-export async function sendMagicLinkEmail(userId: string, email: string): Promise<string> {
+export async function sendMagicLinkEmail(userId: string, email: string, callback?: string): Promise<string> {
   const { token, tokenHash } = createMagicLinkToken();
   const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
 
@@ -28,7 +30,10 @@ export async function sendMagicLinkEmail(userId: string, email: string): Promise
     process.env.AUTH_URL ??
     process.env.NEXTAUTH_URL ??
     'https://ihype.org';
-  const link = `${baseUrl.replace(/\/$/, '')}/api/auth/magic?token=${token}`;
+  const safeCallback = publicListenReturnPath(callback);
+  const query = new URLSearchParams({ token });
+  if (safeCallback) query.set('callbackUrl', safeCallback);
+  const link = `${baseUrl.replace(/\/$/, '')}/api/auth/magic?${query}`;
 
   /* The first email that follows the member's language (2026-10-02): the one
      every member receives, written in the locale stored on their account.
@@ -43,7 +48,7 @@ export async function sendMagicLinkEmail(userId: string, email: string): Promise
       to: email,
       subject: t('email.magicLink.subject', 'Your iHYPE sign-in link'),
       text: `${intro}\n\n${link}\n\n${ignore}`,
-      html: `<p>${intro}</p><p><a href="${link}">${link}</a></p><p>${ignore}</p>`,
+      html: `<p>${intro}</p><p><a href="${escapeHtml(link)}">${escapeHtml(link)}</a></p><p>${ignore}</p>`,
     });
   } catch (error) {
     // Do not leave a live bearer token behind when delivery failed.
