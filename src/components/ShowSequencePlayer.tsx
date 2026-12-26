@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildResolvedSequence, type ShowProductionPlan } from '@/lib/show-composer';
+import { observeConfirmedAdPlayback } from '@/lib/confirmed-ad-playback';
 import { useI18n } from '@/components/I18nProvider';
 
 type ShowSequencePlayerProps = {
@@ -93,32 +94,29 @@ export function ShowSequencePlayer({
 
     if (isPlaying) {
       void media.play().catch(() => {
-        setIsPlaying(false);
+        if (mediaRef.current === media) setIsPlaying(false);
       });
     } else {
       media.pause();
     }
   }, [activeItem, isPlaying]);
 
-  // Real marketplace ads (adClipId prefixed "mkt_" — see show-composer.ts)
-  // get a real impression + spend recorded the first time each one starts
-  // playing in an actual broadcast. Preview mode (the DJ auditioning their
-  // own show before it's live) never charges advertisers.
+  // Preview, text-only cues, buffering and failed/skipped audio never report.
   useEffect(() => {
-    if (isPreview || !isPlaying) return;
+    const media = mediaRef.current;
     const clipId = activeItem?.kind === 'AD' ? activeItem.adClipId : undefined;
-    if (!clipId?.startsWith('mkt_') || pingedAdClipIdsRef.current.has(clipId)) return;
-    const playToken = adPlayTokens?.[clipId];
-    if (!playToken) return;
-    pingedAdClipIdsRef.current.add(clipId);
-    void fetch('/api/ads/impression', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ playToken })
-    }).catch(() => {
-      // Keep playback resilient if impression tracking fails.
+    const playToken = clipId ? adPlayTokens?.[clipId] : undefined;
+    if (isPreview || !media || !activeItem?.url || !clipId?.startsWith('mkt_') || !playToken || pingedAdClipIdsRef.current.has(clipId)) return;
+    return observeConfirmedAdPlayback(media, media.src, () => mediaRef.current === media, () => {
+      if (pingedAdClipIdsRef.current.has(clipId)) return;
+      pingedAdClipIdsRef.current.add(clipId);
+      void fetch('/api/ads/impression', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ playToken })
+      }).catch(() => { /* Keep playback resilient if impression tracking fails. */ });
     });
-  }, [activeItem, isPlaying, isPreview, adPlayTokens]);
+  }, [activeItem, isPreview, adPlayTokens]);
 
   function moveToIndex(nextIndex: number) {
     const boundedIndex = Math.max(0, Math.min(nextIndex, resolvedSequence.length - 1));
@@ -165,7 +163,7 @@ export function ShowSequencePlayer({
         <div className="show-sequence-stage-head">
           <div>
             <div className="badge">{isPreview ? t('showSequencePlayer.preview', 'Preview') : t('showSequencePlayer.broadcast', 'Broadcast')}</div>
-            <h3>{activeItem?.label ?? t('showSequencePlayer.runOfShow', 'Run of show')}</h3>
+            <h3>{activeItem?.kind === 'AD' ? `${t('globalMediaPlayer.advertisement', 'Advertisement')}: ` : ''}{activeItem?.label ?? t('showSequencePlayer.runOfShow', 'Run of show')}</h3>
             {activeItem?.notes ? <p className="meta">{activeItem.notes}</p> : null}
           </div>
           <div className="show-sequence-controls">
@@ -201,6 +199,12 @@ export function ShowSequencePlayer({
             controls
             key={activeItem.id}
             onEnded={handleMediaEnded}
+            onError={event => {
+              if (mediaRef.current !== event.currentTarget || activeItem.kind !== 'AD' || !isPlaying) return;
+              // An unavailable spot must not stop the music or register delivery.
+              if (activeIndex < resolvedSequence.length - 1) setActiveIndex(activeIndex + 1);
+              else setIsPlaying(false);
+            }}
             ref={(node) => {
               mediaRef.current = node;
             }}
@@ -225,7 +229,7 @@ export function ShowSequencePlayer({
             <span className="composer-sequence-index">{String(index + 1).padStart(2, '0')}</span>
             <div>
               <strong>{item.label}</strong>
-              <p className="meta">{item.kind}</p>
+              <p className="meta">{item.kind === 'AD' ? t('globalMediaPlayer.advertisement', 'Advertisement') : item.kind}</p>
             </div>
           </button>
         ))}

@@ -87,7 +87,7 @@ export function PlayerQueuePanel({
                   tabIndex={0}
                 >
                   <div style={{ fontSize: '0.9375rem', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{track.title}</div>
-                  <div style={{ fontSize: '0.9375rem', opacity: 0.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{track.artistName}</div>
+                  <div style={{ fontSize: '0.9375rem', opacity: 0.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{track.adClipId || track.id.startsWith('mkt_') ? t('globalMediaPlayer.advertisement', 'Advertisement') : track.artistName}</div>
                 </div>
                 <button onClick={() => removeFromQueue(track.id)} style={{ ...btnBase, opacity: 0.3, fontSize: '0.9375rem' }} title={t('playerQueuePanel.remove', 'Remove')} type="button">✕</button>
               </div>
@@ -111,7 +111,7 @@ export function PlayerQueuePanel({
                   tabIndex={0}
                 >
                   <div style={{ fontSize: '0.9375rem', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{track.title}</div>
-                  <div style={{ fontSize: '0.9375rem', opacity: 0.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{track.artistName}</div>
+                  <div style={{ fontSize: '0.9375rem', opacity: 0.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{track.adClipId || track.id.startsWith('mkt_') ? t('globalMediaPlayer.advertisement', 'Advertisement') : track.artistName}</div>
                 </div>
               </div>
             ))

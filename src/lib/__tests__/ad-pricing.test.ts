@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   quoteSponsorship,
+  canDeliverAdWithinBudget,
+  LEGACY_AD_IMPRESSION_CENTS,
   isAdScope,
   isSponsorshipTerm,
   AD_SCOPES,
@@ -80,5 +82,18 @@ describe('input guards', () => {
     expect(isSponsorshipTerm(2)).toBe(false);
     expect(isSponsorshipTerm('3')).toBe(false);
     expect(isSponsorshipTerm(0)).toBe(false);
+  });
+});
+
+describe('legacy delivery eligibility (same contract on serve and report)', () => {
+  it('requires the full historic 9c to remain, and leaves unlimited rows alone', () => {
+    const capped = { pricingModel: 'METERED', budgetCents: 100 };
+    expect(LEGACY_AD_IMPRESSION_CENTS).toBe(9);
+    expect(canDeliverAdWithinBudget({ ...capped, spentCents: 91 })).toBe(true);
+    expect(canDeliverAdWithinBudget({ ...capped, spentCents: 92 })).toBe(false);
+    expect(canDeliverAdWithinBudget({ ...capped, budgetCents: 0, spentCents: 9999 })).toBe(true);
+  });
+  it('never meters sponsorship delivery', () => {
+    expect(canDeliverAdWithinBudget({ pricingModel: 'SPONSORSHIP', budgetCents: 100, spentCents: 100 })).toBe(true);
   });
 });

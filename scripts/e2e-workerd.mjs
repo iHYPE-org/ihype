@@ -119,6 +119,7 @@ const DEFAULT_TEST_SHARDS = [
   ['e2e/auth.spec.ts', 'e2e/passkey.spec.ts'],
   ['e2e/mmm-shell.spec.ts'],
   ['e2e/data-saving-playback.spec.ts'],
+  ['e2e/ad-playback-integrity.spec.ts'],
   ['e2e/listening-discovery-library.spec.ts'],
   ['e2e/signed-in-header.spec.ts'],
   ['e2e/mobile-member-audit.spec.ts'],

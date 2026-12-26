@@ -13,8 +13,10 @@ vi.mock('@/lib/db', () => {
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     };
   }
+  const transaction = vi.fn(async (callback: (tx: unknown) => unknown) => callback(db));
   const db = new Proxy({} as Record<string, unknown>, {
     get(_t, prop: string) {
+      if (prop === '$transaction') return transaction;
       if (!models.has(prop)) models.set(prop, makeModel());
       return models.get(prop);
     },
@@ -39,6 +41,7 @@ import { AD_PLAY_TOKEN_TTL_MS, createAdPlayToken } from '@/lib/ad-play-token';
 const mockAuth = auth as unknown as ReturnType<typeof vi.fn>;
 
 const mockDb = db as unknown as Record<string, Record<string, ReturnType<typeof vi.fn>>>;
+const transaction = vi.mocked(db.$transaction);
 const mockRate = consumeRateLimit as unknown as ReturnType<typeof vi.fn>;
 
 const HOUR = 60 * 60 * 1000;
@@ -75,6 +78,8 @@ beforeEach(() => {
   mockAuth.mockResolvedValue({ user: { id: 'listener_1' } });
   mockRate.mockResolvedValue({ allowed: true, retryAfterSeconds: 0 });
   mockDb.ad.findUnique.mockResolvedValue(null);
+  mockDb.adImpression.findFirst.mockResolvedValue(null);
+  mockDb.adImpression.create.mockResolvedValue({});
   mockDb.ad.updateMany.mockResolvedValue({ count: 1 });
 });
 
@@ -154,8 +159,43 @@ describe('POST /api/ads/impression — only servable ads spend budget', () => {
     mockDb.ad.findUnique.mockResolvedValue(ad({ budgetCents: 5000, spentCents: 10 }));
     await post(play('a1'));
     expect(mockDb.ad.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ spentCents: { lt: 5000 } }) }),
+      expect.objectContaining({ where: expect.objectContaining({ spentCents: { lte: 4991 } }) }),
     );
+  });
+
+  it('never overspends the last eight cents of legacy budget', async () => {
+    mockDb.ad.findUnique.mockResolvedValue(ad({ budgetCents: 100, spentCents: 92 }));
+    const result = await post(play('a1'));
+    expect((await result.json()).reason).toBe('budget_exhausted');
+    expect(mockDb.ad.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('keeps the exact last nine-cent legacy delivery possible', async () => {
+    mockDb.ad.findUnique.mockResolvedValue(ad({ budgetCents: 100, spentCents: 91 }));
+    expect((await (await post(play('a1'))).json())).toEqual({ ok: true });
+    expect(mockDb.ad.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ spentCents: { lte: 91 } }) }));
+  });
+
+  it('retries a serialization conflict with a fresh dedup lookup', async () => {
+    mockDb.ad.findUnique.mockResolvedValue(ad());
+    transaction.mockRejectedValueOnce({ code: 'P2034' });
+    mockDb.adImpression.findFirst.mockResolvedValue({ id: 'concurrent-winner' });
+    expect((await (await post(play('a1'))).json())).toEqual({ ok: true, skipped: true });
+    expect(transaction).toHaveBeenCalledTimes(2);
+    expect(transaction).toHaveBeenLastCalledWith(expect.any(Function), { isolationLevel: 'Serializable' });
+    expect(mockDb.ad.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('bounds retries and never retries an ambiguous insert failure', async () => {
+    transaction.mockRejectedValueOnce({ code: 'P2034' }).mockRejectedValueOnce({ code: 'P2034' }).mockRejectedValueOnce({ code: 'P2034' });
+    expect((await post(play('a1'))).status).toBe(503);
+    expect(transaction).toHaveBeenCalledTimes(3);
+    transaction.mockClear();
+    mockDb.ad.findUnique.mockResolvedValue(ad());
+    mockDb.adImpression.create.mockRejectedValueOnce(new Error('database error'));
+    expect((await post(play('a1'))).status).toBe(503);
+    expect(transaction).toHaveBeenCalledTimes(1);
+    expect(transaction).toHaveBeenLastCalledWith(expect.any(Function), { isolationLevel: 'Serializable' });
   });
 
   it('does not meter a SPONSORSHIP, and cannot retire one for spend', async () => {
@@ -189,7 +229,7 @@ describe('POST /api/ads/impression — only servable ads spend budget', () => {
     mockDb.ad.findUnique.mockResolvedValue(ad());
     const res = await post(play('a1', ''));
     expect(await res.json()).toEqual({ ok: true });
-    expect(mockRate).toHaveBeenCalledWith('ad-impression:play:9.9.9.9:a1', expect.objectContaining({ limit: 1 }));
+    expect(mockRate).toHaveBeenCalledWith('ad-impression:play:9.9.9.9:a1', expect.objectContaining({ limit: 1, requireAtomic: true }));
     // The bucket says this address already played this ad today → skipped, no spend.
     mockRate.mockImplementation(async (key: string) => ({ allowed: !key.startsWith('ad-impression:play:'), retryAfterSeconds: 0 }));
     mockDb.ad.updateMany.mockClear();

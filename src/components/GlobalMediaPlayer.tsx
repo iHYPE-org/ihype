@@ -16,6 +16,7 @@ import dynamic from 'next/dynamic';
 import { usePlayerKeyboard } from '@/lib/usePlayerKeyboard';
 import { useDataSavingPlayback } from '@/lib/playback-data-saving';
 import { useI18n } from '@/components/I18nProvider';
+import { observeConfirmedAdPlayback, isAdvertisingTrack } from '@/lib/confirmed-ad-playback';
 import { resolvePlaybackFailure } from '@/lib/player-recovery';
 import { TrackLyrics } from '@/components/TrackLyrics';
 import { resolvePlaybackGain } from '@/lib/track-gain';
@@ -144,6 +145,12 @@ function persistableTrack({ id, title, artistName, url, mediaId, artistProfileSl
   return { id, title, artistName, url, mediaId, artistProfileSlug, loudnessLufs, truePeakDbtp };
 }
 
+function persistableQueue(queue: MediaTrack[], track: MediaTrack | null) {
+  const music = queue.filter(item => !isAdvertisingTrack(item)).map(persistableTrack);
+  const currentTrack = track && !isAdvertisingTrack(track) ? persistableTrack(track) : null;
+  return { queue: music, currentTrack, currentIndex: currentTrack ? music.findIndex(item => item.id === currentTrack.id) : -1 };
+}
+
 /** The absolute URL a media element reports back from `.src` for `url`. */
 function resolveMediaUrl(url: string): string {
   try {
@@ -165,6 +172,7 @@ function shuffleAfter<T>(arr: T[], fromIndex: number): T[] {
 
 export function MediaPlayerProvider({ children }: { children: ReactNode }) {
   const { data: memberSession, status: memberSessionStatus } = useSession();
+  const { t } = useI18n();
   const dataSaving = useDataSavingPlayback();
   const memberId = memberSession?.user?.id;
   const [navigationRecovery, setNavigationRecovery] = useState<unknown>(null);
@@ -256,9 +264,10 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
     if (!raw) return;
     try {
       const p = JSON.parse(raw) as PersistedPlayerState;
-      setQueue(p.queue ?? []);
-      setCurrentIndex(p.currentIndex ?? -1);
-      setCurrentTrack(p.currentTrack ?? null);
+      const music = persistableQueue(p.queue ?? [], p.currentTrack ?? null);
+      setQueue(music.queue);
+      setCurrentIndex(music.currentIndex);
+      setCurrentTrack(music.currentTrack);
       if (p.repeatMode) setRepeatModeState(p.repeatMode);
       if (typeof p.isShuffle === 'boolean') setIsShuffle(p.isShuffle);
       if (p.playbackRate) setPlaybackRateState(p.playbackRate);
@@ -276,9 +285,7 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
     if (persistTimerRef.current) clearTimeout(persistTimerRef.current);
     persistTimerRef.current = setTimeout(() => {
       const payload: PersistedPlayerState = {
-        queue: queue.map(persistableTrack),
-        currentIndex,
-        currentTrack: currentTrack ? persistableTrack(currentTrack) : null,
+        ...persistableQueue(queue, currentTrack),
         repeatMode, isShuffle, playbackRate, isAutoplay, isMuted
       };
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -301,7 +308,7 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
             audio.src !== resolveMediaUrl(currentTrack.url)) return;
         const path = new URL(target, window.location.origin).pathname;
         const payload: PersistedPlayerState = {
-          queue: queue.map(persistableTrack), currentIndex, currentTrack: persistableTrack(currentTrack),
+          ...persistableQueue(queue, currentTrack),
           repeatMode, isShuffle, playbackRate, isAutoplay, isMuted,
         };
         const marker: PlayerNavigationRecovery = { memberId, trackId: currentTrack.id, path, at: Date.now(), seconds: audio.currentTime };
@@ -412,7 +419,7 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
     if (!currentTrack) { navigator.mediaSession.metadata = null; return; }
     navigator.mediaSession.metadata = new MediaMetadata({
       title: currentTrack.title,
-      artist: currentTrack.artistName,
+      artist: isAdvertisingTrack(currentTrack) ? t('globalMediaPlayer.advertisement', 'Advertisement') : currentTrack.artistName,
       artwork: dataSaving === false && currentTrack.artworkUrl
         ? [
             { src: currentTrack.artworkUrl, sizes: '512x512', type: 'image/jpeg' },
@@ -442,11 +449,11 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
       const a = audioRef.current;
       if (a) { a.currentTime = Math.max(0, a.currentTime - (d.seekOffset ?? 10)); setCurrentTime(a.currentTime); }
     });
-  }, [currentTrack, dataSaving]);
+  }, [currentTrack, dataSaving, t]);
 
   // ── Track history ──────────────────────────────────────────────────────────
   useEffect(() => {
-    if (!currentTrack) return;
+    if (!currentTrack || isAdvertisingTrack(currentTrack)) return;
     setHistory(prev => {
       // Avoid duplicating the most-recent entry when pausing/resuming
       if (prev[0]?.id === currentTrack.id) return prev;
@@ -566,7 +573,7 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
           consecutiveErrors: consecutiveErrorsRef.current,
           queueLength: queue.length,
           index,
-          repeatMode,
+          repeatMode: currentTrack && isAdvertisingTrack(currentTrack) && repeatMode === 'one' ? 'off' : repeatMode,
         });
 
         if (decision.action === 'stop') {
@@ -655,7 +662,9 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
       if (context && context.state !== 'running') {
         void context.resume().catch(() => undefined);
       }
-      void audio.play().catch(() => setIsPlaying(false));
+      void audio.play().catch(() => {
+        if (loadedTrackId.current === currentTrack.id && audio.src === wanted) setIsPlaying(false);
+      });
     } else {
       audio.pause();
     }
@@ -715,34 +724,31 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
     };
   }, [navigationRecovery, memberId, memberSessionStatus, currentTrack, isPlaying]);
 
-  /* ── Ad impressions ─────────────────────────────────────────────────────────
-     An advertising break that actually starts playing is what spends an
-     advertiser's budget, so this is the station's counterpart to the same call
-     in `ShowSequencePlayer`. Only a `mkt_` clip is a real campaign; a built-in
-     placeholder has no `Ad` row to bill. Reported once per clip per mounted
-     player — the route itself is the authority on the real limit (signed in,
-     once per member per ad per day), so a duplicate here is refused there
-     rather than double-charged. */
+  /* A served receipt is reportable only when the actual active audio advances.
+     A play intent, a preloaded ad or a rejected play() spends nothing. Track
+     identity and currentSrc guard against stale events on the reused element.
+     Keep the existing per-campaign mounted-session and server daily dedup. */
   useEffect(() => {
-    if (!isPlaying) return;
+    const audio = audioRef.current;
     const clipId = currentTrack?.adClipId;
-    if (!clipId || !clipId.startsWith('mkt_')) return;
-    /* No receipt, no report. The route reads the campaign out of the token and
-       refuses a bare id, so posting without one is a wasted request that also
-       looks, in the logs, exactly like the forgery the token exists to stop. */
     const playToken = currentTrack?.adPlayToken;
-    if (!playToken) return;
-    if (reportedAdClipsRef.current.has(clipId)) return;
-    reportedAdClipsRef.current.add(clipId);
-    void fetch('/api/ads/impression', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ playToken })
-    }).catch(() => {});
-  }, [currentTrack, isPlaying]);
+    if (!audio || !currentTrack || !clipId?.startsWith('mkt_') || !playToken || reportedAdClipsRef.current.has(clipId)) return;
+    const trackId = currentTrack.id;
+    return observeConfirmedAdPlayback(audio, resolveMediaUrl(currentTrack.url),
+      () => audioRef.current === audio && loadedTrackId.current === trackId,
+      () => {
+        if (reportedAdClipsRef.current.has(clipId)) return;
+        reportedAdClipsRef.current.add(clipId);
+        void fetch('/api/ads/impression', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ playToken })
+        }).catch(() => {});
+      });
+  }, [currentTrack]);
 
   function persistCompletedMediaListen(track: MediaTrack | null) {
-    if (!track?.mediaId) return;
+    if (!track?.mediaId || isAdvertisingTrack(track)) return;
     if (completedMediaIdsRef.current.has(track.mediaId)) return;
     completedMediaIdsRef.current.add(track.mediaId);
     void fetch('/api/media-listens', {
@@ -1040,7 +1046,7 @@ export function SitePlayerDock() {
   }
 
   async function shareCurrentTrack() {
-    if (!currentTrack) return;
+    if (!currentTrack || isAdvertisingTrack(currentTrack)) return;
     const url = currentTrack.shareUrl
       ? (currentTrack.shareUrl.startsWith('http') ? currentTrack.shareUrl : window.location.origin + currentTrack.shareUrl)
       : currentTrack.artistProfileSlug
@@ -1132,17 +1138,17 @@ export function SitePlayerDock() {
               aria-label={t('globalMediaPlayer.sleepTimer', 'Sleep timer')} title={sleepMinutes ? `${t('globalMediaPlayer.sleepIn', 'Sleep in')} ${sleepRemainingSeconds !== null ? fmtSleep(sleepRemainingSeconds) : '—'} — ${t('globalMediaPlayer.clickToCancel', 'click to cancel')}` : t('globalMediaPlayer.sleepTimer', 'Sleep timer')} type="button">
               {sleepMinutes !== null && sleepRemainingSeconds !== null ? fmtSleep(sleepRemainingSeconds) : '☾'}
             </button>
-            <button className="site-dock-tool" data-on={toolOn(copied)} onClick={shareCurrentTrack} aria-label={t('globalMediaPlayer.shareTrack', 'Share track')} title={t('globalMediaPlayer.copyTrackLink', 'Copy track link')} type="button">
+            {!isAdvertisingTrack(currentTrack) && <button className="site-dock-tool" data-on={toolOn(copied)} onClick={shareCurrentTrack} aria-label={t('globalMediaPlayer.shareTrack', 'Share track')} title={t('globalMediaPlayer.copyTrackLink', 'Copy track link')} type="button">
               {copied ? '✓' : '⬆'}
-            </button>
+            </button>}
             <button className="site-dock-tool" data-on={toolOn(panel !== null)} onClick={() => togglePanel('queue')} aria-expanded={panel !== null} aria-label={t('globalMediaPlayer.toggleQueue', 'Toggle queue')} title={t('globalMediaPlayer.queueAndHistory', 'Queue & history')} type="button">
               ≡
               {upcomingTracks.length > 0 && <span className="site-dock-tool-badge site-dock-tool-count">{upcomingTracks.length}</span>}
             </button>
-            <FanPlaylistManager currentTrack={currentTrack} playTrack={playTrack} />
+            {!isAdvertisingTrack(currentTrack) && <FanPlaylistManager currentTrack={currentTrack} playTrack={playTrack} />}
           </div>
 
-          <TrackLyrics key={currentTrack.mediaId ?? currentTrack.id} mediaId={currentTrack.mediaId ?? currentTrack.id} currentTime={currentTime} onSeek={seekTo} />
+          {!isAdvertisingTrack(currentTrack) && <TrackLyrics key={currentTrack.mediaId ?? currentTrack.id} mediaId={currentTrack.mediaId ?? currentTrack.id} currentTime={currentTime} onSeek={seekTo} />}
 
           <PlayerQueuePanel
             panel={panel}
@@ -1175,7 +1181,7 @@ export function SitePlayerDock() {
           onClick={() => setExpanded(v => !v)}
           aria-expanded={expanded}
           aria-controls={expanded ? 'site-dock-sheet' : undefined}
-          aria-label={expanded ? t('globalMediaPlayer.collapsePlayerControls', 'Collapse player controls') : t('globalMediaPlayer.expandPlayerControls', 'Expand player controls')}
+          aria-label={`${isAdvertisingTrack(currentTrack) ? `${t('globalMediaPlayer.advertisement', 'Advertisement')}: ${currentTrack.title}. ` : ''}${expanded ? t('globalMediaPlayer.collapsePlayerControls', 'Collapse player controls') : t('globalMediaPlayer.expandPlayerControls', 'Expand player controls')}`}
           type="button"
         >
           <span className="site-dock-art">
@@ -1184,7 +1190,7 @@ export function SitePlayerDock() {
               : <span aria-hidden="true">{initial}</span>}
           </span>
           <span className="site-dock-meta">
-            <span className="site-dock-title">{currentTrack.title}</span>
+            <span className="site-dock-title">{isAdvertisingTrack(currentTrack) ? `${t('globalMediaPlayer.advertisement', 'Advertisement')}: ` : ''}{currentTrack.title}</span>
             {/* The status line replaces the artist name only while something
                 is actually wrong or loading — an unheard error is the same bug
                 as no error handling at all. role="status" so screen readers

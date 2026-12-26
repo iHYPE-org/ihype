@@ -219,6 +219,7 @@ export function MmmFullPlayer({
   onTogglePlay,
   open,
   playing,
+  playbackError,
   progress,
   queue = [],
   track,
@@ -254,6 +255,7 @@ export function MmmFullPlayer({
   onTogglePlay: () => void;
   open: boolean;
   playing: boolean;
+  playbackError?: string | null;
   /** 0–100. */
   progress: number;
   queue?: MmmPlayerTrack[];
@@ -461,7 +463,8 @@ export function MmmFullPlayer({
           )}
         </section>
         <section aria-labelledby={`${modeId}-lyrics-tab`} className="mmm-immersive-stage" id={`${modeId}-lyrics-panel`} role="tabpanel" hidden={mode !== 'lyrics'}>
-          {mode === 'lyrics' && <TrackLyrics key={mediaId || track.title} mediaId={mediaId} currentTime={currentTime} onSeek={seekTo} showUnavailable immersive />}
+          {mode === 'lyrics' && !track.isAd && <TrackLyrics key={mediaId || track.title} mediaId={mediaId} currentTime={currentTime} onSeek={seekTo} showUnavailable immersive />}
+          {mode === 'lyrics' && track.isAd && <p className="mmm-full-meta">{t('globalMediaPlayer.advertisement', 'Advertisement')}</p>}
         </section>
         {showVideosTab && <section aria-labelledby={`${modeId}-videos-tab`} className="mmm-immersive-stage" id={`${modeId}-videos-panel`} role="tabpanel" hidden={mode !== 'videos'}>
           {mode === 'videos' && <>
@@ -491,8 +494,9 @@ export function MmmFullPlayer({
 
         <div className="mmm-full-titles">
           <h2 className="mmm-full-title">{track.title}</h2>
+          {playbackError && <p role="status" className="mmm-full-meta">{playbackError}</p>}
           <p className="mmm-full-meta">
-            {onOpenArtist ? (
+            {track.isAd ? <span className="mmm-full-name" data-plain="">{t('globalMediaPlayer.advertisement', 'Advertisement')}</span> : onOpenArtist ? (
               <button className="mmm-full-name" onClick={onOpenArtist} type="button">{track.artist}</button>
             ) : (
               <span className="mmm-full-name" data-plain="">{track.artist}</span>
@@ -665,7 +669,7 @@ export function MmmFullPlayer({
               >
                 <span className="mmm-queue-index">{String(index + 1).padStart(2, '0')}</span>
                 <span className="mmm-queue-title">{item.title}</span>
-                <span className="mmm-queue-artist">{item.artist}</span>
+                <span className="mmm-queue-artist">{item.isAd ? t('globalMediaPlayer.advertisement', 'Advertisement') : item.artist}</span>
               </button>
             ))}
         </div>
@@ -682,7 +686,7 @@ export function MmmFullPlayer({
               >
                 <span aria-hidden="true" className="mmm-queue-index">·</span>
                 <span className="mmm-queue-title">{item.title}</span>
-                <span className="mmm-queue-artist">{item.artist}</span>
+                <span className="mmm-queue-artist">{item.isAd ? t('globalMediaPlayer.advertisement', 'Advertisement') : item.artist}</span>
               </button>
             ))}
           </div>

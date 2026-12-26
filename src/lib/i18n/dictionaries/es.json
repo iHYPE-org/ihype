@@ -1,4 +1,5 @@
 {
+  "globalMediaPlayer.advertisement": "Anuncio",
   "mmmPlayerScene.title": "Artista y próximos conciertos",
   "mmmPlayerScene.failed": "No se pudieron cargar los datos del artista.",
   "mmmPlayerScene.unavailable": "Datos del artista no disponibles.",
