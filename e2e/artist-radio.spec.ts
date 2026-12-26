@@ -10,11 +10,10 @@ test('artist radio plays its chosen track, extends only related eligible music w
   const stamp = Date.now().toString(36);
   const viewer = await applySessionCookie(context, `e2e-artist-radio-${stamp}@ihype.test`);
   const seed = await seedPlayableStation({ fanUserId: viewer.user.id, key: `artist-radio-${stamp}` });
-  const other = await seedSessionCookie(`e2e-artist-radio-other-${stamp}@ihype.test`, { profiles: [
-    { type: 'ARTIST', name: 'Unrelated distant act', verified: true },
-    { type: 'ARTIST', name: 'Unrelated genre act', verified: true },
-    { type: 'ARTIST', name: 'Unverified act', verified: false },
-  ] });
+  // seedSessionCookie uses one slug per owner/type, so three same-type
+  // profiles on a single owner collapse to one upsert. Separate scratch
+  // owners ensure these truly distinct eligibility boundaries.
+  const excludedOwners = await Promise.all([0, 1, 2].map(i => seedSessionCookie(`e2e-artist-radio-other-${stamp}-${i}@ihype.test`)));
   const advertiser = await seedSessionCookie(`e2e-artist-radio-ad-${stamp}@ihype.test`, { advertiser: { companyName: 'Scratch Radio Sponsor', campaigns: [{
     title: `Scratch radio spot ${stamp}`, status: 'APPROVED', pricingModel: 'SPONSORSHIP', budgetCents: 2500, createdAt: new Date(), startsAt: new Date(Date.now()-1000), endsAt: new Date(Date.now()+86400000), authorizedAt: new Date(),
   }] } });
@@ -42,10 +41,20 @@ test('artist radio plays its chosen track, extends only related eligible music w
         createdAt: new Date(Date.now()-i*1000) };
     });
     await prisma.artistMediaAsset.createMany({ data: more });
-    for (let i = 0; i < other.profiles.length; i++) {
-      const p = other.profiles[i];
-      await prisma.profile.update({ where: { id: p.id }, data: { discoverable: true, city: i === 0 ? 'Other city' : city, stateRegion: 'ME', country: 'US', genres: i === 1 ? ['Country'] : ['Dream-pop'] } });
-      await prisma.artistMediaAsset.create({ data: { ...more[0], hexId: hex(`other-${i}`), profileId: p.id, title: `Excluded radio fixture ${i}` } });
+    // Use explicit unique fixture slugs instead of the helper's short
+    // timestamp-like owner-ID prefix, which can collide across fast seeds.
+    const excludedProfiles = await Promise.all(excludedOwners.map((owner, i) => prisma.profile.create({ data: {
+      slug: `e2e-radio-excluded-${stamp}-${i}`, hexId: hex(`excluded-profile-${i}`), name: ['Unrelated distant act','Unrelated genre act','Unverified act'][i],
+      type: 'ARTIST', ownerId: owner.user.id, discoverable: true, verificationStatus: i === 2 ? 'UNVERIFIED' : 'VERIFIED',
+      city: i === 0 ? 'Other city' : city, stateRegion: 'ME', country: 'US', genres: i === 1 ? ['Country'] : ['Dream-pop'],
+    }, select: { id: true, slug: true, verificationStatus: true, city: true, genres: true } })));
+    expect(new Set(excludedProfiles.map(profile => profile.id)).size).toBe(3);
+    for (let i = 0; i < excludedProfiles.length; i++) {
+      const profile = excludedProfiles[i];
+      expect(profile.verificationStatus).toBe(i === 2 ? 'UNVERIFIED' : 'VERIFIED');
+      expect(profile.city).toBe(i === 0 ? 'Other city' : city);
+      expect(profile.genres).toEqual(i === 1 ? ['Country'] : ['Dream-pop']);
+      await prisma.artistMediaAsset.create({ data: { ...more[0], hexId: hex(`other-${i}`), profileId: profile.id, title: `Excluded radio fixture ${i}` } });
     }
     await prisma.artistMediaAsset.createMany({ data: [
       { ...more[0], hexId: hex('held'), title: 'Unreleased radio fixture', isPublished: false },
@@ -128,7 +137,7 @@ test('artist radio plays its chosen track, extends only related eligible music w
     // is unchanged, and no radio is started merely by opening the page.
     await page.goto(`/app/artists/${seed.artistSlug}`);
     await expect(page.getByRole('button', { name: 'Artist radio', exact: true })).toBeVisible();
-    expect((await context.request.get(`/api/radio/artist?artist=${other.profiles[2].slug}`)).status()).toBe(404);
+    expect((await context.request.get(`/api/radio/artist?artist=${excludedProfiles[2].slug}`)).status()).toBe(404);
     expect(requested).toEqual(['/api/radio/artist','/api/radio/artist','/api/radio/artist']);
   } finally {
     if (adId) {
