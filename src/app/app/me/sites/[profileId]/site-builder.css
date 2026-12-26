@@ -1,8 +1,8 @@
 /* One-page site builder uses Music · Map · Me primitives and tokens. */
-.ih-builder { max-width: 1180px; margin: 0 auto; padding: 16px clamp(12px, 3vw, 28px) 48px; color: var(--ink); }
-.ih-builder-head { display: flex; align-items: start; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 28px; }
-.ih-builder-head h1 { font-size: clamp(1.7rem, 4vw, 2.5rem); margin: 8px 0; line-height: 1.2; }
-.ih-builder-head p { color: var(--ink-a65); max-width: 600px; line-height: 1.6; }
+.ih-builder { max-width: 1180px; margin: 0 auto; padding: 8px clamp(12px, 3vw, 28px) 48px; color: var(--ink); }
+.ih-builder-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.ih-builder-head h1:not(.sr-only) { flex: 1; min-width: 0; font-size: clamp(1.25rem, 4vw, 1.7rem); margin: 0; line-height: 1.2; overflow-wrap: anywhere; }
+.ih-builder-head .ih-builder-secondary { min-width: 48px; min-height: 48px; padding: 8px; margin-inline-start: auto; }
 .ih-builder h2, .ih-builder h3 { margin: 0; }
 .ih-builder-grid { display: grid; grid-template-columns: minmax(0,1fr); align-items: start; gap: 20px; }
 .ih-builder-editor, .ih-builder-preview, .ih-builder-video { border-radius: 20px; border: 1px solid var(--line); background: var(--card-bg, var(--bg-2)); padding: clamp(16px,3vw,24px); min-width: 0; }
@@ -28,9 +28,9 @@
 .ih-builder-note { font-size: .94rem; color: var(--ink-a65); line-height: 1.5; margin: 16px 0; }
 .ih-builder-save { display: flex; gap: 8px; flex-wrap: wrap; padding-top: 12px; }
 .ih-builder .ih-builder-primary { background: var(--accent); color: var(--ink-on-accent); border-color: var(--accent); }
-.ih-builder-alert, .ih-builder-success, .ih-builder-live { border-radius: 12px; padding: 12px 16px; margin: 12px 0; background: var(--bg-2); border: 1px solid var(--line); overflow-wrap: anywhere; }
+.ih-builder-alert, .ih-builder-success { border-radius: 12px; padding: 12px 16px; margin: 12px 0; background: var(--bg-2); border: 1px solid var(--line); overflow-wrap: anywhere; }
 .ih-builder-alert { border-left: 4px solid var(--danger); }
-.ih-builder-success, .ih-builder-live { border-left: 4px solid var(--success); }
+.ih-builder-success { border-left: 4px solid var(--success); }
 .ih-builder-secondary { display: inline-flex; align-items: center; text-decoration: none; justify-content: center; }
 .ih-builder-video { margin: 24px 0 0; }
 .ih-builder-video > p { max-width: 800px; color: var(--ink-a65); line-height: 1.6; }
@@ -93,15 +93,16 @@
   position: sticky;
   top: 0;
   z-index: 3;
-  padding: 8px 12px;
+  padding: 4px 8px;
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: 12px;
-  margin-block-end: 12px;
+  margin-block-end: 8px;
 }
 .ih-builder-status { margin: 0 0 8px; font-size: .94rem; }
 .ih-builder-publish-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
-.ih-builder-publish-buttons button { padding-inline: 12px; }
+.ih-builder-publish-buttons button { padding-inline: 12px; min-height: 48px; }
+.ih-builder[data-builder-mode="automatic"] .ih-builder-publishing .ih-builder-publish-buttons button { flex: 1; min-width: 48px; padding-inline: 8px; overflow-wrap: anywhere; }
 .ih-builder-publish-buttons button[aria-pressed="true"] { border-color: var(--accent-text); }
 .ih-builder-visitor-preview { margin-block: 16px; }
 .ih-builder-preview-scroll { overflow: auto; border: 1px solid var(--line); }
@@ -142,7 +143,9 @@
 .ih-builder-share-card p { margin-block: 8px 0; }
 .ih-builder-background textarea { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; }
 
-.ih-builder-profile-picker, .ih-builder-mode-hint { min-width: 0; }
+.ih-builder-profile-picker { flex: 1; min-width: 0; }
+.ih-builder .ih-builder-profile-picker select { padding: 8px; min-height: 48px; }
+.ih-builder-mode-hint { flex-basis: 100%; min-width: 0; }
 .ih-builder-mode-hint { margin: 0; color: var(--ink-a65); font-size: .9375rem; }
 .ih-builder[data-view-mode="user"] > :not(.ih-builder-mode-selector):not(.ih-builder-visitor-preview):not(.ih-builder-publishing):not(.ih-builder-review) { display: none; }
 .ih-builder[data-view-mode="user"] .ih-builder-preview-scroll iframe { min-height: 75vh; }
@@ -207,15 +210,18 @@
   .ih-builder-publishing { position: static; scroll-margin-top: 8rem; }
 }
 
-.ih-builder-mode-selector { display: grid; gap: 8px; margin-block-end: 16px; min-width: 0; }
+.ih-builder-mode-selector { display: grid; gap: 8px; margin-block-end: 4px; min-width: 0; }
 .ih-builder-mode-selector .fan-entry-subnav { padding: 0; }
 .ih-builder-mode-selector .fan-entry-subnav button { width: 100%; border: 0; padding: 4px; min-height: 48px; font-size: .9375rem; background: transparent; white-space: normal; }
 .ih-builder-mode-selector .fan-entry-subnav button span { white-space: normal; overflow-wrap: anywhere; overflow: visible; }
 .ih-builder-mode-selector .fan-entry-subnav li[data-carousel-active="true"] button { background: var(--accent); color: var(--ink-on-accent); }
 .ih-builder-auto { display: grid; gap: 12px; min-width: 0; }
 .ih-builder-auto-note { margin: 0; padding: 8px; color: var(--ink-2); background: var(--bg-2); border-radius: var(--radius-card); overflow-wrap: anywhere; }
-.ih-builder-auto-note p { margin: 0; }
-.ih-builder-auto-note a { display: inline-flex; align-items: center; min-height: 48px; color: var(--accent-text); }
+.ih-builder-publish-details summary { min-height: 48px; cursor: pointer; align-content: center; }
+.ih-builder-publish-details p { margin-block: 4px; }
+.ih-builder-publish-details a { display: inline-flex; align-items: center; min-height: 48px; color: var(--accent-text); }
+.ih-builder-live { border: 1px solid var(--line); border-left: 4px solid var(--success); border-radius: 12px; background: var(--bg-2); overflow-wrap: anywhere; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 4px 8px; margin: 8px 0; }
+.ih-builder-live a { flex: 1; display: inline-flex; align-items: center; min-height: 48px; }
 .ih-builder-auto-themes { min-width: 0; }
 .ih-builder-auto-themes button { min-width: 0; overflow-wrap: anywhere; }
 .ih-builder-embedded-frame { display: block; width: 100%; max-width: 100%; border: 0; border-radius: var(--radius-card); }

@@ -433,8 +433,14 @@ export function ProfileSiteBuilder({ profileId, profiles, fanMail }: { profileId
     none: t('siteBuilder.primaryNone', 'Hide primary action'),
   };
 
+  const publicationStatus = busy ? t('siteBuilder.savingChanges', 'Saving changes…') : site.published
+            ? saved.draftDiffers || hasUnsavedChanges
+              ? t('siteBuilder.liveWithDraft', 'Live · Private changes pending')
+              : t('siteBuilder.liveUpToDate', 'Live · Up to date')
+            : hasUnsavedChanges ? t('siteBuilder.draftUnsaved', 'Private draft · Unsaved changes') : t('siteBuilder.privateDraft', 'Private draft');
+
   return (
-    <section className="ih-builder" data-view-mode={viewMode} aria-busy={editingLocked || uploading} aria-label={t("siteBuilder.onepageWebsiteAndVideoCreator", "One-page website and video creator")}>
+    <section className="ih-builder" data-view-mode={viewMode} data-builder-mode={builderMode} aria-busy={editingLocked || uploading} aria-label={t("siteBuilder.onepageWebsiteAndVideoCreator", "One-page website and video creator")}>
       <div className="ih-builder-mode-selector">
         <PublicNavigation label={t('siteAuto.modes', 'Page creator views')}
           items={[
@@ -447,26 +453,23 @@ export function ProfileSiteBuilder({ profileId, profiles, fanMail }: { profileId
               setBuilderMode(value); setViewMode('admin'); setPreviewUrl('');
             }
           } }} />
+      </div>
+      <div className="ih-builder-head">
+        <h1 className={profiles.length > 1 ? 'sr-only' : undefined}>{profile.name}</h1>
         {profiles.length > 1 && <label className="ih-builder-profile-picker">
-          {t('siteBuilder.chooseProfile', 'Choose profile')}
+          <span className="sr-only">{t('siteBuilder.chooseProfile', 'Choose profile')}</span>
           <select value={profileId} disabled={hasUnsavedChanges || editingLocked || uploading} onChange={event => router.push(`/app/me/sites/${encodeURIComponent(event.currentTarget.value)}`)}>
             {profiles.map(item => <option key={item.id} value={item.id}>{item.name} · {item.type === 'ARTIST' ? t('siteBuilder.artistType', 'Artist') : t('siteBuilder.venueType', 'Venue')}</option>)}
           </select>
         </label>}
-        {hasUnsavedChanges && profiles.length > 1 && <p className="ih-builder-mode-hint">{t('siteBuilder.saveBeforeSwitching', 'Save your changes before switching profiles.')}</p>}
-      </div>
-      <div className="ih-builder-head">
-        <div>
-          <h1>{profile.name}</h1>
-          <p>{t('siteAuto.connected', 'Your page is composed from your iHYPE profile. Preview it, add content when ready, and publish when you choose.')}</p>
-        </div>
         {editingLocked || uploading ? (
           <span className="ih-builder-secondary" aria-disabled="true">
-            {t("siteBuilder.finishActionBeforeLeaving", "Finish or cancel your current action before leaving")}
+            <span className="sr-only">{t("siteBuilder.finishActionBeforeLeaving", "Finish or cancel your current action before leaving")}</span><span aria-hidden="true">←</span>
           </span>
         ) : (
-          <Link href={`/app/me/profiles?profile=${profile.id}`} className="ih-builder-secondary">{t("siteBuilder.backToProfiles", "Back to profiles")}</Link>
+          <Link href={`/app/me/profiles?profile=${profile.id}`} className="ih-builder-secondary" aria-label={t("siteBuilder.backToProfiles", "Back to profiles")} title={t("siteBuilder.backToProfiles", "Back to profiles")}><span aria-hidden="true">←</span></Link>
         )}
+        {hasUnsavedChanges && profiles.length > 1 && <p className="ih-builder-mode-hint">{t('siteBuilder.saveBeforeSwitching', 'Save your changes before switching profiles.')}</p>}
       </div>
       {builderMode === 'advanced' && viewMode === 'admin' && <details className="ih-builder-owner-tools">
         <summary>{t('siteBuilder.ownerTools', 'Manage your profile')}</summary>
@@ -479,15 +482,31 @@ export function ProfileSiteBuilder({ profileId, profiles, fanMail }: { profileId
         </div>
       </details>}
       <div className="ih-builder-publishing" id="site-builder-publishing">
-        {saved.draftSavedAt && <p className="ih-builder-note">{t('siteBuilder.lastDraftSave', 'Last draft save · {time}')
-          .replace('{time}', formatDate(locale, saved.draftSavedAt, { dateStyle: 'medium', timeStyle: 'short' }))}</p>}
-        <p role="status" className="ih-builder-status">
-          {busy ? t('siteBuilder.savingChanges', 'Saving changes…') : site.published
-            ? saved.draftDiffers || hasUnsavedChanges
-              ? t('siteBuilder.liveWithDraft', 'Live · Private changes pending')
-              : t('siteBuilder.liveUpToDate', 'Live · Up to date')
-            : hasUnsavedChanges ? t('siteBuilder.draftUnsaved', 'Private draft · Unsaved changes') : t('siteBuilder.privateDraft', 'Private draft')}
-        </p>
+        {(builderMode !== 'advanced' || saved.draftSavedAt) ? <details className="ih-builder-publish-details">
+          <summary><span role="status" className="ih-builder-status">
+            {publicationStatus}
+          </span></summary>
+          {saved.draftSavedAt && <p className="ih-builder-note">{t('siteBuilder.lastDraftSave', 'Last draft save · {time}')
+            .replace('{time}', formatDate(locale, saved.draftSavedAt, { dateStyle: 'medium', timeStyle: 'short' }))}</p>}
+          {builderMode !== 'advanced' && <>
+            <p>{t('siteAuto.connected', 'Your page is composed from your iHYPE profile. Preview it, add content when ready, and publish when you choose.')}</p>
+            {content !== null && (
+              <p>{!profile.heroImage && !profile.avatarImage && !site.backgroundImages.hero
+                ? t('siteAuto.addArtwork', 'Add artwork to give your page a stronger first impression.')
+                : !site.bio && !publicProfileCopy(profile).about
+                  ? t('siteAuto.addBio', 'Add a short bio so visitors can get to know you.')
+                  : profile.type === 'ARTIST' && !content.tracks.length
+                    ? t('siteAuto.addMusic', 'Add a released track so visitors can listen.')
+                    : profile.type === 'VENUE' && !content.events.length
+                      ? t('siteAuto.addShows', 'Add an upcoming show so visitors know when to visit.')
+                      : t('siteAuto.ready', 'Your page is ready to review. Sections without content are left out.')}</p>
+            )}
+            <Link href={`/app/me/profiles?profile=${profile.id}`}>{t('siteAuto.editProfile', 'Edit profile content')}</Link>
+          </>}
+        </details> : <p className="ih-builder-status" role="status">{publicationStatus}</p>}
+        {(profile.verificationStatus !== 'VERIFIED' || !profile.discoverable) && <p role="status" className="ih-builder-auto-note">{t('siteAuto.verification', 'Verify your profile and enable public discovery before publishing. You can still preview your private page.')}</p>}
+        {builderMode !== 'advanced' && content === null && <p role="status" className="ih-builder-auto-note">{t('siteBuilder.previewContentUnavailable', 'Music and tour content could not be loaded. Reload to try again.')}</p>}
+        {builderMode !== 'advanced' && hasUnsavedChanges && <p role="status" className="ih-builder-status">{t('siteAuto.previewSaved', 'Preview shows your last saved draft. Save changes to update it.')}</p>}
         {message && !hasUnsavedChanges && <p role="status" className="ih-builder-status">{message}</p>}
         {error && <p role="alert" className="ih-builder-alert">{error}</p>}
         <div className="ih-builder-publish-buttons">
@@ -558,13 +577,12 @@ export function ProfileSiteBuilder({ profileId, profiles, fanMail }: { profileId
       )}
       {site.published && publicUrl && !editingLocked && !uploading && (
         <div className="ih-builder-live">
-          <a href={publicUrl} rel="noopener noreferrer" target="_blank">{publicUrl}</a>
+          <a href={publicUrl} rel="noopener noreferrer" target="_blank">{t("creatorReadiness.openPublic", "Open public website")}</a>
           <button type="button" onClick={copyPublicLink}>{t('siteBuilder.copyLink', 'Copy link')}</button>
         </div>
       )}
       {builderMode !== 'advanced' && viewMode === 'admin' && (
         <div className="ih-builder-auto">
-          {profile.verificationStatus !== 'VERIFIED' || !profile.discoverable ? <p role="status" className="ih-builder-auto-note">{t('siteAuto.verification', 'Verify your profile and enable public discovery before publishing. You can still preview your private page.')}</p> : null}
           {builderMode === 'appearance' && <section className="ih-builder-auto-themes" aria-label={t('siteBuilder.appearancePanel', 'Appearance')}>
             <div className="ih-builder-themes">
               {siteThemes.map(themeId => <button key={themeId} type="button" disabled={editingLocked || uploading}
@@ -574,21 +592,6 @@ export function ProfileSiteBuilder({ profileId, profiles, fanMail }: { profileId
               </button>)}
             </div>
           </section>}
-          <div className="ih-builder-auto-note">
-            {content === null ? <p role="status">{t('siteBuilder.previewContentUnavailable', 'Music and tour content could not be loaded. Reload to try again.')}</p> : (
-              <p>{!profile.heroImage && !profile.avatarImage && !site.backgroundImages.hero
-                ? t('siteAuto.addArtwork', 'Add artwork to give your page a stronger first impression.')
-                : !site.bio && !publicProfileCopy(profile).about
-                  ? t('siteAuto.addBio', 'Add a short bio so visitors can get to know you.')
-                  : profile.type === 'ARTIST' && !content.tracks.length
-                    ? t('siteAuto.addMusic', 'Add a released track so visitors can listen.')
-                    : profile.type === 'VENUE' && !content.events.length
-                      ? t('siteAuto.addShows', 'Add an upcoming show so visitors know when to visit.')
-                      : t('siteAuto.ready', 'Your page is ready to review. Sections without content are left out.')}</p>
-            )}
-            <Link href={`/app/me/profiles?profile=${profile.id}`}>{t('siteAuto.editProfile', 'Edit profile content')}</Link>
-            {hasUnsavedChanges && <p role="status">{t('siteAuto.previewSaved', 'Preview shows your last saved draft. Save changes to update it.')}</p>}
-          </div>
           <EmbeddedSitePreview key={saved.revision ?? profile.id} title={t('siteAuto.preview', 'Automatic page preview')}
             src={`${publicUrl}?preview=draft&embedded=1&audience=visitor${saved.revision ? '&version=' + encodeURIComponent(saved.revision) : ''}`} />
         </div>
