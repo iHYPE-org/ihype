@@ -8,10 +8,10 @@ vi.mock('@/lib/auth', () => ({ auth: mocks.auth }));
 vi.mock('@/lib/rate-limit', () => ({ consumeRateLimit: mocks.rate, rateLimitHeaders: () => ({}) }));
 vi.mock('@/lib/request-meta', () => ({ readClientAddress: () => 'scratch' }));
 vi.mock('@/lib/logger', () => ({ log: { warn: mocks.warn } }));
-vi.mock('@/lib/runtime-flags', () => ({ getDemoOwnerExclusion: () => ({ owner: { email: { notIn: ['demo@example.test'] } } }), getDemoCreatorExclusion: () => ({ creator: { email: { notIn: ['demo@example.test'] } } }) }));
+vi.mock('@/lib/runtime-flags', () => ({ getDemoOwnerExclusion: () => ({ owner: { email: { notIn: ['demo@example.test'] } } }), getDemoCreatorExclusion: () => ({ creator: { email: { notIn: ['demo@example.test'] } } }), shouldHideDemoContent: () => true, isDemoUser: (owner: { username?: string | null }) => owner.username?.trim().toLowerCase() === 'demo-artist' }));
 import { GET } from './route';
 
-const req = (query: string, type = 'all', limit = '60') => GET(new NextRequest(`https://ihype.org/api/search?${new URLSearchParams({ q: query, type, limit })}`));
+const req = (query: string, type = 'all', limit = '60', audience?: string) => GET(new NextRequest(`https://ihype.org/api/search?${new URLSearchParams({ q: query, type, limit, ...(audience ? { audience } : {}) })}`));
 beforeEach(() => {
   vi.resetAllMocks();
   for (const method of [mocks.profiles, mocks.tracks, mocks.shows, mocks.playlists]) method.mockResolvedValue([]);
@@ -56,6 +56,30 @@ describe('bounded grouped public catalog search', () => {
     expect(payload.results[0]).toMatchObject({ publicPath: '/listen-first?track=0xabc', id: '0xabc' });
     expect(payload.results[1]).not.toHaveProperty('publicPath');
     expect(JSON.stringify(payload)).not.toMatch(/storageUrl|fileDataBase64|siteConfig|ownerId/);
+  });
+  it('requires actual published live content in public catalog mode, excludes demo usernames, and keeps legacy metadata separate', async () => {
+    const site = newProfileSite('ARTIST');
+    const artists = [
+      { id: 'visible', type: 'ARTIST', name: 'Public artist', slug: 'public', genres: [], siteConfig: { ...site, published: true }, owner: { email: 'private@example.test', username: 'public' } },
+      { id: 'unpublished', type: 'ARTIST', name: 'Unpublished site', slug: 'unpublished', genres: [], siteConfig: null, owner: { username: 'unpublished' } },
+      { id: 'demo', type: 'ARTIST', name: 'Demo username', slug: 'demo', genres: [], siteConfig: { ...site, published: true }, owner: { username: ' Demo-Artist ' } },
+    ];
+    mocks.profiles.mockResolvedValueOnce(artists).mockResolvedValueOnce([]);
+    mocks.tracks.mockResolvedValue([
+      { hexId: '0xabc', title: 'Public track', profile: { name: 'Artist', slug: 'artist', genres: [], siteConfig: { ...site, published: true }, owner: { username: 'public' } } },
+      { hexId: '0xdef', title: 'Music disabled', profile: { name: 'Artist', slug: 'artist', genres: [], siteConfig: { ...site, published: true, sections: { ...site.sections, music: false } }, owner: { username: 'public' } } },
+      { hexId: '0x123', title: 'Demo track', profile: { name: 'Artist', slug: 'demo', genres: [], siteConfig: { ...site, published: true }, owner: { username: 'demo-artist' } } },
+    ]);
+    const catalog = await (await req('artist', 'all', '8', 'public-catalog')).json();
+    expect(catalog.results.map((row: { id: string }) => row.id)).toEqual(['visible', '0xabc']);
+    expect(JSON.stringify(catalog)).not.toContain('private@example.test');
+    expect(mocks.profiles.mock.calls[0][0].where.AND).toContainEqual({ siteConfig: { path: ['published'], equals: true } });
+    expect(mocks.tracks.mock.calls[0][0].where.profile.AND).toEqual([{ siteConfig: { path: ['published'], equals: true } }, { siteConfig: { path: ['sections', 'music'], equals: true } }]);
+    expect((await req('artist', 'playlist', '8', 'public-catalog')).status).toBe(400);
+    expect(mocks.auth).not.toHaveBeenCalled();
+    mocks.profiles.mockResolvedValue(artists);
+    const legacy = await (await req('artist', 'artist')).json();
+    expect(legacy.results.map((row: { id: string }) => row.id)).toEqual(['visible', 'unpublished']);
   });
   it('restricts the explicit playlist scope to the requesting member and no-store', async () => {
     expect((await (await req('private','playlist')).json()).results).toEqual([]);

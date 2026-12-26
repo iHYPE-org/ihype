@@ -76,6 +76,11 @@ test('signed-out and member search group verified catalog results, retain keyboa
     await prisma.profile.update({ where: { id: venue.id }, data: { discoverable: true, siteConfig: { ...venueSite, published: true } } });
     const hidden = await prisma.profile.create({ data: { slug: `hidden-search-${run}`, hexId: `0x${Buffer.from('hidden-' + run).toString('hex')}`, name: `${needle} hidden venue`, type: 'VENUE', ownerId: seeded.user.id, discoverable: false, verificationStatus: 'VERIFIED', genres: [] } });
     await prisma.profile.create({ data: { slug: `unverified-search-${run}`, hexId: `0x${Buffer.from('unverified-' + run).toString('hex')}`, name: `${needle} unverified artist`, type: 'ARTIST', ownerId: seeded.user.id, discoverable: true, verificationStatus: 'UNVERIFIED', genres: [] } });
+    const memberOnly = await prisma.profile.create({ data: { slug: `member-only-search-${run}`, hexId: `0x${Buffer.from('member-only-' + run).toString('hex')}`, name: `${needle} unpublished website artist`, type: 'ARTIST', ownerId: seeded.user.id, discoverable: true, verificationStatus: 'VERIFIED', genres: [] } });
+    const musicDisabled = await prisma.profile.create({ data: { slug: `music-disabled-search-${run}`, hexId: `0x${Buffer.from('music-disabled-' + run).toString('hex')}`, name: `${needle} music-disabled artist`, type: 'ARTIST', ownerId: seeded.user.id, discoverable: true, verificationStatus: 'VERIFIED', genres: [], siteConfig: { ...artistSite, published: true, sections: { ...artistSite.sections, music: false } } } });
+    for (const [profile, title] of [[memberOnly, `${needle} member-only track`], [musicDisabled, `${needle} disabled music track`]] as const) await prisma.artistMediaAsset.create({ data: {
+      hexId: `0x${Buffer.from((profile.id === memberOnly.id ? 'member-track-' : 'disabled-track-') + run).toString('hex')}`, profileId: profile.id, title, originalFileName: 'signal-chime.wav', mimeType: 'audio/wav', fileSizeBytes: bytes.length, isPublished: true, fileDataBase64: bytes.toString('base64'),
+    } });
     for (const [index, title, published, playable, publishAt] of [
       [0, trackTitle, true, true, null], [1, `${needle} unreleased`, false, true, null],
       [2, `${needle} no audio`, true, false, null], [3, `${needle} future track`, true, true, new Date(Date.now() + 86400000)],
@@ -103,7 +108,7 @@ test('signed-out and member search group verified catalog results, retain keyboa
     const publicResults = guest.getByRole('region', { name: 'Search results' });
     const names = [trackTitle, artist.name, venue.name, `${needle} approved event`];
     for (const [i, group] of ['Tracks', 'Artists', 'Venues', 'Events'].entries()) await expect(publicResults.getByRole('region', { name: group })).toContainText(names[i]);
-    expect(await publicResults.innerText()).not.toMatch(/hidden venue|unverified artist|unreleased|no audio|future track|held event|draft event|private playlist/i);
+    expect(await publicResults.innerText()).not.toMatch(/hidden venue|unverified artist|unreleased|no audio|future track|held event|draft event|private playlist|unpublished website artist|member-only track|disabled music track/i);
     await expect(publicResults.getByRole('link', { name: `Artist: ${artist.name}` })).toHaveAttribute('href', `/site/${artist.slug}`);
     await expect(publicResults.getByRole('link', { name: `Show: ${needle} approved event` })).toHaveAttribute('href', `/shows/search-approved-event-${run}`);
     await expect(publicResults.getByRole('link', { name: `Track: ${trackTitle}` })).toHaveAttribute('href', `/listen-first?track=${trackHex}`);
@@ -119,18 +124,20 @@ test('signed-out and member search group verified catalog results, retain keyboa
     const booking = await context.request.get(bookingURL('ARTIST'));
     expect(booking.headers()['cache-control']).toContain('no-store');
     const candidates = (await booking.json()).results;
-    expect(candidates.map((row: { name: string }) => row.name)).toEqual([artist.name, `${needle} unverified artist`]);
+    expect(candidates.map((row: { name: string }) => row.name)).toEqual(expect.arrayContaining([artist.name, `${needle} unverified artist`, memberOnly.name, musicDisabled.name]));
     expect(Object.keys(candidates[0]).sort()).toEqual(['id', 'name', 'slug', 'type']);
     expect((await (await context.request.get(bookingURL('VENUE'))).json()).results.map((row: { name: string }) => row.name)).toEqual([venue.name]);
     const guestPrivate = await visitorContext.request.get(`/api/search?type=playlist&q=${encodeURIComponent(needle)}`);
     expect(guestPrivate.headers()['cache-control']).toContain('no-store');
     expect((await guestPrivate.json()).results).toEqual([]);
-    const guestAll = await visitorContext.request.get(`/api/search?q=${encodeURIComponent(needle)}`);
+    const guestAll = await visitorContext.request.get(`/api/search?audience=public-catalog&q=${encodeURIComponent(needle)}`);
     const body = JSON.stringify(await guestAll.json());
     expect(body).not.toContain('storageUrl');
     expect(body).not.toContain('fileDataBase64');
     expect(body).not.toContain('ownerId');
     expect(body).not.toContain('private playlist');
+    expect(body).not.toContain('member-only track');
+    expect(body).not.toContain('disabled music track');
 
     await page.setViewportSize({ width: 393, height: 600 });
     await page.goto('/app/music/discover');
@@ -140,6 +147,8 @@ test('signed-out and member search group verified catalog results, retain keyboa
     await field.fill(needle);
     const results = page.getByRole('region', { name: 'Search results' });
     await expect(results.getByRole('region', { name: 'Tracks' })).toContainText(trackTitle);
+    await expect(results.getByRole('region', { name: 'Tracks' })).toContainText(`${needle} member-only track`);
+    await expect(results.getByRole('region', { name: 'Tracks' })).toContainText(`${needle} disabled music track`);
     await expect(results.getByRole('region', { name: 'Events' })).toContainText(`${needle} approved event`);
     await expect(page.locator('.mmm-mini:visible')).toHaveCount(0);
     const play = results.getByRole('button', { name: `Play ${trackTitle}` });

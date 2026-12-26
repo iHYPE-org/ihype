@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { releasedMediaWhere } from '@/lib/media-release';
-import { getDemoCreatorExclusion, getDemoOwnerExclusion } from '@/lib/runtime-flags';
+import { getDemoCreatorExclusion, getDemoOwnerExclusion, shouldHideDemoContent, isDemoUser } from '@/lib/runtime-flags';
 import { readProfileSiteConfig } from '@/lib/profile-site';
 import { consumeRateLimit, rateLimitHeaders } from '@/lib/rate-limit';
 import { readClientAddress } from '@/lib/request-meta';
@@ -17,6 +17,10 @@ const kinds = ['all', 'artist', 'venue', 'song', 'show', 'genre', 'city', 'playl
 const publicProfile = (type: 'ARTIST' | 'VENUE'): Prisma.ProfileWhereInput => ({
   type, discoverable: true, verificationStatus: 'VERIFIED', ...getDemoOwnerExclusion(),
 });
+const identitySelect = { email: true, username: true } as const;
+const notDemo = (user: { email?: string | null; username?: string | null } | null | undefined) => !shouldHideDemoContent() || !user || !isDemoUser(user);
+const liveSite: Prisma.ProfileWhereInput = { siteConfig: { path: ['published'], equals: true } };
+const liveMusic: Prisma.ProfileWhereInput = { siteConfig: { path: ['sections', 'music'], equals: true } };
 const publicPath = (profile: { slug: string; siteConfig: unknown }) => readProfileSiteConfig(profile.siteConfig).published
   ? `/site/${encodeURIComponent(profile.slug)}` : undefined;
 
@@ -32,35 +36,36 @@ export async function GET(request: NextRequest) {
     const requestedLocale = searchParams.get('locale');
     const locale: Locale = isSupportedLocale(requestedLocale) ? requestedLocale : 'en';
     const type = searchParams.get('type') ?? 'all';
-    if (!kinds.includes(type) || q.length > 100) return NextResponse.json({ error: 'Invalid search.' }, { status: 400, headers });
+    const publicCatalog = searchParams.get('audience') === 'public-catalog';
+    if ((publicCatalog && !['all', 'artist', 'venue', 'song', 'show'].includes(type)) || !kinds.includes(type) || q.length > 100) return NextResponse.json({ error: 'Invalid search.' }, { status: 400, headers });
     if (q.length < 2) return NextResponse.json({ results: [], genres: [], counts: {} }, { headers });
     const parsedLimit = parseInt(searchParams.get('limit') ?? '12', 10);
     // Separate bounded slices prevent a large artist catalog hiding venues,
     // tracks, and shows. Explicit historical callers may still request 60.
     const limit = Math.min(Math.max(1, Number.isFinite(parsedLimit) ? parsedLimit : 12), type === 'all' ? 12 : 60);
-    const include = (kind: string) => type === 'all' || type === kind;
+    const include = (kind: string) => (!publicCatalog || ['artist', 'venue', 'song', 'show'].includes(kind)) && (type === 'all' || type === kind);
     const needle = q.replace(/[\\%_]/g, '\\$&');
     const contains = { contains: needle, mode: 'insensitive' as const };
     const profileMatch = { OR: [{ name: contains }, { headline: contains }, { city: contains }, { stateRegion: contains }, { genres: { hasSome: [q, q.toLowerCase()] } }] };
-    const profileSelect = { id: true, slug: true, type: true, name: true, city: true, stateRegion: true, genres: true, hypeCount: true, siteConfig: true } as const;
+    const profileSelect = { id: true, slug: true, type: true, name: true, city: true, stateRegion: true, genres: true, hypeCount: true, siteConfig: true, owner: { select: identitySelect } } as const;
     const searchProfiles = (role: 'ARTIST' | 'VENUE') => db.profile.findMany({
-      where: { ...publicProfile(role), AND: [type === 'city' ? { city: contains } : profileMatch] },
+      where: { ...publicProfile(role), AND: [type === 'city' ? { city: contains } : profileMatch, ...(publicCatalog ? [liveSite] : [])] },
       select: profileSelect, orderBy: [{ hypeCount: 'desc' }, { id: 'asc' }], take: limit,
     });
     const derived = type === 'city' || type === 'genre';
     const now = new Date();
-    const [artists, venues, songs, shows, playlists] = await Promise.all([
+    const [artistRows, venueRows, songRows, showRows, playlists] = await Promise.all([
       include('artist') || derived ? searchProfiles('ARTIST') : Promise.resolve([]),
       include('venue') || derived ? searchProfiles('VENUE') : Promise.resolve([]),
       include('song') ? db.artistMediaAsset.findMany({
         where: {
-          profile: publicProfile('ARTIST'), mimeType: { startsWith: 'audio/' },
+          profile: { ...publicProfile('ARTIST'), ...(publicCatalog ? { AND: [liveSite, liveMusic] } : {}) }, mimeType: { startsWith: 'audio/' },
           AND: [releasedMediaWhere(now),
             { OR: [{ storageUrl: { not: null, notIn: [''] } }, { fileDataBase64: { not: null, notIn: [''] } }] },
             { OR: [{ title: contains }, { profile: { name: contains } }, { profile: { genres: { hasSome: [q, q.toLowerCase()] } } }] },
           ],
         },
-        select: { hexId: true, title: true, profile: { select: { name: true, slug: true, genres: true, siteConfig: true } }, loudnessLufs: true, truePeakDbtp: true },
+        select: { hexId: true, title: true, profile: { select: { name: true, slug: true, genres: true, siteConfig: true, owner: { select: identitySelect } } }, loudnessLufs: true, truePeakDbtp: true },
         orderBy: [{ createdAt: 'desc' }, { hexId: 'asc' }], take: limit,
       }) : Promise.resolve([]),
       include('show') ? db.show.findMany({
@@ -69,7 +74,7 @@ export async function GET(request: NextRequest) {
           venueProfile: { is: publicProfile('VENUE') }, ...getDemoCreatorExclusion(),
           AND: [{ OR: [{ endsAt: null }, { endsAt: { gt: now } }] }, { OR: [{ title: contains }, { venueProfile: { is: { ...publicProfile('VENUE'), name: contains } } }, { headlinerProfile: { is: { ...publicProfile('ARTIST'), name: contains } } }, { lineupSlots: { some: { status: 'ACCEPTED', profile: { is: { ...publicProfile('ARTIST'), name: contains } } } } }] }],
         },
-        select: { id: true, slug: true, title: true, status: true, startsAt: true, timeZone: true, isTicketed: true, venueProfile: { select: { name: true } } },
+        select: { id: true, slug: true, title: true, status: true, startsAt: true, timeZone: true, isTicketed: true, venueProfile: { select: { name: true, owner: { select: identitySelect } } }, creator: { select: identitySelect }, headlinerProfile: { select: { owner: { select: identitySelect } } } },
         orderBy: [{ startsAt: 'asc' }, { id: 'asc' }], take: limit,
       }) : Promise.resolve([]),
       type === 'playlist' ? (async () => {
@@ -78,6 +83,17 @@ export async function GET(request: NextRequest) {
         return db.fanPlaylist.findMany({ where: { userId: session.user.id, name: contains }, orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }], take: limit, select: { id: true, name: true, _count: { select: { items: true } } } });
       })() : Promise.resolve([]),
     ]);
+    // Exact identity checks complement the indexed known-email exclusion
+    // (the canonical runtime rule also recognizes normalized usernames).
+    const artists = artistRows.filter(p => notDemo(p.owner) && (!publicCatalog || Boolean(publicPath(p))));
+    const venues = venueRows.filter(p => notDemo(p.owner) && (!publicCatalog || Boolean(publicPath(p))));
+    const songs = songRows.filter(song => {
+      if (!notDemo(song.profile.owner)) return false;
+      if (!publicCatalog) return true;
+      const site = readProfileSiteConfig(song.profile.siteConfig);
+      return site.published && site.sections.music && /^0x[0-9a-f]{1,64}$/i.test(song.hexId);
+    });
+    const shows = showRows.filter(show => notDemo(show.creator) && notDemo(show.venueProfile?.owner) && notDemo(show.headlinerProfile?.owner));
     type Item = { type: string; id: string; name: string; subtitle: string; slug?: string; publicPath?: string; artistName?: string; loudnessLufs?: number | null; truePeakDbtp?: number | null; hypeCount?: number; genres?: string[]; status?: string };
     const results: Item[] = [];
     for (const p of [...artists, ...venues]) {

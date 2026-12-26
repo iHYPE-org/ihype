@@ -143,7 +143,7 @@ export function MmmSearch({
   const listId = useId(), searchId = useId();
   const { t, locale } = useI18n();
   const { currentTrack, isPlaying, playTrack, togglePlayback } = useMediaPlayer();
-  const scopes = SCOPES.filter(item => !publicMode || item.type !== 'playlist');
+  const scopes = SCOPES.filter(item => !publicMode || ['all', 'artist', 'venue', 'song', 'show'].includes(item.type));
 
   const openSearch = useCallback(() => {
     if (compact && window.matchMedia('(max-width: 768px)').matches) {
@@ -178,7 +178,7 @@ export function MmmSearch({
     setState({ key: searchKey, status: 'loading', results: [] });
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      const params = new URLSearchParams({ q: trimmed, type: activeType, locale, limit: '8' });
+      const params = new URLSearchParams({ q: trimmed, type: activeType, locale, limit: '8', ...(publicMode ? { audience: 'public-catalog' } : {}) });
       void fetch(`/api/search?${params}`, { signal: controller.signal, cache: 'no-store' })
         .then(async response => { if (!response.ok) throw new Error('search'); return response.json() as Promise<{ results?: SearchResult[] }>; })
         .then(payload => {
@@ -190,7 +190,7 @@ export function MmmSearch({
         .catch(() => { if (!controller.signal.aborted) setState({ key: searchKey, status: 'error', results: [] }); });
     }, 300);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [enabled, trimmed, activeType, locale, searchKey, retry]);
+  }, [enabled, trimmed, activeType, locale, searchKey, retry, publicMode]);
 
   function memberPlay(result: SearchResult) {
     if (publicMode || result.type !== 'song' || !result.artistName || !/^0x[0-9a-f]{1,64}$/i.test(result.id)) return;

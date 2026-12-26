@@ -6,7 +6,7 @@ vi.mock('@/lib/db', () => ({ db: { profile: { findFirst: mock.owner, findMany: m
 vi.mock('@/lib/permissions', () => ({ isAdminSession: mock.admin }));
 vi.mock('@/lib/rate-limit', () => ({ consumeRateLimit: mock.rate, rateLimitHeaders: () => ({}), rateLimitKey: (...parts: unknown[]) => parts.join(':') }));
 vi.mock('@/lib/request-meta', () => ({ readClientAddress: () => 'scratch' }));
-vi.mock('@/lib/runtime-flags', () => ({ getDemoOwnerExclusion: () => ({ owner: { email: { notIn: ['demo@example.test'] } } }) }));
+vi.mock('@/lib/runtime-flags', () => ({ getDemoOwnerExclusion: () => ({ owner: { email: { notIn: ['demo@example.test'] } } }), shouldHideDemoContent: () => true, isDemoUser: (user: { username?: string }) => user?.username?.trim().toLowerCase() === 'demo-artist' }));
 import { GET } from './route';
 const req = (q = 'music', type = 'ARTIST') => GET(new NextRequest(`https://ihype.org/api/shows/profile-picker?${new URLSearchParams({ q, type })}`));
 beforeEach(() => {
@@ -28,15 +28,17 @@ describe('private event preparation profile lookup', () => {
     expect(mock.candidates).not.toHaveBeenCalled();
   });
   it('allows discoverable pending candidates only for a legitimate creator without requesting private/contact fields', async () => {
-    mock.candidates.mockResolvedValue([{ id: 'pending', name: 'Pending Artist', slug: 'pending', type: 'ARTIST' }, { id: 'verified', name: 'Verified Artist', slug: 'verified', type: 'ARTIST' }]);
+    mock.candidates.mockResolvedValue([{ id: 'pending', name: 'Pending Artist', slug: 'pending', type: 'ARTIST', owner: { username: 'pending' } }, { id: 'verified', name: 'Verified Artist', slug: 'verified', type: 'ARTIST', owner: { email: 'private@example.test', username: 'verified' } }, { id: 'demo', name: 'Demo candidate', slug: 'demo', type: 'ARTIST', owner: { username: ' Demo-Artist ' } }]);
     const result = await req();
     expect(result.status).toBe(200);
     expect(result.headers.get('cache-control')).toBe('private, no-store');
     expect(mock.candidates).toHaveBeenCalledWith({
       where: { type: 'ARTIST', discoverable: true, owner: { email: { notIn: ['demo@example.test'] } }, name: { contains: 'music', mode: 'insensitive' } },
-      select: { id: true, name: true, slug: true, type: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: 6,
+      select: { id: true, name: true, slug: true, type: true, owner: { select: { email: true, username: true } } }, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: 6,
     });
-    expect((await result.json()).results.map((p: { id: string }) => p.id)).toEqual(['pending', 'verified']);
+    const body = await result.json();
+    expect(body.results.map((p: { id: string }) => p.id)).toEqual(['pending', 'verified']);
+    expect(JSON.stringify(body)).not.toContain('private@example.test');
   });
   it('limits only supported creator types and escapes wildcards', async () => {
     expect((await req('x')).status).toBe(200);
