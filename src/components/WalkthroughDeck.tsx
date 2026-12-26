@@ -370,7 +370,7 @@ function Slide07Ticket() {
         <Num>{t('walkthroughDeck.slide07Num', '04 / 06 · FAN')}</Num>
         <H size={60} style={{ marginTop: 18 }}>{t('walkthroughDeck.slide07Title', 'A ticket, at face value.')}</H>
         <Body style={{ fontSize: '1.3125rem', maxWidth: '46ch', marginTop: 22 }}>
-          {t('walkthroughDeck.slide07BodyVenueSells', "The venue sets the ticket price; sales tax may apply. iHYPE charges no platform fee and takes no share. Payment processing costs still apply to the venue; a ticket transfer can have a processor fee.")}
+          {t('walkthroughDeck.slide07BodyVenueSells', "The venue sets the ticket price; sales tax may apply. iHYPE platform fee: $0; iHYPE takes no share. Payment processing costs still apply to the venue; a ticket transfer can have a processor fee.")}
         </Body>
         {/* No split bar since 2026-09-27 (DESIGN_SYNC row 528): there is no
             fixed split to draw — each act's percentage is its own signed

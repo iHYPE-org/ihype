@@ -230,6 +230,7 @@ test('the public walkthrough explains current HYPE, agreements and offline admis
   await expect(page.getByText(/every act sign the split before ticket sales/)).toBeVisible();
   await next.click();
   await expect(page.getByText(/Payment processing costs still apply to the venue/)).toBeVisible();
+  await expect(page.getByText(/iHYPE platform fee: \$0/)).toBeVisible();
   await next.click();
   await expect(page.getByText(/personal HYPE link to invite someone/)).toBeVisible();
   await expect(page.getByText(/not a playlist or event link/)).toBeVisible();
