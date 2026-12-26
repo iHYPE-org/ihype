@@ -31,7 +31,7 @@ function TrackCard({ track, artwork = true }: { track: PreviewTrack; artwork?: b
         {artwork && (track.artworkUrl ? <img src={track.artworkUrl} alt="" loading="lazy" /> : <span className="ih-site-track-placeholder" aria-hidden="true">♫</span>)}
         <strong>{track.title}</strong>
       </div>
-      <audio controls preload="none" src={`/api/public-media/${track.hexId}`} aria-label={track.title} />
+      <audio controls preload="none" src={`/api/media/${track.hexId}`} aria-label={track.title} />
     </div>
   );
 }
@@ -267,7 +267,7 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
     ),
     release: (
       <>
-        {featuredRelease && <SiteFeaturedRelease track={featuredRelease} layout={site.moduleLayouts.release} />}
+        {featuredRelease && <SiteFeaturedRelease privatePreview track={featuredRelease} layout={site.moduleLayouts.release} />}
       </>
     ),
     request: <p className="ih-site-copy">{t('siteBuilder.recommendModulePreview', 'A recommendation adds to artist and venue stats and sends a notification. Only the listener’s general area may be shared.')}</p>,

@@ -3116,5 +3116,14 @@
   "agreementDelivery.queued": "完成した控えは個別のメール配信を待っています。",
   "agreementDelivery.exactText": "正確な署名済みテキスト (UTF-8)",
   "agreementDelivery.pdfReading": "閲覧用PDF控え",
-  "agreementDelivery.copyDisclosure": "両者が署名すると、完成した契約は署名者2人の確認済みアドレスとiHYPEへの個別配信待ちになります。"
+  "agreementDelivery.copyDisclosure": "両者が署名すると、完成した契約は署名者2人の確認済みアドレスとiHYPEへの個別配信待ちになります。",
+  "publicListen.title": "参加する前に聴く",
+  "publicListen.intro": "アーティストが公開した音楽を聴き、今後のライブを探しましょう。アカウントや位置情報は不要です。",
+  "publicListen.unavailable": "公開音楽とライブを読み込めませんでした。もう一度お試しください。",
+  "publicListen.tracks": "曲を聴く",
+  "publicListen.emptyTracks": "再生可能な公開曲はまだありません。アーティストが参加したらまたご覧ください。",
+  "publicListen.joinSave": "参加してライブを保存",
+  "publicListen.artist": "アーティストページ",
+  "publicListen.joinHype": "参加してHYPEとフォロー",
+  "publicListen.selectedUnavailable": "その曲は現在再生できません。"
 }

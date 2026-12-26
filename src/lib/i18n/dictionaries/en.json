@@ -667,5 +667,14 @@
   "agreementDelivery.queued": "Completed copies queued for separate email delivery.",
   "agreementDelivery.exactText": "Exact signed text (UTF-8)",
   "agreementDelivery.pdfReading": "PDF reading copy",
-  "agreementDelivery.copyDisclosure": "When both parties sign, the completed agreement is queued separately to both signers’ verified addresses and iHYPE."
+  "agreementDelivery.copyDisclosure": "When both parties sign, the completed agreement is queued separately to both signers’ verified addresses and iHYPE.",
+  "publicListen.title": "Listen before joining",
+  "publicListen.intro": "Hear music shared by artists and find upcoming shows. No account or location required.",
+  "publicListen.unavailable": "Could not load public music and shows. Try again.",
+  "publicListen.tracks": "Listen to a track",
+  "publicListen.emptyTracks": "No published playable tracks yet. Check back as artists join.",
+  "publicListen.joinSave": "Join to save show",
+  "publicListen.artist": "Artist page",
+  "publicListen.joinHype": "Join to HYPE & follow",
+  "publicListen.selectedUnavailable": "That track is not available to play right now."
 }

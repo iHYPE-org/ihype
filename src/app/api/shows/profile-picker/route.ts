@@ -4,7 +4,7 @@ import { db } from '@/lib/db';
 import { isAdminSession } from '@/lib/permissions';
 import { consumeRateLimit, rateLimitHeaders, rateLimitKey } from '@/lib/rate-limit';
 import { readClientAddress } from '@/lib/request-meta';
-import { getDemoOwnerExclusion, shouldHideDemoContent, isDemoUser } from '@/lib/runtime-flags';
+import { demoUserEmails, shouldHideDemoContent, isDemoUser } from '@/lib/runtime-flags';
 
 export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'private, no-store' };
@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
     if (q.length < 2) return NextResponse.json({ results: [] }, { headers });
     const needle = q.replace(/[\\%_]/g, '\\$&');
     const results = await db.profile.findMany({
-      where: { type, discoverable: true, ...getDemoOwnerExclusion(), name: { contains: needle, mode: 'insensitive' } },
+      where: { type, discoverable: true, ...(shouldHideDemoContent() ? { OR: [{ owner: { email: null } }, { owner: { email: { notIn: demoUserEmails } } }] } : {}), name: { contains: needle, mode: 'insensitive' } },
       select: { id: true, name: true, slug: true, type: true, owner: { select: { email: true, username: true } } }, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: 6,
     });
     return NextResponse.json({ results: results.filter(row => !shouldHideDemoContent() || !isDemoUser(row.owner)).map(({ id, name, slug, type }) => ({ id, name, slug, type })) }, { headers });

@@ -3117,5 +3117,14 @@
   "agreementDelivery.queued": "Cópias concluídas em fila para envio separado.",
   "agreementDelivery.exactText": "Texto assinado exato (UTF-8)",
   "agreementDelivery.pdfReading": "Cópia PDF de leitura",
-  "agreementDelivery.copyDisclosure": "Após ambas as assinaturas, o acordo fica em fila para envio separado aos endereços verificados dos signatários e à iHYPE."
+  "agreementDelivery.copyDisclosure": "Após ambas as assinaturas, o acordo fica em fila para envio separado aos endereços verificados dos signatários e à iHYPE.",
+  "publicListen.title": "Ouça antes de aderir",
+  "publicListen.intro": "Ouça música partilhada por artistas e descubra os próximos concertos. Não é necessária conta nem localização.",
+  "publicListen.unavailable": "Não foi possível carregar música e concertos públicos. Tente novamente.",
+  "publicListen.tracks": "Ouvir uma faixa",
+  "publicListen.emptyTracks": "Ainda não há faixas publicadas reproduzíveis. Volte quando novos artistas aderirem.",
+  "publicListen.joinSave": "Aderir para guardar concerto",
+  "publicListen.artist": "Página do artista",
+  "publicListen.joinHype": "Aderir para dar HYPE e seguir",
+  "publicListen.selectedUnavailable": "Essa faixa não está disponível para reprodução neste momento."
 }

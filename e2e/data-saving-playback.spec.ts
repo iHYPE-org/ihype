@@ -250,3 +250,105 @@ test('an interrupted audio request advances to available music and explicit repl
     await prisma.$disconnect();
   }
 });
+
+// Chromium exposes Media Session but not an OS lock screen or a Bluetooth
+// headset. Forward every registration to its native API and retain only the
+// callback so the test can emulate a platform action at that boundary.
+test('keyboard transport and Media Session actions operate on the same real queue', async ({ page, context }) => {
+  const stamp = Date.now().toString(36);
+  const member = await applySessionCookie(context, `e2e-media-session-${stamp}@ihype.test`, { profiles: [] });
+  const seeded = await seedPlayableStation({ fanUserId: member.user.id, key: `media-session-${stamp}`, includeNeighbour: true });
+  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+  const items = await prisma.fanPlaylistItem.findMany({ where: { playlistId: seeded.playlistId }, orderBy: { position: 'asc' } });
+  const chime = readFileSync('public/audio/samples/signal-chime.wav');
+  const requests: string[] = [];
+  try {
+    expect(items).toHaveLength(2);
+    for (const [index, item] of items.entries()) {
+      const url = new URL(item.url);
+      url.searchParams.set('qa-session', index === 0 ? 'first' : 'next');
+      await prisma.fanPlaylistItem.update({ where: { id: item.id }, data: { url: url.toString() } });
+    }
+    await context.addInitScript(() => {
+      localStorage.setItem('ihype_cookie_consent', 'accepted');
+      localStorage.setItem('ihype-data-saving-playback', '1');
+      if (!localStorage.getItem('ihype-global-media-player')) localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+      const session = navigator.mediaSession;
+      if (!session) return;
+      const nativeRegister = session.setActionHandler.bind(session);
+      const handlers = new Map<MediaSessionAction, MediaSessionActionHandler>();
+      session.setActionHandler = (action, handler) => {
+        nativeRegister(action, handler);
+        if (handler) handlers.set(action, handler);
+        else handlers.delete(action);
+      };
+      Object.defineProperty(window, '__qaInvokeMediaAction', {
+        value: (details: MediaSessionActionDetails) => {
+          const handler = handlers.get(details.action);
+          if (!handler) throw new Error(`Media Session action not registered: ${details.action}`);
+          handler(details);
+        },
+      });
+    });
+    await page.route(/\/audio\/samples\/signal-chime\.wav\?.*qa-session=/, async route => {
+      requests.push(new URL(route.request().url()).searchParams.get('qa-session') ?? '');
+      const range = parseRangeHeader(route.request().headers().range ?? null, chime.length);
+      const headers = { 'content-type': 'audio/wav', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+      if (range.kind === 'unsatisfiable') return route.fulfill({ status: 416, headers: { ...headers, 'content-range': `bytes */${chime.length}` } });
+      if (range.kind === 'partial') return route.fulfill({ status: 206, headers: { ...headers, 'content-range': `bytes ${range.start}-${range.end}/${chime.length}`, 'content-length': String(range.end - range.start + 1) }, body: chime.subarray(range.start, range.end + 1) });
+      return route.fulfill({ status: 200, headers: { ...headers, 'content-length': String(chime.length) }, body: chime });
+    });
+    await page.setViewportSize({ width: 393, height: 600 });
+    await page.goto(`/app/playlists/${seeded.playlistId}`);
+    const first = page.getByRole('button', { name: `Play ${seeded.title}`, exact: true });
+    const mini = page.locator('.mmm-mini:visible');
+    const audio = page.locator('audio').first();
+    await expect(first).toBeVisible();
+    await expect(mini).toHaveCount(0);
+    expect(await page.evaluate(() => navigator.mediaSession.metadata)).toBeNull();
+    expect(requests).toEqual([]);
+    await first.focus();
+    await expect(first).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(mini).toContainText(seeded.title);
+    await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => !el.paused && el.readyState >= 2)).toBe(true);
+    await expect.poll(() => page.evaluate(() => ({ title: navigator.mediaSession.metadata?.title, state: navigator.mediaSession.playbackState }))).toEqual({ title: seeded.title, state: 'playing' });
+    expect(requests).not.toContain('next');
+    await audio.evaluate(el => { (el as HTMLElement).dataset.mediaSessionProbe = 'same'; });
+    const invoke = (details: MediaSessionActionDetails) => page.evaluate(d => {
+      (window as unknown as Window & { __qaInvokeMediaAction: (value: MediaSessionActionDetails) => void }).__qaInvokeMediaAction(d);
+    }, details);
+    await invoke({ action: 'pause' });
+    await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => el.paused)).toBe(true);
+    await expect.poll(() => page.evaluate(() => navigator.mediaSession.playbackState)).toBe('paused');
+    const duration = await audio.evaluate((el: HTMLAudioElement) => el.duration);
+    expect(duration).toBeGreaterThan(0);
+    const target = duration / 2;
+    await expect.poll(() => audio.evaluate((el: HTMLAudioElement, seconds) => el.seekable.length > 0 && el.seekable.end(0) >= seconds, target)).toBe(true);
+    await invoke({ action: 'seekto', seekTime: target });
+    await expect.poll(() => audio.evaluate((el: HTMLAudioElement, seconds) => el.paused && !el.seeking && Math.abs(el.currentTime - seconds) < 0.05, target)).toBe(true);
+    await invoke({ action: 'play' });
+    await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => !el.paused)).toBe(true);
+    await invoke({ action: 'nexttrack' });
+    await expect(mini).toContainText(seeded.neighbourTitle);
+    await expect(audio).toHaveAttribute('src', /qa-session=next/);
+    await expect.poll(() => page.evaluate(() => navigator.mediaSession.metadata?.title)).toBe(seeded.neighbourTitle);
+    await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => !el.paused && el.readyState >= 2)).toBe(true);
+    await invoke({ action: 'previoustrack' });
+    await expect(mini).toContainText(seeded.title);
+    await expect(audio).toHaveAttribute('src', /qa-session=first/);
+    await expect.poll(() => page.evaluate(() => navigator.mediaSession.metadata?.title)).toBe(seeded.title);
+    await expect(audio).toHaveAttribute('data-media-session-probe', 'same');
+    await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => !el.paused && el.readyState >= 2)).toBe(true);
+    // Keyboard activation of the normal visible control remains independent
+    // of the emulated platform action and updates the native session state.
+    const pause = mini.getByRole('button', { name: 'Pause', exact: true });
+    await pause.focus();
+    await page.keyboard.press('Space');
+    await expect.poll(() => page.evaluate(() => navigator.mediaSession.playbackState)).toBe('paused');
+    await expect(mini.getByRole('button', { name: 'Play', exact: true })).toBeFocused();
+  } finally {
+    for (const item of items) await prisma.fanPlaylistItem.update({ where: { id: item.id }, data: { url: item.url } });
+    await prisma.$disconnect();
+  }
+});

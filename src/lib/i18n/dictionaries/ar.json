@@ -3117,5 +3117,14 @@
   "agreementDelivery.queued": "النسخ المكتملة في قائمة انتظار الإرسال المنفصل.",
   "agreementDelivery.exactText": "النص الموقع الدقيق (UTF-8)",
   "agreementDelivery.pdfReading": "نسخة PDF للقراءة",
-  "agreementDelivery.copyDisclosure": "بعد توقيع الطرفين، توضع الاتفاقية المكتملة في قائمة انتظار الإرسال المنفصل إلى العنوانين الموثقين للموقعين وإلى iHYPE."
+  "agreementDelivery.copyDisclosure": "بعد توقيع الطرفين، توضع الاتفاقية المكتملة في قائمة انتظار الإرسال المنفصل إلى العنوانين الموثقين للموقعين وإلى iHYPE.",
+  "publicListen.title": "استمع قبل الانضمام",
+  "publicListen.intro": "استمع إلى الموسيقى التي يشاركها الفنانون واكتشف العروض القادمة. لا يلزم حساب أو موقع.",
+  "publicListen.unavailable": "تعذّر تحميل الموسيقى والعروض العامة. حاول مرة أخرى.",
+  "publicListen.tracks": "استمع إلى مقطوعة",
+  "publicListen.emptyTracks": "لا توجد مقطوعات منشورة قابلة للتشغيل حتى الآن. عد لاحقًا عند انضمام الفنانين.",
+  "publicListen.joinSave": "انضم لحفظ العرض",
+  "publicListen.artist": "صفحة الفنان",
+  "publicListen.joinHype": "انضم للتشجيع والمتابعة",
+  "publicListen.selectedUnavailable": "هذه المقطوعة غير متاحة للتشغيل الآن."
 }

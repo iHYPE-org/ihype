@@ -3115,5 +3115,14 @@
   "agreementDelivery.queued": "完成的副本已排队等待分别发送。",
   "agreementDelivery.exactText": "准确签署文本（UTF-8）",
   "agreementDelivery.pdfReading": "PDF 阅读副本",
-  "agreementDelivery.copyDisclosure": "双方签署后，完成的协议将排队分别发送至两位签署者已验证的地址及 iHYPE。"
+  "agreementDelivery.copyDisclosure": "双方签署后，完成的协议将排队分别发送至两位签署者已验证的地址及 iHYPE。",
+  "publicListen.title": "加入前先听",
+  "publicListen.intro": "聆听艺人分享的音乐并探索即将举行的演出。无需账号或位置信息。",
+  "publicListen.unavailable": "无法加载公开音乐和演出，请重试。",
+  "publicListen.tracks": "试听一首歌曲",
+  "publicListen.emptyTracks": "尚无可播放的已发布歌曲。艺人加入后请再来看看。",
+  "publicListen.joinSave": "加入以保存演出",
+  "publicListen.artist": "艺人页面",
+  "publicListen.joinHype": "加入以 HYPE 和关注",
+  "publicListen.selectedUnavailable": "该歌曲目前无法播放。"
 }

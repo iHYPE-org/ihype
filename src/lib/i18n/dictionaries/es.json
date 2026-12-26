@@ -3117,5 +3117,14 @@
   "agreementDelivery.queued": "Copias completas en cola para envío por separado.",
   "agreementDelivery.exactText": "Texto firmado exacto (UTF-8)",
   "agreementDelivery.pdfReading": "Copia PDF para lectura",
-  "agreementDelivery.copyDisclosure": "Cuando ambas partes firmen, el acuerdo se pondrá en cola para envío separado a las direcciones verificadas de ambos firmantes y a iHYPE."
+  "agreementDelivery.copyDisclosure": "Cuando ambas partes firmen, el acuerdo se pondrá en cola para envío separado a las direcciones verificadas de ambos firmantes y a iHYPE.",
+  "publicListen.title": "Escucha antes de unirte",
+  "publicListen.intro": "Escucha música compartida por artistas y descubre próximos conciertos. No necesitas cuenta ni ubicación.",
+  "publicListen.unavailable": "No se pudieron cargar la música y los conciertos públicos. Inténtalo de nuevo.",
+  "publicListen.tracks": "Escucha una canción",
+  "publicListen.emptyTracks": "Aún no hay canciones publicadas que se puedan reproducir. Vuelve cuando se unan más artistas.",
+  "publicListen.joinSave": "Únete para guardar el concierto",
+  "publicListen.artist": "Página del artista",
+  "publicListen.joinHype": "Únete para dar HYPE y seguir",
+  "publicListen.selectedUnavailable": "Esa canción no está disponible para reproducir ahora."
 }

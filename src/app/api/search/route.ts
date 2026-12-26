@@ -3,8 +3,8 @@ import { isSupportedLocale, type Locale } from '@/lib/i18n/locales';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
-import { releasedMediaWhere } from '@/lib/media-release';
-import { getDemoCreatorExclusion, getDemoOwnerExclusion, shouldHideDemoContent, isDemoUser } from '@/lib/runtime-flags';
+import { publicArtistMediaProfileWhere, publicPlayableMediaWhere } from '@/lib/public-media-access';
+import { getDemoCreatorExclusion, shouldHideDemoContent, isDemoUser } from '@/lib/runtime-flags';
 import { readProfileSiteConfig } from '@/lib/profile-site';
 import { consumeRateLimit, rateLimitHeaders } from '@/lib/rate-limit';
 import { readClientAddress } from '@/lib/request-meta';
@@ -14,9 +14,10 @@ import type { Prisma } from '@prisma/client';
 export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'private, no-store' };
 const kinds = ['all', 'artist', 'venue', 'song', 'show', 'genre', 'city', 'playlist'];
-const publicProfile = (type: 'ARTIST' | 'VENUE'): Prisma.ProfileWhereInput => ({
-  type, discoverable: true, verificationStatus: 'VERIFIED', ...getDemoOwnerExclusion(),
-});
+// The canonical public media predicate preserves verified passkey-only
+// owners, as well as the exact runtime demo exclusion. Venues share the
+// same identity/discovery/verification boundary with their own role.
+const publicProfile = (type: 'ARTIST' | 'VENUE'): Prisma.ProfileWhereInput => ({ ...publicArtistMediaProfileWhere(), type });
 const identitySelect = { email: true, username: true } as const;
 const notDemo = (user: { email?: string | null; username?: string | null } | null | undefined) => !shouldHideDemoContent() || !user || !isDemoUser(user);
 const liveSite: Prisma.ProfileWhereInput = { siteConfig: { path: ['published'], equals: true } };
@@ -54,14 +55,16 @@ export async function GET(request: NextRequest) {
     });
     const derived = type === 'city' || type === 'genre';
     const now = new Date();
+    const playable = publicPlayableMediaWhere(now);
+    const playablePredicates = Array.isArray(playable.AND) ? playable.AND : [playable.AND ?? {}];
     const [artistRows, venueRows, songRows, showRows, playlists] = await Promise.all([
       include('artist') || derived ? searchProfiles('ARTIST') : Promise.resolve([]),
       include('venue') || derived ? searchProfiles('VENUE') : Promise.resolve([]),
       include('song') ? db.artistMediaAsset.findMany({
         where: {
-          profile: { ...publicProfile('ARTIST'), ...(publicCatalog ? { AND: [liveSite, liveMusic] } : {}) }, mimeType: { startsWith: 'audio/' },
-          AND: [releasedMediaWhere(now),
-            { OR: [{ storageUrl: { not: null, notIn: [''] } }, { fileDataBase64: { not: null, notIn: [''] } }] },
+          ...playable,
+          profile: { is: { ...publicProfile('ARTIST'), ...(publicCatalog ? { AND: [liveSite, liveMusic] } : {}) } },
+          AND: [...playablePredicates,
             { OR: [{ title: contains }, { profile: { name: contains } }, { profile: { genres: { hasSome: [q, q.toLowerCase()] } } }] },
           ],
         },

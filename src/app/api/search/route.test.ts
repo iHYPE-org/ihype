@@ -8,7 +8,7 @@ vi.mock('@/lib/auth', () => ({ auth: mocks.auth }));
 vi.mock('@/lib/rate-limit', () => ({ consumeRateLimit: mocks.rate, rateLimitHeaders: () => ({}) }));
 vi.mock('@/lib/request-meta', () => ({ readClientAddress: () => 'scratch' }));
 vi.mock('@/lib/logger', () => ({ log: { warn: mocks.warn } }));
-vi.mock('@/lib/runtime-flags', () => ({ getDemoOwnerExclusion: () => ({ owner: { email: { notIn: ['demo@example.test'] } } }), getDemoCreatorExclusion: () => ({ creator: { email: { notIn: ['demo@example.test'] } } }), shouldHideDemoContent: () => true, isDemoUser: (owner: { username?: string | null }) => owner.username?.trim().toLowerCase() === 'demo-artist' }));
+vi.mock('@/lib/runtime-flags', () => ({ demoUserEmails: ['demo@example.test'], getDemoCreatorExclusion: () => ({ creator: { email: { notIn: ['demo@example.test'] } } }), shouldHideDemoContent: () => true, isDemoUser: (owner: { username?: string | null }) => owner.username?.trim().toLowerCase() === 'demo-artist' }));
 import { GET } from './route';
 
 const req = (query: string, type = 'all', limit = '60', audience?: string) => GET(new NextRequest(`https://ihype.org/api/search?${new URLSearchParams({ q: query, type, limit, ...(audience ? { audience } : {}) })}`));
@@ -32,17 +32,17 @@ describe('bounded grouped public catalog search', () => {
     expect(response.headers.get('cache-control')).toBe('private, no-store');
     expect(mocks.auth).not.toHaveBeenCalled(); expect(mocks.playlists).not.toHaveBeenCalled();
     for (const [i, type] of ['ARTIST', 'VENUE'].entries()) expect(mocks.profiles.mock.calls[i][0]).toMatchObject({
-      take: 12, where: { type, discoverable: true, verificationStatus: 'VERIFIED', owner: { email: { notIn: ['demo@example.test'] } } },
+      take: 12, where: { type, discoverable: true, verificationStatus: 'VERIFIED', OR: [{ owner: { email: null } }, { owner: { email: { notIn: ['demo@example.test'] } } }] },
     });
     expect(mocks.tracks.mock.calls[0][0]).toMatchObject({
-      take: 12, where: { mimeType: { startsWith: 'audio/' }, profile: { type: 'ARTIST', discoverable: true, verificationStatus: 'VERIFIED' }, AND: [
+      take: 12, where: { mimeType: { startsWith: 'audio/' }, profile: { is: { type: 'ARTIST', discoverable: true, verificationStatus: 'VERIFIED', OR: [{ owner: { email: null } }, { owner: { email: { notIn: ['demo@example.test'] } } }] } }, AND: [
         { isPublished: true }, { OR: [{ storageUrl: { not: null, notIn: [''] } }, { fileDataBase64: { not: null, notIn: [''] } }] }, expect.anything(),
       ] },
     });
     expect(JSON.stringify(mocks.tracks.mock.calls[0][0])).not.toContain('"notes"');
     expect(mocks.shows.mock.calls[0][0]).toMatchObject({ take: 12, where: {
       status: { in: ['SCHEDULED', 'LIVE'] }, moderationStatus: 'APPROVED', canceledAt: null, startsAt: { gte: expect.any(Date) },
-      venueProfile: { is: { type: 'VENUE', discoverable: true, verificationStatus: 'VERIFIED', owner: { email: { notIn: ['demo@example.test'] } } } },
+      venueProfile: { is: { type: 'VENUE', discoverable: true, verificationStatus: 'VERIFIED', OR: [{ owner: { email: null } }, { owner: { email: { notIn: ['demo@example.test'] } } }] } },
       creator: { email: { notIn: ['demo@example.test'] } },
     } });
   });
@@ -74,7 +74,7 @@ describe('bounded grouped public catalog search', () => {
     expect(catalog.results.map((row: { id: string }) => row.id)).toEqual(['visible', '0xabc']);
     expect(JSON.stringify(catalog)).not.toContain('private@example.test');
     expect(mocks.profiles.mock.calls[0][0].where.AND).toContainEqual({ siteConfig: { path: ['published'], equals: true } });
-    expect(mocks.tracks.mock.calls[0][0].where.profile.AND).toEqual([{ siteConfig: { path: ['published'], equals: true } }, { siteConfig: { path: ['sections', 'music'], equals: true } }]);
+    expect(mocks.tracks.mock.calls[0][0].where.profile.is.AND).toEqual([{ siteConfig: { path: ['published'], equals: true } }, { siteConfig: { path: ['sections', 'music'], equals: true } }]);
     expect((await req('artist', 'playlist', '8', 'public-catalog')).status).toBe(400);
     expect(mocks.auth).not.toHaveBeenCalled();
     mocks.profiles.mockResolvedValue(artists);

@@ -114,6 +114,35 @@ test('signed-out and member search group verified catalog results, retain keyboa
     await expect(publicResults.getByRole('link', { name: `Track: ${trackTitle}` })).toHaveAttribute('href', `/listen-first?track=${trackHex}`);
     await expect(publicResults.getByRole('button', { name: /^Play / })).toHaveCount(0);
     expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    // Follow the actual result into the canonical public landing. Merely
+    // opening search or the selected listening context may not fetch audio.
+    const publicMediaRequests: string[] = [];
+    guest.on('request', req => { if (new URL(req.url()).pathname.startsWith('/api/public-media/')) publicMediaRequests.push(req.url()); });
+    const scratchOrigin = new URL(guest.url()).origin;
+    await guest.route('**/*', route => new URL(route.request().url()).origin === scratchOrigin ? route.continue() : route.abort());
+    await publicResults.getByRole('link', { name: `Track: ${trackTitle}` }).click();
+    await expect(guest).toHaveURL(new RegExp(`/listen-first\\?track=${trackHex}$`));
+    const targetTrack = guest.locator('#main-content .public-listen-tracks li').first();
+    await expect(targetTrack).toContainText(trackTitle);
+    const publicAudio = guest.locator('#main-content .public-listen-player audio');
+    await expect(publicAudio).toHaveCount(1);
+    await expect(publicAudio).not.toHaveAttribute('src', /.+/);
+    expect(publicMediaRequests).toHaveLength(0);
+    const publicPlay = targetTrack.getByRole('button', { name: `Play ${trackTitle} · ${artist.name}` });
+    await expect(publicPlay).toBeEnabled();
+    expect((await publicPlay.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    const stream = guest.waitForResponse(r => new URL(r.url()).pathname === `/api/public-media/${trackHex}`);
+    await publicPlay.click();
+    const streamed = await stream;
+    expect([200, 206]).toContain(streamed.status());
+    expect(streamed.headers()['cache-control']).toContain('no-store');
+    expect(new URL(streamed.url()).searchParams.get('source')).toBe('listen');
+    await expect.poll(() => publicAudio.evaluate((el: HTMLAudioElement) => el.currentTime)).toBeGreaterThan(0);
+    expect(publicMediaRequests.every(url => new URL(url).pathname === `/api/public-media/${trackHex}`)).toBe(true);
+    await guest.getByRole('link', { name: 'Find local music' }).click();
+    await expect(guest).toHaveURL(/\/find-music$/);
+    await expect(guest.getByRole('searchbox', { name: 'Search tracks, artists, venues and events' })).toBeVisible();
+
     const bookingURL = (type: string) => `/api/shows/profile-picker?type=${type}&q=${encodeURIComponent(needle)}`;
     expect((await visitorContext.request.get(bookingURL('ARTIST'))).status()).toBe(401);
     const outsiderContext = await browser.newContext({ baseURL: test.info().project.use.baseURL });

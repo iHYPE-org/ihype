@@ -6,7 +6,7 @@ vi.mock('@/lib/db', () => ({ db: { profile: { findFirst: mock.owner, findMany: m
 vi.mock('@/lib/permissions', () => ({ isAdminSession: mock.admin }));
 vi.mock('@/lib/rate-limit', () => ({ consumeRateLimit: mock.rate, rateLimitHeaders: () => ({}), rateLimitKey: (...parts: unknown[]) => parts.join(':') }));
 vi.mock('@/lib/request-meta', () => ({ readClientAddress: () => 'scratch' }));
-vi.mock('@/lib/runtime-flags', () => ({ getDemoOwnerExclusion: () => ({ owner: { email: { notIn: ['demo@example.test'] } } }), shouldHideDemoContent: () => true, isDemoUser: (user: { username?: string }) => user?.username?.trim().toLowerCase() === 'demo-artist' }));
+vi.mock('@/lib/runtime-flags', () => ({ demoUserEmails: ['demo@example.test'], shouldHideDemoContent: () => true, isDemoUser: (user: { username?: string }) => user?.username?.trim().toLowerCase() === 'demo-artist' }));
 import { GET } from './route';
 const req = (q = 'music', type = 'ARTIST') => GET(new NextRequest(`https://ihype.org/api/shows/profile-picker?${new URLSearchParams({ q, type })}`));
 beforeEach(() => {
@@ -33,7 +33,7 @@ describe('private event preparation profile lookup', () => {
     expect(result.status).toBe(200);
     expect(result.headers.get('cache-control')).toBe('private, no-store');
     expect(mock.candidates).toHaveBeenCalledWith({
-      where: { type: 'ARTIST', discoverable: true, owner: { email: { notIn: ['demo@example.test'] } }, name: { contains: 'music', mode: 'insensitive' } },
+      where: { type: 'ARTIST', discoverable: true, OR: [{ owner: { email: null } }, { owner: { email: { notIn: ['demo@example.test'] } } }], name: { contains: 'music', mode: 'insensitive' } },
       select: { id: true, name: true, slug: true, type: true, owner: { select: { email: true, username: true } } }, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: 6,
     });
     const body = await result.json();
