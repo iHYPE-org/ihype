@@ -8,6 +8,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { MMM_ME_PANELS } from '@/lib/mmm-nav';
 import { useRegisterStations } from './MmmStations';
 import { ME_PANEL_ROWS, canonicalMePanelId, isMePanelId, type MePanelId } from '@/lib/mmm-me-panels';
+import { shareHypeLink } from '@/lib/share-hype-link';
 import type { MmmMeData, MmmMeRole } from '@/lib/mmm-me';
 import { useI18n } from '@/components/I18nProvider';
 import { translateMeRow, translateMeStatLabel, translateRoleLabel } from '@/lib/mmm-shell-labels';
@@ -234,6 +235,7 @@ export function MmmMe({ data }: { data: MmmMeData }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [copied, setCopied] = useState(false);
+  const [hypeDetails, setHypeDetails] = useState(false);
 
   const pickRole = (role: MmmMeRole) => {
     const params = new URLSearchParams(searchParams?.toString() ?? '');
@@ -286,14 +288,18 @@ export function MmmMe({ data }: { data: MmmMeData }) {
     profilePath: '/app/me',
   });
 
-  const copy = async () => {
+  const share = async () => {
     if (!data.hypeLink) return;
-    try {
-      await navigator.clipboard.writeText(`https://${data.hypeLink.url}`);
+    const result = await shareHypeLink(
+      `https://${data.hypeLink.url}`,
+      t('settingsPage.shareTitle', 'Join me on iHYPE'),
+      t('settingsPage.shareText', 'Join me on iHYPE — music discovery, tickets, and more.'),
+    );
+    if (result === 'copied') {
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1400);
-    } catch {
-      // Clipboard access can be denied; the link is selectable text either way.
+      window.setTimeout(() => setCopied(false), 1800);
+    } else if (result === 'manual') {
+      setHypeDetails(true);
     }
   };
 
@@ -325,41 +331,33 @@ export function MmmMe({ data }: { data: MmmMeData }) {
         </label>
       )}
 
-      {/* Keep one compact copy row and the purpose visible on every role.
-          Detailed attribution limits stay optional. */}
       {data.hypeLink && (
         <section className="mmm-card mmm-hype-link" aria-labelledby="mmm-hype-link-heading">
-          <h2 id="mmm-hype-link-heading" className="mmm-hype-link-label">{t('mmmMe.hypeLink.label', 'Your HYPE link')}</h2>
-          <p className="mmm-hype-link-purpose">{t('mmmMe.hypeLink.fanBody', 'Invite friends to iHYPE. Eligible signups can earn you HYPE and eligible ticket referrals are credited to you, with no cash payout.')}</p>
           <div className="mmm-hype-link-row">
-            <span className="mmm-link-value">{data.hypeLink.url}</span>
-            <button
-              className="mmm-btn-primary mmm-link-copy"
-              aria-label={copied ? t('mmmMe.hypeLink.copied', 'Copied') : t('mmmMe.hypeLink.copy', 'Copy')}
-              onClick={() => void copy()}
-              type="button"
-            >
-              {copied ? t('mmmMe.hypeLink.copied', 'Copied') : t('mmmMe.hypeLink.copy', 'Copy')}
-            </button>
+            <h2 id="mmm-hype-link-heading" className="mmm-hype-link-label">
+              <button className="mmm-btn-primary mmm-hype-share" type="button" aria-label={`${t('settingsPage.share', 'Share')}: ${t('mmmMe.hypeLink.label', 'Your HYPE link')}`} aria-describedby="mmm-hype-share-purpose" onClick={() => void share()}>
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="24" height="24">
+                  <path d="M12 16V3m-5 5 5-5 5 5M5 12v8h14v-8" />
+                </svg>
+                <span><span className="mmm-hype-share-title">{t('mmmMe.hypeLink.label', 'Your HYPE link')}</span><span className="mmm-hype-share-sub" id="mmm-hype-share-purpose">{t('settingsPage.yourHypeLink', 'Invite friends to iHYPE')}</span></span>
+              </button>
+            </h2>
+            <button className="mmm-btn-ghost mmm-hype-info" type="button" aria-label={t('mmmMe.hypeLink.howThisWorks', 'How this works')} aria-expanded={hypeDetails} aria-controls="mmm-hype-link-details" onClick={() => setHypeDetails(value => !value)}>ⓘ</button>
           </div>
           <span className="sr-only" role="status">{copied ? t('mmmMe.hypeLink.copied', 'Copied') : ''}</span>
-
-          {/* Earned figures only once they exist. `null` is a failed read and
-              renders nothing at all; 0 is real but not worth a permanent board. */}
-          {(Boolean(data.hypeLink.tickets) || Boolean(data.hypeLink.earnedCents)) && (
-            <p className="mmm-hype-link-meta">
-              {data.hypeLink.tickets ? (data.hypeLink.tickets === 1 ? t('mmmMe.hypeLink.oneTicket', '1 ticket') : t('mmmMe.hypeLink.nTickets', '{n} tickets').replace('{n}', String(data.hypeLink.tickets))) : null}
-              {data.hypeLink.tickets && data.hypeLink.earnedCents ? ' · ' : null}
-              {data.hypeLink.earnedCents ? t('mmmMe.hypeLink.pastEarned', '${amount} earned under the old split').replace('{amount}', (data.hypeLink.earnedCents / 100).toFixed(0)) : null}
-            </p>
-          )}
-
-          <details className="mmm-hype-link-more">
-            <summary>{t('mmmMe.hypeLink.howThisWorks', 'How this works')}</summary>
-            <div className="mmm-hype-link-body">
-              <p>{t('mmmMe.hypeLink.bodyTracks', 'New visitors go to sign-up; members go to the map. Referral attribution can last up to 30 days in the same browser and may be replaced by another referral. HYPE awards have daily limits. This is not a playlist or a show-specific link.')}</p>
-            </div>
-          </details>
+          {copied && <p aria-hidden="true" className="mmm-hype-link-meta">{t('mmmMe.hypeLink.copied', 'Copied')}</p>}
+          <div id="mmm-hype-link-details" hidden={!hypeDetails} className="mmm-hype-link-body">
+            <p>{t('mmmMe.hypeLink.fanBody', 'Invite friends to iHYPE. Eligible signups can earn you HYPE and eligible ticket referrals are credited to you, with no cash payout.')}</p>
+            <p>{t('mmmMe.hypeLink.bodyTracks', 'New visitors go to sign-up; members go to the map. Referral attribution can last up to 30 days in the same browser and may be replaced by another referral. HYPE awards have daily limits. This is not a playlist or a show-specific link.')}</p>
+            <p dir="ltr" className="mmm-link-value">{`https://${data.hypeLink.url}`}</p>
+            {(Boolean(data.hypeLink.tickets) || Boolean(data.hypeLink.earnedCents)) && (
+              <p className="mmm-hype-link-meta">
+                {data.hypeLink.tickets ? (data.hypeLink.tickets === 1 ? t('mmmMe.hypeLink.oneTicket', '1 ticket') : t('mmmMe.hypeLink.nTickets', '{n} tickets').replace('{n}', String(data.hypeLink.tickets))) : null}
+                {data.hypeLink.tickets && data.hypeLink.earnedCents ? ' · ' : null}
+                {data.hypeLink.earnedCents ? t('mmmMe.hypeLink.pastEarned', '${amount} earned under the old split').replace('{amount}', (data.hypeLink.earnedCents / 100).toFixed(0)) : null}
+              </p>
+            )}
+          </div>
         </section>
       )}
 
