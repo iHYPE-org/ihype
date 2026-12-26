@@ -109,6 +109,19 @@ test('signed-out and member search group verified catalog results, retain keyboa
     await expect(publicResults.getByRole('link', { name: `Track: ${trackTitle}` })).toHaveAttribute('href', `/listen-first?track=${trackHex}`);
     await expect(publicResults.getByRole('button', { name: /^Play / })).toHaveCount(0);
     expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    const bookingURL = (type: string) => `/api/shows/profile-picker?type=${type}&q=${encodeURIComponent(needle)}`;
+    expect((await visitorContext.request.get(bookingURL('ARTIST'))).status()).toBe(401);
+    const outsiderContext = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+    try {
+      await applySessionCookie(outsiderContext, `e2e-search-outsider-${run}@example.test`);
+      expect((await outsiderContext.request.get(bookingURL('ARTIST'))).status()).toBe(403);
+    } finally { await outsiderContext.close(); }
+    const booking = await context.request.get(bookingURL('ARTIST'));
+    expect(booking.headers()['cache-control']).toContain('no-store');
+    const candidates = (await booking.json()).results;
+    expect(candidates.map((row: { name: string }) => row.name)).toEqual([artist.name, `${needle} unverified artist`]);
+    expect(Object.keys(candidates[0]).sort()).toEqual(['id', 'name', 'slug', 'type']);
+    expect((await (await context.request.get(bookingURL('VENUE'))).json()).results.map((row: { name: string }) => row.name)).toEqual([venue.name]);
     const guestPrivate = await visitorContext.request.get(`/api/search?type=playlist&q=${encodeURIComponent(needle)}`);
     expect(guestPrivate.headers()['cache-control']).toContain('no-store');
     expect((await guestPrivate.json()).results).toEqual([]);
