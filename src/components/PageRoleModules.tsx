@@ -97,17 +97,17 @@ function LoadNote({ text }: { text: string }) {
  * /api/tour/suggestions engine: demand-ranked cities from real hype data,
  * plus an AI-routed itinerary when the AI binding is up.
  */
-function TourRecsBody() {
+function TourRecsBody({ profileId }: { profileId: string }) {
   const { t } = useI18n();
   const [data, setData] = useState<TourData | null>(null);
   const [error, setError] = useState(false);
 
   useEffect(() => {
-    fetch('/api/tour/suggestions')
+    fetch(`/api/tour/suggestions?profileId=${encodeURIComponent(profileId)}`)
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then(setData)
       .catch(() => setError(true));
-  }, []);
+  }, [profileId]);
 
   if (error) return <LoadNote text={t('pageRoleModules.tourLoadError', "Couldn't load tour recommendations right now.")} />;
   if (!data) return <LoadNote text={t('pageRoleModules.tourLoading', 'Reading the demand radar…')} />;
@@ -269,7 +269,7 @@ const onboardingHref = (profile: ModuleProfile): string | null => {
  * additionally get their working tools — Artist: event creator, tour + ad
  * recommendations; Venue: event creation + ad recommendations.
  */
-export function PageRoleModules({ profile, color, initialTool }: { profile: ModuleProfile; color: string; initialTool?: string }) {
+export function PageRoleModules({ profile, color, initialTool, workspace }: { profile: ModuleProfile; color: string; initialTool?: string; workspace?: string }) {
   const { t } = useI18n();
   const isArtist = profile.type === 'ARTIST';
   const isVenue = profile.type === 'VENUE';
@@ -282,12 +282,12 @@ export function PageRoleModules({ profile, color, initialTool }: { profile: Modu
   const setupHref = profile.onboardedAt ? null : onboardingHref(profile);
 
   return (
-    <div style={{ marginBottom: 36 }}>
-      <div className="mmm-section-label" style={{ marginBottom: 14 }}>
+    <div style={{ marginBottom: workspace ? 8 : 36 }}>
+      {!workspace && <div className="mmm-section-label" style={{ marginBottom: 14 }}>
         {t('pageRoleModules.pageToolkitTitle', 'Page toolkit')}
-      </div>
+      </div>}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {setupHref && (
+        {(!workspace || workspace === 'dashboard') && setupHref && (
           <LinkModule
             color={color}
             href={setupHref}
@@ -297,7 +297,7 @@ export function PageRoleModules({ profile, color, initialTool }: { profile: Modu
           />
         )}
 
-        {dashHref && (
+        {(!workspace || workspace === 'dashboard') && dashHref && (
           <LinkModule
             color={color}
             href={dashHref}
@@ -307,7 +307,7 @@ export function PageRoleModules({ profile, color, initialTool }: { profile: Modu
           />
         )}
 
-        {analyticsUrl && (
+        {(!workspace || workspace === 'stats') && analyticsUrl && (
           <LinkModule
             color={color}
             href={analyticsUrl}
@@ -317,6 +317,7 @@ export function PageRoleModules({ profile, color, initialTool }: { profile: Modu
           />
         )}
 
+        {(!workspace || workspace === 'stats') && (
         <ExpandModule
           color={color}
           icon={icons.stats(color)}
@@ -325,18 +326,20 @@ export function PageRoleModules({ profile, color, initialTool }: { profile: Modu
         >
           <ProfileInsights profileId={profile.id} profileType={profile.type} />
         </ExpandModule>
+        )}
 
-        {(isArtist || isVenue) && (
+        {(!workspace || workspace === 'tour') && (isArtist || isVenue) && (
           <LinkModule
             color={color}
-            href="/app/me/events/new"
+            href={`/app/me/events/new?${isVenue ? "venue" : "artist"}=${encodeURIComponent(profile.id)}`}
             icon={icons.event(color)}
             sub={isVenue ? t('pageRoleModules.eventCreatorSubVenueKeepAll', 'Book your room — sell the tickets, pay each act under a signed split') : t('pageRoleModules.eventCreatorSubArtistAgreement', 'Propose your show — the venue sends you a split to sign')}
             title={t('pageRoleModules.eventCreatorTitle', 'Event creator')}
           />
         )}
 
-        {isVenue && (
+        {workspace === 'tour' && isVenue && <LinkModule color={color} href={`/app/me/venues/${encodeURIComponent(profile.slug)}/calendar`} icon={icons.event(color)} title={t('siteBuilder.showCalendar', 'Show calendar')} sub={t('pageRoleModules.eventCreatorSubVenueKeepAll', 'Book your room — sell the tickets, pay each act under a signed split')} />}
+        {(!workspace || workspace === 'tour') && isVenue && (
           <LinkModule
             color={color}
             href={`/app/me/venues/${profile.slug}/booking-inbox`}
@@ -347,7 +350,7 @@ export function PageRoleModules({ profile, color, initialTool }: { profile: Modu
         )}
 
 
-        {isArtist && (
+        {(!workspace || workspace === 'tour') && isArtist && (
           <ExpandModule
             color={color}
             defaultOpen={initialTool === 'tour'}
@@ -355,11 +358,11 @@ export function PageRoleModules({ profile, color, initialTool }: { profile: Modu
             sub={t('pageRoleModules.tourPicksSub', 'HYPE, play, and request interest by city')}
             title={t('pageRoleModules.tourPicksTitle', 'Tour creator')}
           >
-            <TourRecsBody />
+            <TourRecsBody profileId={profile.id} />
           </ExpandModule>
         )}
 
-        {(isArtist || isVenue) && (
+        {(!workspace || workspace === 'dashboard') && (isArtist || isVenue) && (
           <ExpandModule
             color={color}
             icon={icons.ads(color)}

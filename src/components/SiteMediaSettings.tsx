@@ -1,12 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useState, type MouseEvent } from 'react';
 import { useI18n } from '@/components/I18nProvider';
 import { profileMicrositeThemePalettes } from '@/lib/profile-design';
 import { DEFAULT_SITE_FRAME, siteHeroImage, type SiteConfig } from '@/lib/profile-site';
 
-export function SiteMediaSettings({ site, profile, disabled, onChange, onUploadHero, onRemoveHero, onUploadGallery }: {
+export function SiteMediaSettings({ site, profile, disabled, onChange, onUploadHero, onRemoveHero, onUploadGallery, onLeave }: {
   site: SiteConfig;
   profile: { id: string; type: string; heroImage: string | null };
   disabled: boolean;
@@ -14,6 +14,7 @@ export function SiteMediaSettings({ site, profile, disabled, onChange, onUploadH
   onUploadHero: (file: File) => Promise<void>;
   onRemoveHero: () => void;
   onUploadGallery: (file: File) => Promise<void>;
+  onLeave: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   const { t } = useI18n();
   const [error, setError] = useState('');
@@ -36,8 +37,8 @@ export function SiteMediaSettings({ site, profile, disabled, onChange, onUploadH
   }
 
   return (
-    <details className="ih-builder-editor" id="ih-builder-site-media">
-      <summary>{t('siteBuilder.siteContentMedia', 'Website content and media')}</summary>
+    <section className="ih-builder-editor" id="ih-builder-site-media" tabIndex={-1}>
+      <h2>{t('siteBuilder.siteContentMedia', 'Website content and media')}</h2>
       <label className="ih-builder-background">
         {t('siteBuilder.websiteDisplayName', 'Website display name')}
         <input maxLength={100} disabled={disabled} value={site.displayName}
@@ -112,7 +113,7 @@ export function SiteMediaSettings({ site, profile, disabled, onChange, onUploadH
         videoLinks: [...site.videoLinks, ''], sections: { ...site.sections, videos: true },
       })}>{t('siteBuilder.addExternalVideo', 'Add YouTube or Vimeo video')}</button>
       {profile.type === 'ARTIST' && <>
-        <Link href={`/app/me/profiles?tab=creator&editor=media&profile=${encodeURIComponent(profile.id)}`}>
+        <Link onClick={onLeave} href={`/app/me/profiles?profile=${encodeURIComponent(profile.id)}&workspace=media`}>
           {t('siteBuilder.manageWebsiteTracks', 'Upload or manage tracks')}
         </Link>
         <label className="ih-builder-background">
@@ -122,6 +123,6 @@ export function SiteMediaSettings({ site, profile, disabled, onChange, onUploadH
         {t('siteBuilder.enableStickyAudio', 'Keep the latest published track in a bottom player')}
         </label>
       </>}
-    </details>
+    </section>
   );
 }

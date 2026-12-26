@@ -191,10 +191,10 @@ export function MmmSectionStrip({
 
   // A profile owns its URL-selected registered set; do not flash a stale
   // Me/map strip before hydration or while a different profile is mounting.
-  if (profileRoute) {
+  if (profileRoute || (pathname === '/app/me/profiles' && registered?.profilePath === pathname)) {
     if (registered?.profilePath !== pathname || registered.stations.length < 2) return null;
     return <div className="mmm-profile-loop">
-      <PublicNavigation key={pathname} label={registered.label} items={registered.stations.map(station => ({ href: station.id, text: translateStationLabel(t, station.label) }))}
+      <PublicNavigation key={`${pathname}:${registered.stations.map(station => station.id).join(",")}`} label={registered.label} items={registered.stations.map(station => ({ href: station.id, text: translateStationLabel(t, station.label) }))}
         selection={{ value: registered.active, onChange: registered.onChange, routeDriven: true }} />
     </div>;
   }

@@ -1,3 +1,5 @@
+import { chooseCreatorWorkspace } from './fixtures/creator-workspace';
+import { openBuilderMode } from './fixtures/builder-modes';
 import { expect, test, type Page } from '@playwright/test';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -66,6 +68,7 @@ test('My Pages automatically composes two real profiles, loops modes and publish
     });
     await page.setViewportSize({ width: 393, height: 600 });
     await page.goto(`/app/me/profiles?profile=${artist.id}`);
+    await chooseCreatorWorkspace(page, 'Page creator', 'page');
     await page.getByRole('link', { name: 'Page builder', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/app/me/sites/${artist.id}$`));
     const rail = page.getByRole('navigation', { name: 'Page creator views' });
@@ -78,13 +81,22 @@ test('My Pages automatically composes two real profiles, loops modes and publish
     };
     await assertMode('Automatic');
     await expect(page.locator('.ih-builder-grid')).toHaveCount(0);
+    // Loop across the end, then walk all real tools on the same rail.
     await center.press('ArrowLeft');
-    await assertMode('Advanced');
-    await expect(page.locator('.ih-builder-grid')).toBeVisible();
-    await center.press('ArrowLeft');
-    await assertMode('Appearance');
-    await center.press('ArrowLeft');
+    await assertMode('Followers');
+    await center.press('ArrowRight');
     await assertMode('Automatic');
+    for (const [label, key] of [
+      ['Appearance', 'appearance'], ['Advanced', 'advanced'], ['Goal', 'goal'],
+      ['Layouts', 'layouts'], ['Content', 'content'], ['Share', 'share'],
+      ['Publication', 'publication'], ['Videos', 'videos'], ['Manage', 'manage'],
+      ['Followers', 'followers'], ['Automatic', 'automatic'],
+    ]) {
+      await center.press('ArrowRight');
+      await assertMode(label);
+      await expect(page.locator('[data-builder-panel]')).toHaveCount(1);
+      await expect(page.locator(`[data-builder-panel="${key}"]`)).toBeVisible();
+    }
     // Native touch swipe from the center to the left reveals the next real mode.
     const box = (await center.boundingBox())!;
     const cdp = await context.newCDPSession(page);
@@ -108,6 +120,15 @@ test('My Pages automatically composes two real profiles, loops modes and publish
       await assertMode('Automatic');
       await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ihype-text-scale').trim())).toBe('1.4');
       const builder = page.locator('.ih-builder');
+      await openBuilderMode(page, 'Appearance');
+      await page.getByLabel('Headline or tagline').fill('Draft preserved across tools');
+      await openBuilderMode(page, 'Advanced');
+      await expect(page.getByRole('region', { name: 'Page canvas' })).toBeVisible();
+      await expect(page.locator('[data-builder-panel]')).toHaveCount(1);
+      await openBuilderMode(page, 'Appearance');
+      await expect(page.getByLabel('Headline or tagline')).toHaveValue('Draft preserved across tools');
+      await page.getByLabel('Headline or tagline').fill('');
+      await openBuilderMode(page, 'Automatic');
       const compactStatus = builder.locator('.ih-builder-publish-details');
       await expect(compactStatus).not.toHaveAttribute('open', '');
       const previewFrame = builder.locator('iframe[title="Automatic page preview"]');
@@ -163,6 +184,7 @@ test('My Pages automatically composes two real profiles, loops modes and publish
       await expect(visitor.locator('.ih-site')).toHaveCount(0);
       await page.getByRole('button', { name: 'Preview', exact: true }).click();
       await expect(builder.locator('iframe')).toHaveCount(1);
+      await expect(builder.locator('[data-builder-panel]')).toHaveCount(0);
       await expect(page.frameLocator('iframe[title="Visitor preview"]').locator('#main-content .ih-site h1:visible')).toHaveText(entry.name);
       await page.getByRole('button', { name: 'Close preview' }).click();
       await publish(page);
@@ -188,7 +210,8 @@ test('Automatic respects a custom saved live layout and distinct private draft',
   try { await prisma.profile.update({ where: { id: artist.id }, data: { discoverable: true, siteConfig: workspace } }); } finally { await prisma.$disconnect(); }
   await context.addInitScript(() => localStorage.setItem('ihype_cookie_consent', 'accepted'));
   await page.goto(`/app/me/profiles?profile=${artist.id}`);
-  await page.getByRole('link', { name: 'Page builder', exact: true }).click();
+  await chooseCreatorWorkspace(page, 'Page creator', 'page');
+    await page.getByRole('link', { name: 'Page builder', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Page creator views' }).locator('[data-carousel-position="center"] button')).toHaveText('Automatic');
   const preview = page.frameLocator('iframe[title="Automatic page preview"]').locator('#main-content .ih-site:visible');
   await expect(preview).toHaveClass(/ih-site--paper/);

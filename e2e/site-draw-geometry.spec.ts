@@ -1,3 +1,5 @@
+import { chooseCreatorWorkspace } from './fixtures/creator-workspace';
+import { openBuilderMode } from './fixtures/builder-modes';
 import { expect, test, type Locator } from '@playwright/test';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -21,9 +23,10 @@ test('My Pages draws, moves and resizes persisted mobile geometry before explici
   });
   await page.setViewportSize({ width: 393, height: 852 });
   await page.goto(`/app/me/profiles?profile=${artist.id}`);
-  await page.getByRole('link', { name: 'Page builder', exact: true }).click();
+  await chooseCreatorWorkspace(page, 'Page creator', 'page');
+    await page.getByRole('link', { name: 'Page builder', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/app/me/sites/${artist.id}$`));
-  await page.getByRole('button', { name: 'Advanced', exact: true }).click();
+  await openBuilderMode(page, 'Advanced');
   const module = page.locator('#edit-site-about');
   await expect(module).toBeVisible();
   const drawn = module.locator('.site-draw-content');
@@ -97,7 +100,7 @@ test('My Pages draws, moves and resizes persisted mobile geometry before explici
   await module.getByRole('button', { name: 'Save and preview' }).click();
   await expect(page.locator('#site-builder-preview')).toBeFocused();
   await page.reload();
-  await page.getByRole('button', { name: 'Advanced', exact: true }).click();
+  await openBuilderMode(page, 'Advanced');
   await expect(module).toBeVisible();
   await expect.poll(() => drawn.evaluate(el => el.style.minHeight)).toBe('320px');
   await expect(module.getByRole('button', { name: 'Draw component' })).toBeVisible();

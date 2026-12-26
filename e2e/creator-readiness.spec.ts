@@ -59,7 +59,7 @@ for (const width of [320, 393]) {
 
     await page.goto(`/app/me/profiles?profile=${artist.id}`);
     const canvas = page.locator('.profile-editor-canvas:visible');
-    await expect(canvas.locator('.profile-editor-sheet')).toContainText(artist.name);
+    await expect(page.locator('.creator-workspace-panel')).toHaveAttribute('data-workspace', 'dashboard');
     await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ihype-text-scale').trim())).toBe('1.4');
     const readiness = canvas.locator('.creator-readiness');
     const summary = readiness.locator('summary');
@@ -101,8 +101,15 @@ for (const width of [320, 393]) {
 
     // Switch inside My Pages rather than manually setting a URL. The keyed
     // editor must clear the old profile's state, including published links.
-    await page.locator('.profile-editor-switcher').getByRole('button', { name: /Readiness Venue/ }).press('Enter');
-    await expect(canvas.locator('.profile-editor-sheet')).toContainText(venue.name);
+    await page.getByLabel('Choose profile').selectOption(venue.id);
+    await expect.poll(() => new URL(page.url()).searchParams.get('profile')).toBe(venue.id);
+    await expect(page.locator('.creator-workspace-panel:visible')).toHaveCount(1);
+    await expect(page.locator('.creator-workspace-panel:visible')).toHaveAttribute('data-profile-id', venue.id);
+    await expect(canvas).toHaveCount(1);
+    await expect(readiness).toHaveCount(1);
+    await expect(canvas.locator('.creator-workspace-metrics')).toHaveCount(1);
+    await expect(page.getByLabel('Choose profile')).toHaveValue(venue.id);
+    await expect(page.locator('.creator-workspace-panel')).toHaveAttribute('data-workspace', 'dashboard');
     await expect(readiness).not.toHaveAttribute('open', '');
     await readiness.locator('summary').press('Enter');
     await expect(row('Playable release')).toHaveCount(0);
@@ -142,8 +149,15 @@ for (const width of [320, 393]) {
         finally { await hidden.$disconnect(); }
         await visitor.reload();
         await expect(visitor.locator('.ih-site:visible')).toHaveCount(0);
-        await page.locator('.profile-editor-switcher').getByRole('button', { name: /Readiness Artist/ }).press('Enter');
-        await expect(canvas.locator('.profile-editor-sheet')).toContainText(artist.name);
+        await page.getByLabel('Choose profile').selectOption(artist.id);
+        await expect.poll(() => new URL(page.url()).searchParams.get('profile')).toBe(artist.id);
+        await expect(page.locator('.creator-workspace-panel:visible')).toHaveCount(1);
+        await expect(page.locator('.creator-workspace-panel:visible')).toHaveAttribute('data-profile-id', artist.id);
+        await expect(canvas).toHaveCount(1);
+        await expect(readiness).toHaveCount(1);
+        await expect(canvas.locator('.creator-workspace-metrics')).toHaveCount(1);
+        await expect(page.getByLabel('Choose profile')).toHaveValue(artist.id);
+        await expect(page.locator('.creator-workspace-panel')).toHaveAttribute('data-workspace', 'dashboard');
         await readiness.locator('summary').press('Enter');
         await expect(row('Public website')).toContainText('Public discovery is off');
         await expect(readiness.getByRole('link', { name: 'Open public website' })).toHaveCount(0);

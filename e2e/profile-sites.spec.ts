@@ -1,3 +1,5 @@
+import { chooseCreatorWorkspace } from './fixtures/creator-workspace';
+import { openBuilderMode } from './fixtures/builder-modes';
 import AxeBuilder from '@axe-core/playwright';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -46,8 +48,7 @@ async function signedIn(
 }
 
 async function openAdvanced(page: import('@playwright/test').Page) {
-  const option = page.getByRole('button', { name: 'Advanced', exact: true });
-  if ((await option.getAttribute('aria-pressed')) !== 'true') await option.click();
+  await openBuilderMode(page, 'Advanced');
   await expect(page.locator('.ih-builder-grid')).toBeVisible();
 }
 
@@ -59,7 +60,7 @@ async function publishWebsite(page: import('@playwright/test').Page) {
 }
 
 async function unpublishWebsite(page: import('@playwright/test').Page) {
-  await page.getByText('Publication options', { exact: true }).click();
+  await openBuilderMode(page, 'Publication');
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Unpublish website', exact: true }).click();
   await expect(page.getByText(/^Website unpublished\./, { exact: true })).toBeVisible();
@@ -98,7 +99,7 @@ test.describe('One-page site navigation and privacy', () => {
     await expect(hideContact).toHaveAttribute('aria-pressed', 'true');
     await hideContact.click();
     await expect(canvas.getByRole('button', { name: 'Add section: Contact us' })).toHaveAttribute('aria-pressed', 'false');
-    await page.locator('.ih-builder-appearance > summary').click();
+    await openBuilderMode(page, 'Appearance');
     await page.getByLabel('Headline or tagline').fill('Artist draft headline');
     await expect(page.getByLabel('Choose profile')).toBeDisabled();
     await page.getByRole('button', { name: 'Save draft', exact: true }).click();
@@ -109,12 +110,12 @@ test.describe('One-page site navigation and privacy', () => {
     await page.getByLabel('Choose profile').selectOption(venue.id);
     await expect(page).toHaveURL(new RegExp(`/app/me/sites/${venue.id}$`));
     await openAdvanced(page);
-    await page.locator('.ih-builder-appearance > summary').click();
+    await openBuilderMode(page, 'Appearance');
     await expect(page.getByLabel('Headline or tagline')).not.toHaveValue('Artist draft headline');
     await page.getByLabel('Choose profile').selectOption(artist.id);
     await expect(page).toHaveURL(new RegExp(`/app/me/sites/${artist.id}$`));
     await openAdvanced(page);
-    await page.locator('.ih-builder-appearance > summary').click();
+    await openBuilderMode(page, 'Appearance');
     await expect(page.getByLabel('Headline or tagline')).toHaveValue('Artist draft headline');
   });
 
@@ -135,7 +136,7 @@ test.describe('One-page site navigation and privacy', () => {
     }
     await page.goto(`/app/me/sites/${venue.id}`);
     await openAdvanced(page);
-    await page.getByText('Manage your profile', { exact: true }).click();
+    await openBuilderMode(page, 'Manage');
     const scanner = page.getByRole('link', { name: /Scan tickets/ });
     await expect(scanner).toHaveAttribute('href', `/app/me/shows/${showSlug}/scan`);
     await expect(scanner).toHaveAttribute('target', '_blank');
@@ -145,11 +146,13 @@ test.describe('One-page site navigation and privacy', () => {
   });
 
   test('verified artist navigates from My Page to editor, previews, publishes and returns', async ({ page, context, browser }) => {
+    test.setTimeout(60_000);
     const artist = await signedIn(context, 'artist-owner', 'ARTIST', true);
     const privateEmail = `private-booking-${RUN}@example.test`;
     await setProfileFields(artist.id, { contactInfo: privateEmail });
 
     await page.goto(`/app/me/profiles?tab=mypage&profile=${artist.id}`);
+    await chooseCreatorWorkspace(page, 'Page creator', 'page');
     const siteLink = page.locator(`a[href="/app/me/sites/${artist.id}"]:visible`);
     await expect(siteLink).toHaveCount(1, { timeout: 20_000 });
     await expect(siteLink).toBeVisible();
@@ -158,28 +161,30 @@ test.describe('One-page site navigation and privacy', () => {
     await openAdvanced(page);
     await expect(page.locator('.ih-builder-head h1')).toBeVisible();
     await expect(page.getByRole('link', { name: /Back to profiles/i })).toBeVisible();
+    await openBuilderMode(page, 'Followers');
     const fanMail = page.getByRole('region', { name: 'Email my followers' });
     await fanMail.getByRole('button', { name: 'Email my followers', exact: true }).click();
     await expect(fanMail.getByText(/Follower email addresses are private\./)).toBeVisible();
     await fanMail.getByRole('button', { name: 'Cancel', exact: true }).click();
     // The workspace backstop must not add a conflicting second back link.
     await expect(page.locator('.mmm-me-route-back')).toHaveCount(0);
-    await page.getByText('Manage your profile', { exact: true }).click();
+    await openBuilderMode(page, 'Manage');
     await expect(page.getByRole('link', { name: /Booking inbox/ })).toHaveAttribute('href', `/app/me/artists/${artist.slug}/booking-inbox`);
     await expect(page.getByRole('link', { name: /Scan tickets/ })).toHaveCount(0);
+    await openAdvanced(page);
     await page.getByRole('button', { name: 'Add or restore section' }).click();
     await expect(page.locator('.ih-builder-organizer')).toHaveAttribute('open', '');
     const contactSection = page.locator('#edit-site-contact');
     await expect(contactSection.getByRole('checkbox', { name: 'Show section: Contact us' })).not.toBeChecked();
 
-    await page.locator('.ih-builder-appearance > summary').click();
+    await openBuilderMode(page, 'Appearance');
     await page.getByRole('button', { name: 'Paper', exact: true }).click();
     await page.getByLabel('Headline or tagline').fill('A new sound. Every night.');
     await page.getByRole('button', { name: 'Save draft', exact: true }).click();
     await expect(page.getByText('Private draft saved.', { exact: true })).toBeVisible();
     await page.reload();
     await openAdvanced(page);
-    await page.locator('.ih-builder-appearance > summary').click();
+    await openBuilderMode(page, 'Appearance');
     await expect(page.getByRole('button', { name: 'Paper', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByLabel('Headline or tagline')).toHaveValue('A new sound. Every night.');
 
@@ -226,6 +231,17 @@ test.describe('One-page site navigation and privacy', () => {
 
     await openAdvanced(page);
     await contactSection.getByRole('checkbox', { name: 'Show section: Contact us' }).check();
+    await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+    await expect(page.getByText('Private draft saved.', { exact: true })).toBeVisible();
+    // From a distinct panel, pre-publish findings must reveal the actual
+    // offending canvas section rather than focus a hidden or unmounted input.
+    await openBuilderMode(page, 'Publication');
+    await page.getByRole('button', { name: 'Publish changes', exact: true }).click();
+    const contactFinding = page.getByRole('region', { name: 'Pre-publish check' }).locator('li').filter({ hasText: 'Contact us needs a valid external address' });
+    await expect(page.locator('[data-builder-panel]')).toHaveCount(0);
+    await contactFinding.getByRole('button', { name: 'Review setting' }).click();
+    await expect(page.locator('[data-builder-panel="advanced"]')).toBeVisible();
+    await expect(contactSection).toBeFocused();
     await contactSection.getByLabel(/External contact address/).fill(`mailto:${privateEmail}`);
     await publishWebsite(page);
     await page.goto(`/site/${artist.slug}`);
@@ -254,7 +270,7 @@ test.describe('One-page site navigation and privacy', () => {
       await openAdvanced(page);
       await expect(page.locator('.ih-builder-head h1')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Publish changes', exact: true })).toBeDisabled();
-      await page.locator('.ih-builder-appearance > summary').click();
+      await openBuilderMode(page, 'Appearance');
       await page.getByLabel('Headline or tagline').fill('Private venue draft');
       await page.getByRole('button', { name: 'Save draft', exact: true }).click();
       await expect(page.getByText('Private draft saved.', { exact: true })).toBeVisible();
@@ -479,7 +495,7 @@ test.describe('One-page site navigation and privacy', () => {
         await ownerPage.goto(`/app/me/sites/${profile.id}`);
         await openAdvanced(ownerPage);
         if (profile.type === 'ARTIST') {
-          await ownerPage.getByText('Website content and media', { exact: true }).click();
+          await openBuilderMode(ownerPage, 'Content');
           await ownerPage.getByLabel('Keep the latest published track in a bottom player').check();
         }
         await publishWebsite(ownerPage);
@@ -559,7 +575,7 @@ test.describe('One-page site navigation and privacy', () => {
     await page.goto(`/app/me/sites/${artist.id}`);
     await openAdvanced(page);
     await expect(page.getByRole('button', { name: 'Publish changes', exact: true })).toBeDisabled();
-    await page.getByText('Publication options', { exact: true }).click();
+    await openBuilderMode(page, 'Publication');
     await expect(page.locator('.ih-builder-note').filter({ hasText: /requires a verified profile with public discovery enabled/i })).toBeVisible();
   });
 
@@ -567,6 +583,7 @@ test.describe('One-page site navigation and privacy', () => {
     await page.setViewportSize({ width: 375, height: 812 });
     const venue = await signedIn(context, 'venue-mobile', 'VENUE', true);
     await page.goto(`/app/me/profiles?tab=mypage&profile=${venue.id}`);
+    await chooseCreatorWorkspace(page, 'Page creator', 'page');
     const link = page.locator(`a[href="/app/me/sites/${venue.id}"]:visible`);
     await expect(link).toBeVisible({ timeout: 20_000 });
     const bounds = await link.boundingBox();
@@ -589,11 +606,12 @@ test('My Pages opens the editor and protects unsaved changes when switching prof
     ],
   });
   await page.goto(`/app/me/profiles?profile=${seeded.profiles[0].id}`);
+  await chooseCreatorWorkspace(page, 'About', 'about');
   const headline = page.getByPlaceholder('e.g. Indie rock from Portland');
   await expect(headline).toBeVisible();
   await headline.fill('Unsaved change');
   page.once('dialog', dialog => dialog.dismiss());
-  await page.getByRole('button', { name: /Switch venue/ }).click();
+  await page.getByLabel('Choose profile').selectOption(seeded.profiles[1].id);
   await expect(headline).toHaveValue('Unsaved change');
   // A submitted save may settle after switching to the other keyed editor.
   // Hold the source profile's response without touching real data.
@@ -610,8 +628,9 @@ test('My Pages opens the editor and protects unsaved changes when switching prof
     const request = await pendingRequest;
     expect(request.postDataJSON().profileId).toBe(seeded.profiles[0].id);
     page.once('dialog', dialog => dialog.accept());
-    await page.getByRole('button', { name: /Switch venue/ }).click();
-    await expect(page.getByText(/EDITING · Switch venue/i)).toBeVisible();
+    await page.getByLabel('Choose profile').selectOption(seeded.profiles[1].id);
+    await expect(page.getByLabel('Choose profile')).toHaveValue(seeded.profiles[1].id);
+    await chooseCreatorWorkspace(page, 'About', 'about');
     await expect(headline).toBeVisible();
     await headline.fill('Venue draft');
     const savedResponse = page.waitForResponse(response => response.url().endsWith('/api/profile-editor') && response.request().method() === 'PATCH');
@@ -619,8 +638,8 @@ test('My Pages opens the editor and protects unsaved changes when switching prof
     await (await savedResponse).finished();
     await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     page.once('dialog', dialog => dialog.dismiss());
-    await page.getByRole('button', { name: /Switch artist/ }).click();
-    await expect(page.getByText(/EDITING · Switch venue/i)).toBeVisible();
+    await page.getByLabel('Choose profile').selectOption(seeded.profiles[0].id);
+    await expect(page.getByLabel('Choose profile')).toHaveValue(seeded.profiles[1].id);
     await expect(headline).toHaveValue('Venue draft');
   } finally {
     releaseSave();
@@ -634,10 +653,11 @@ test('My Pages is a single scrolling visual canvas and preserves the profile dra
     profiles: [{ type: 'ARTIST', verified: true, name: 'Canvas artist' }],
   });
   await page.goto(`/app/me/profiles?profile=${seeded.profiles[0].id}`);
+  await chooseCreatorWorkspace(page, 'About', 'about');
   const canvas = page.locator('.profile-editor-canvas');
   await expect(canvas).toBeVisible();
   await expect(canvas.locator('.profile-editor-sheet')).toContainText('Canvas artist');
-  await expect(page.locator('.profile-editor-profilebar')).toContainText('Verified');
+  await expect(page.locator('.creator-workspace-verification')).toContainText('Verified');
   await expect(page.getByRole('link', { name: 'View as visitor' })).toBeVisible();
   const headline = page.getByPlaceholder('e.g. Indie rock from Portland');
   await headline.fill('Live draft headline');
@@ -645,11 +665,11 @@ test('My Pages is a single scrolling visual canvas and preserves the profile dra
   await expect(canvas.locator('.profile-editor-savebar').getByRole('status')).toContainText('Unsaved changes');
   await canvas.getByRole('button', { name: 'Hero banner (3:1 recommended)' }).click();
   await expect(canvas.locator('[data-editor-panel="appearance"]')).toHaveAttribute('open', '');
+  await expect(canvas.locator('[data-editor-panel="about"]')).toHaveCount(0);
+  await expect(canvas.locator('.profile-editor-savebar').getByRole('status')).toContainText('Unsaved changes');
+  await chooseCreatorWorkspace(page, 'About', 'about');
   await expect(headline).toHaveValue('Live draft headline');
-  const media = canvas.locator('[data-editor-panel="media"] summary');
-  await media.click();
-  await expect(canvas.locator('[data-editor-panel="media"]')).toHaveAttribute('open', '');
-  await expect(canvas.locator('[data-editor-panel="about"]')).toHaveAttribute('open', '');
+  await expect(canvas.locator('[data-editor-panel="media"]')).toHaveCount(0);
   expect(await canvas.evaluate(node => node.getBoundingClientRect().right)).toBeLessThanOrEqual(395);
   expect(await canvas.evaluate(node => getComputedStyle(node).overflowY)).not.toBe('scroll');
   const save = canvas.getByRole('button', { name: 'Save changes', exact: true });
