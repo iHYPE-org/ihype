@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
+import { useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type MouseEvent } from 'react';
 import { SiteDrawGeometry } from '@/components/SiteDrawGeometry';
 import { geometryStyle, type SiteGeometry } from '@/lib/site-geometry';
 import { SiteFeaturedShow } from '@/components/SiteFeaturedShow';
@@ -36,7 +36,7 @@ function TrackCard({ track, artwork = true }: { track: PreviewTrack; artwork?: b
   );
 }
 
-export function SiteCreatorCanvas({ profile, site, content, videos, disabled, onReorder, onVisibility, onGeometry, featureSettings, onFeaturedShow, onFeaturedRelease, onModuleLayout, onModuleBackground, onFrame, uploadingBackground, onUploadBackground, onRemoveBackground, onContactChange, onHousePlaylistChange, onLinksChange }: {
+export function SiteCreatorCanvas({ profile, site, content, videos, disabled, onReorder, onVisibility, onGeometry, featureSettings, onFeaturedShow, onFeaturedRelease, onModuleLayout, onModuleBackground, onFrame, uploadingBackground, onUploadBackground, onRemoveBackground, onContactChange, onHousePlaylistChange, onLinksChange, onLeave }: {
   profile: {
     id: string; name: string; type: string; heroImage: string | null; headline: string | null;
     capacity: number | null; roomType: string | null; addressLine1: string | null; city: string | null; stateRegion: string | null; country: string | null; postalCode: string | null; hoursText: string | null;
@@ -62,6 +62,7 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
   onContactChange: (value: string) => void;
   onHousePlaylistChange: (value: string) => void;
   onLinksChange: (links: SiteConfig['links']) => void;
+  onLeave: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   const { locale, t } = useI18n();
   const returnTo = useRef<{ element: HTMLButtonElement; scroller: Element; top: number } | null>(null);
@@ -172,7 +173,7 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
   const updateLink = (index: number, field: 'label' | 'url', value: string) =>
     onLinksChange(site.links.map((link, i) => i === index ? { ...link, [field]: value } : link));
 
-  const editProfile = `/app/me/profiles?profile=${encodeURIComponent(profile.id)}`;
+  const editProfile = `/app/me/profiles?profile=${encodeURIComponent(profile.id)}&workspace=about`;
   const displayDate = { month: 'short', day: 'numeric', year: 'numeric' } as const;
   const layoutSettings: Partial<Record<SiteSectionId, ReactNode>> = {
     shows: (
@@ -283,7 +284,7 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
       {profile.roomType && <p>{t('siteBuilder.venueRoom', 'Room')}: {profile.roomType}</p>}
       {profile.hoursText && <p>{t('siteBuilder.venueHours', 'Hours')}: {profile.hoursText}</p>}
       {profile.addressLine1 && <p>{t('siteBuilder.venueAddress', 'Address')}: {[profile.addressLine1, profile.city, profile.stateRegion, profile.postalCode, profile.country].filter(Boolean).join(', ')}</p>}
-      <Link href={editProfile}>{t('siteBuilder.editVenueDetails', 'Edit venue details in your profile')}</Link>
+      <Link href={editProfile} onClick={onLeave}>{t('siteBuilder.editVenueDetails', 'Edit venue details in your profile')}</Link>
     </div>,
     pitch: <p className="ih-site-copy">{t('siteBuilder.pitchModulePreview', 'Artists and other signed-in visitors can send a show proposal to your booking inbox.')}</p>,
     hype: <p className="ih-site-copy">{t('siteBuilder.hypeModulePreview', 'Visitors can Hype this profile and see its live count.')}</p>,
@@ -315,7 +316,7 @@ export function SiteCreatorCanvas({ profile, site, content, videos, disabled, on
       <p className="ih-builder-sr-status" role="status" aria-live="polite">{announcement}</p>
       <h2 id="ih-builder-canvas-heading">{t('siteBuilder.pageCanvas', 'Page canvas')}</h2>
       <p className="ih-builder-note">{t('siteBuilder.reorderModules', 'Drag a section by its handle or use the arrows. Hidden sections stay visible here while you edit.')}</p>
-      <Link href={editProfile}>{t('siteBuilder.editProfileContent', 'Edit profile content and artwork')}</Link>
+      <Link href={editProfile} onClick={onLeave}>{t('siteBuilder.editProfileContent', 'Edit profile content and artwork')}</Link>
       <div className="ih-builder-canvas-controls" role="group" aria-label={t('siteBuilder.previewSize', 'Canvas size')}>
         <button type="button" aria-pressed={canvasSize === 'desktop'} onClick={() => setCanvasSize('desktop')}>{t('siteBuilder.desktopPreview', 'Desktop')}</button>
         <button type="button" aria-pressed={canvasSize === 'phone'} onClick={() => setCanvasSize('phone')}>{t('siteBuilder.phonePreview', 'Phone')}</button>

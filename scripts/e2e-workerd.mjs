@@ -106,6 +106,7 @@ const DEFAULT_TEST_SHARDS = [
   ['e2e/site-draw-geometry.spec.ts'],
   ['e2e/automatic-site-builder.spec.ts'],
   ['e2e/creator-readiness.spec.ts'],
+  ['e2e/creator-workspace.spec.ts'],
   // Alpha list step 5: playlist rename/two-tap delete and the ownership
   // boundary. Destructive paths, so they get their own shard and their own
   // fresh database rows per test address.

@@ -198,16 +198,19 @@ export default function EventsNewPage() {
   const s0Valid = Boolean(title.trim() && date && venueProfile);
 
   useEffect(() => {
-    const venueId = new URLSearchParams(window.location.search).get('venue');
+    const params = new URLSearchParams(window.location.search);
+    const venueId = params.get('venue');
+    const artistId = params.get('artist');
     let cancelled = false;
     fetch('/api/pages/home')
       .then((response) => response.ok ? response.json() : null)
       .then((data: { myProfiles?: ProfileHit[] } | null) => {
         if (cancelled) return;
         setMyProfiles(data?.myProfiles ?? []);
-        if (!venueId) return;
         const ownedVenue = data?.myProfiles?.find((profile) => profile.id === venueId && profile.type === 'VENUE');
-        if (ownedVenue) setVenueProfile(ownedVenue);
+        const ownedArtist = data?.myProfiles?.find((profile) => profile.id === artistId && profile.type === 'ARTIST');
+        if (ownedVenue) setVenueProfile(current => current ?? ownedVenue);
+        if (ownedArtist) setHeadliner(current => current ?? ownedArtist);
       })
       .catch(() => {});
     return () => { cancelled = true; };

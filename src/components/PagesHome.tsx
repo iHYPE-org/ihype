@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { FollowButton } from '@/components/FollowButton';
 import './profile-editor-canvas.css';
 import { PageEditor } from '@/components/PageEditor';
@@ -115,18 +116,28 @@ export function PagesHome({
   initialTab,
   initialProfileId,
   initialEditorSection,
+  initialWorkspace,
   initialTool,
   initialCreate,
 }: {
   initialTab?: string;
   initialProfileId?: string;
   initialEditorSection?: string;
+  initialWorkspace?: string;
   initialTool?: string;
   /** `?create=artist` / `?create=venue` — the deep link ME's two add rows
    *  have always written and nothing has ever read. See the effect below. */
   initialCreate?: string;
 } = {}) {
   const { t } = useI18n();
+  const router = useRouter();
+  const requestedWorkspace = initialWorkspace ?? (initialTool === 'tour' || initialEditorSection === 'eventinfo' ? 'tour'
+    : initialEditorSection === 'appearance' || initialEditorSection === 'media' ? 'media'
+    : initialEditorSection === 'stats' ? 'stats'
+    : initialEditorSection === 'presskit' ? 'presskit'
+    : initialEditorSection ? 'about' : 'dashboard');
+  const [workspace, setWorkspace] = useState(requestedWorkspace);
+  useEffect(() => setWorkspace(requestedWorkspace), [requestedWorkspace]);
   const validInitialTab = TABS.some((t) => t.id === initialTab) ? (initialTab as TabId) : null;
   /* ME's "Add artist page" / "Add venue page" rows link here with `?create=`,
      and until 2026-09-15 this component had no prop for it, the page did not
@@ -183,15 +194,6 @@ export function PagesHome({
   };
   const onStationChange = useCallback((id: string) => selectStation.current(id), []);
 
-  useRegisterStations({
-    stations,
-    /* The dial must name a real station: the vendored TunerDial warns and
-       silently falls back to index 0 when `active` names nothing, which is a
-       confident wrong readout. `tab` is always one of TABS. */
-    active: tab,
-    onChange: onStationChange,
-    label: t('pagesHome.tabstripAriaLabel', 'Pages sections'),
-  });
   const [netFilter, setNetFilter] = useState<(typeof NET_FILTERS)[number]['id']>('all');
   const [selectedPageId, setSelectedPageId] = useState<string | null>(initialProfileId ?? null);
   const [editorDirty, setEditorDirty] = useState(false);
@@ -212,6 +214,8 @@ export function PagesHome({
     if (editorDirty && !window.confirm(t('pagesHome.discardEdits', 'You have unsaved changes. Switch pages and discard them?'))) return;
     setEditorDirty(false);
     setSelectedPageId(id);
+    setWorkspace('dashboard');
+    router.push(`/app/me/profiles?profile=${encodeURIComponent(id)}&workspace=dashboard`, { scroll: false });
   }
   const [data, setData] = useState<PagesData | null>(null);
   const [signedOut, setSignedOut] = useState(false);
@@ -277,7 +281,7 @@ export function PagesHome({
   }, [requestedCreateType]);
 
   useEffect(() => {
-    if (initialProfileId) setSelectedPageId(initialProfileId);
+    setSelectedPageId(initialProfileId ?? null);
   }, [initialProfileId]);
 
   const refreshAll = useCallback(() => {
@@ -361,6 +365,35 @@ export function PagesHome({
   const selectedProfile = myProfiles.find((p) => p.id === selectedPageId) ?? myProfiles[0] ?? null;
 
   const typeLabel = (type: string) => profileTypeLabel(t, TYPE_LABEL[type] ?? type);
+  const creatorWorkspace = selectedProfile?.type === 'ARTIST' || selectedProfile?.type === 'VENUE';
+  const workspaceItems = [
+    { href: 'dashboard', text: t('pageRoleModules.dashboardTitle', 'Dashboard') },
+    { href: 'about', text: t('creatorWorkspace.about', 'About') },
+    { href: 'stats', text: t('creatorWorkspace.stats', 'Stats & analytics') },
+    { href: 'media', text: t('creatorWorkspace.media', 'Media') },
+    { href: 'tour', text: t('creatorWorkspace.tour', 'Tour / events') },
+    { href: 'page', text: t('creatorWorkspace.page', 'Page creator') },
+    ...(selectedProfile?.type === 'ARTIST' ? [{ href: 'presskit', text: t('creatorWorkspace.presskit', 'Press kit') }] : []),
+  ];
+  const activeWorkspace = workspaceItems.some(item => item.href === workspace) ? workspace : 'dashboard';
+  function chooseWorkspace(value: string) {
+    if (!selectedProfile || !workspaceItems.some(item => item.href === value)) return;
+    setWorkspace(value);
+    router.push(`/app/me/profiles?profile=${encodeURIComponent(selectedProfile.id)}&workspace=${value}`, { scroll: false });
+  }
+  const workspaceDigest = workspaceItems.map(item => `${item.href}${item.text}`).join('');
+  const workspaceStations = useMemo(() => workspaceItems.map(item => ({ id: item.href, label: item.text })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [workspaceDigest]);
+  const workspaceChoice = useRef(chooseWorkspace);
+  workspaceChoice.current = chooseWorkspace;
+  const onWorkspaceChoice = useCallback((id: string) => workspaceChoice.current(id), []);
+  useRegisterStations(tab === 'mypage' && creatorWorkspace ? {
+    stations: workspaceStations, active: activeWorkspace, label: t('creatorWorkspace.sections', 'Profile options'),
+    onChange: onWorkspaceChoice, profilePath: '/app/me/profiles',
+  } : { stations, active: tab, onChange: onStationChange, label: t('pagesHome.tabstripAriaLabel', 'Pages sections') });
+
+
 
   if (signedOut) {
     return (
@@ -443,9 +476,9 @@ export function PagesHome({
 
       {tab === 'mypage' && (
         <div className="sub-panel">
-          <div className="mmm-profiles-eyebrow">
+          {!creatorWorkspace && <div className="mmm-profiles-eyebrow">
             {t('pagesHome.yourPagesTitle', 'Your pages')}
-          </div>
+          </div>}
 
           {loadFailed && data === null ? (
             <div className="mmm-profiles-empty"><p role="status">{t('pagesHome.unavailable', 'Your pages could not be loaded just now. Refresh to try again.')}</p></div>
@@ -465,6 +498,28 @@ export function PagesHome({
             </div>
           ) : (
             <>
+              {creatorWorkspace && selectedProfile ? (
+                <div className="creator-workspace">
+                  <div className="creator-workspace-identity">
+                    <label><span className="sr-only">{t('siteBuilder.chooseProfile', 'Choose profile')}</span>
+                      <select value={selectedProfile.id} onChange={event => selectPage(event.currentTarget.value)}>
+                        {myProfiles.map(p => <option key={p.id} value={p.id}>{p.name} · {typeLabel(p.type)}</option>)}
+                      </select>
+                    </label>
+                    <button type="button" title={t('pagesHome.newPage', '+ New page')} aria-label={t('pagesHome.newPage', '+ New page')} onClick={openCreator}>+</button>
+                    <Link href={profileRoute(selectedProfile.type, selectedProfile.slug)} title={t('pagesHome.viewAsVisitor', 'View as visitor')} aria-label={t('pagesHome.viewAsVisitor', 'View as visitor')} onClick={event => { if (editorDirty && !window.confirm(t('pagesHome.discardEdits', 'You have unsaved changes. Switch pages and discard them?'))) event.preventDefault(); }}><span aria-hidden="true">↗</span></Link>
+                  </div>
+                  <p className="creator-workspace-verification">{selectedProfile.verificationStatus === 'VERIFIED' ? t('payoutSettingsPanel.verified', 'Verified') : t('pagesHome.notVerified', 'Not verified')}</p>
+                  <div className="creator-workspace-panel" role="region" data-workspace={activeWorkspace} aria-label={workspaceItems.find(item => item.href === activeWorkspace)?.text}>
+                    <PageEditor initialSection={initialEditorSection} key={selectedProfile.id} profileId={selectedProfile.id} workspace={activeWorkspace} onWorkspaceChange={chooseWorkspace} onDirtyChange={setEditorDirty} />
+                    {['dashboard', 'stats', 'tour'].includes(activeWorkspace) && <PageRoleModules key={selectedProfile.id} color={TYPE_COLOR[selectedProfile.type] ?? 'var(--accent)'} initialTool={initialTool} profile={selectedProfile} workspace={activeWorkspace} />}
+                    {activeWorkspace === 'page' && <Link href={`/app/me/sites/${encodeURIComponent(selectedProfile.id)}`} className="creator-workspace-page-link" onClick={event => { if (editorDirty && !window.confirm(t('pagesHome.discardEdits', 'You have unsaved changes. Switch pages and discard them?'))) event.preventDefault(); }}>{t('siteDraw.builder', 'Page builder')} <span aria-hidden="true">↗</span></Link>}
+                    {activeWorkspace === 'dashboard' && <details className="profile-editor-panel"><summary>{t('pagesHome.tabstripAriaLabel', 'Pages sections')}</summary>
+                      <div className="creator-workspace-links"><button type="button" onClick={() => selectStation.current('search')}>{pagesTabLabel(t, 'Search')}</button><button type="button" onClick={() => selectStation.current('network')}>{pagesTabLabel(t, 'Network')}</button></div>
+                    </details>}
+                  </div>
+                </div>
+              ) : <>
               <div className="profile-editor-switcher">
                 {myProfiles.map((p) => {
                   const color = TYPE_COLOR[p.type] ?? 'var(--accent)';
@@ -556,6 +611,7 @@ export function PagesHome({
                   profile={selectedProfile}
                 />
               )}
+              </>}
             </>
           )}
 
@@ -702,18 +758,10 @@ export function PagesHome({
               borderRadius: 12, border: '1px solid rgba(var(--role-venue-rgb),.3)', background: 'rgba(var(--role-venue-rgb),.08)',
               color: 'var(--role-venue)', fontSize: '0.9375rem', fontWeight: 600,
             }}>
-              ✓ &ldquo;{justCreatedName}&rdquo; {t('pagesHome.pageCreatedSuffix', 'page created — saved to your account. Edit it below.')}
+              ✓ &ldquo;{justCreatedName}&rdquo; {t('pagesHome.pageCreatedSuffix', 'page created — saved to your account.')}
             </div>
           )}
-          {selectedProfile && (
-            <>
-              <div className="mmm-profiles-eyebrow">
-                {t('pagesHome.editingLabel', 'EDITING')} · {typeLabel(selectedProfile.type).toUpperCase()}
-              </div>
-              <PageEditor initialSection={initialEditorSection} key={selectedProfile.id} profileId={selectedProfile.id} />
-              <div style={{ borderTop: '1px solid var(--hair-70)', margin: '36px 0 22px' }} />
-            </>
-          )}
+          {selectedProfile && <Link className="creator-workspace-page-link" href={`/app/me/profiles?profile=${encodeURIComponent(selectedProfile.id)}&workspace=about`} onClick={() => setTab('mypage')}>{t('pagesHome.editPage', 'Edit page')}</Link>}
 
           <div className="mmm-profiles-eyebrow" ref={createGridRef}>
             {selectedProfile ? t('pagesHome.addAnotherPageLabel', 'ADD ANOTHER PAGE') : t('pagesHome.pageCreatorLabel', 'PAGE CREATOR')}

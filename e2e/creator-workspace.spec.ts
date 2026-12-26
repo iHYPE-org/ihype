@@ -1,0 +1,116 @@
+import { expect, test } from '@playwright/test';
+import { applySessionCookie, canSeedSession } from './fixtures/session';
+import { chooseCreatorWorkspace } from './fixtures/creator-workspace';
+
+test.skip(!canSeedSession(), 'Needs authenticated Workerd scratch database.');
+test.use({ hasTouch: true });
+
+test('My Pages uses one profile rail, real selected tools, preserves edits and history', async ({ page, context }) => {
+  test.setTimeout(90_000);
+  const { profiles: [artist, venue] } = await applySessionCookie(context, `e2e-workspace-${Date.now()}@example.test`, {
+    profiles: [{ type: 'ARTIST', name: 'Workspace Artist', verified: true }, { type: 'VENUE', name: 'Workspace Venue', verified: true }],
+  });
+  await context.addInitScript(() => {
+    localStorage.setItem('ihype_cookie_consent', 'accepted');
+    localStorage.setItem('ihype-accessibility-settings', JSON.stringify({ textScale: 1.4 }));
+  });
+  await page.setViewportSize({ width: 393, height: 600 });
+  await page.goto(`/app/me/profiles?profile=${artist.id}`);
+  const rail = page.getByRole('navigation', { name: 'Profile options' });
+  const center = rail.locator('[data-carousel-position="center"] button');
+  const panel = page.locator('.creator-workspace-panel');
+  await expect(center).toHaveText('Dashboard');
+  await expect(panel.locator('.creator-workspace-metrics')).toBeVisible();
+  await expect(panel.locator('[data-editor-panel]')).toHaveCount(0);
+  await expect(page.locator('.mmm-strip')).toHaveCount(0);
+  await expect(rail).toHaveCount(1);
+  // The left neighbor wraps to the actual artist EPK, not an artificial placeholder.
+  const touchBox = (await center.boundingBox())!;
+  const cdp = await context.newCDPSession(page);
+  const start = { x: touchBox.x + touchBox.width / 2, y: touchBox.y + touchBox.height / 2 };
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
+  for (let i = 1; i <= 8; i++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: start.x + touchBox.width * i / 8, y: start.y }] });
+    await page.waitForTimeout(35);
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect(center).toHaveText('Press kit');
+  await expect(panel.locator('[data-editor-panel="presskit"]')).toBeVisible();
+  await expect(panel.locator('[data-editor-panel="about"]')).toHaveCount(0);
+  await expect(panel.getByRole('link', { name: /View press kit/ })).toHaveAttribute('href', `/app/me/artists/${artist.slug}/epk`);
+  await chooseCreatorWorkspace(page, 'About', 'about');
+  const headline = panel.getByPlaceholder('e.g. Indie rock from Portland');
+  await headline.fill('Unsaved workspace headline');
+  await chooseCreatorWorkspace(page, 'Stats & analytics', 'stats');
+  await expect(panel.locator('[data-editor-panel="about"]')).toHaveCount(0);
+  await expect(panel.locator('[data-editor-panel="stats"]')).toBeVisible();
+  await expect(panel.getByRole('link', { name: /Analytics/ })).toHaveAttribute('href', `/app/me/artists/${artist.slug}/analytics`);
+  await page.goBack();
+  await expect(center).toHaveText('About');
+  await expect(headline).toHaveValue('Unsaved workspace headline');
+  await chooseCreatorWorkspace(page, 'Media', 'media');
+  await expect(panel.locator('[data-editor-panel="media"]')).toBeVisible();
+  await expect(panel.locator('[data-editor-panel="about"]')).toHaveCount(0);
+  await chooseCreatorWorkspace(page, 'Tour / events', 'tour');
+  await expect(panel.locator('#tour-creator')).toBeVisible();
+  await expect(panel.getByRole('link', { name: /Event creator/ })).toHaveAttribute('href', `/app/me/events/new?artist=${artist.id}`);
+  await chooseCreatorWorkspace(page, 'Page creator', 'page');
+  await expect(panel.getByRole('link', { name: 'Page builder', exact: true })).toHaveAttribute('href', `/app/me/sites/${artist.id}`);
+  // Selecting the Page Creator lane itself never leaves the infinite rail.
+  await expect(page).toHaveURL(/\/app\/me\/profiles\?/);
+  await center.press('ArrowRight');
+  await expect(center).toHaveText('Press kit');
+  // Dirty profile-switch confirmation continues protecting the actual draft.
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByLabel('Choose profile').selectOption(venue.id);
+  await page.setViewportSize({ width: 320, height: 600 });
+  await expect(center).toHaveText('Dashboard');
+  await expect(page.getByLabel('Choose profile')).toHaveValue(venue.id);
+  await expect(rail.locator('button', { hasText: 'Press kit' })).toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await chooseCreatorWorkspace(page, 'Media', 'media');
+  await expect(panel.locator('[data-editor-panel="appearance"]')).toBeVisible();
+  await expect(panel.locator('[data-editor-panel="media"]')).toHaveCount(0);
+  await chooseCreatorWorkspace(page, 'Tour / events', 'tour');
+  await expect(panel.locator('[data-editor-panel="eventinfo"]')).toBeVisible();
+  await expect(panel.getByRole('link', { name: /Event creator/ })).toHaveAttribute('href', `/app/me/events/new?venue=${venue.id}`);
+  await chooseCreatorWorkspace(page, 'Page creator', 'page');
+  const geometry = await center.boundingBox();
+  expect(geometry!.height).toBeGreaterThanOrEqual(44);
+  expect(geometry!.width).toBeGreaterThanOrEqual(44);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ihype-text-scale').trim())).toBe('1.4');
+  await panel.getByRole('link', { name: 'Page builder', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/app/me/sites/${venue.id}$`));
+  await expect(page.getByRole('navigation', { name: 'Profile options' })).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: 'Page creator views' })).toHaveCount(1);
+  await page.getByRole('link', { name: 'Back to profiles' }).click();
+  await expect(center).toHaveText('Page creator');
+  await expect(panel.getByRole('link', { name: 'Page builder', exact: true })).toBeVisible();
+});
+
+test('event entry prefills only owned selected roles and preserves restored draft; foreign tour requests are denied', async ({ page, context, browser }) => {
+  const { profiles: [artist, venue] } = await applySessionCookie(context, `e2e-workspace-event-${Date.now()}@example.test`, {
+    profiles: [{ type: 'ARTIST', name: 'Selected event artist', verified: true }, { type: 'VENUE', name: 'Selected event venue', verified: true }],
+  });
+  const outsider = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  try {
+    const { profiles: [foreign] } = await applySessionCookie(outsider, `e2e-workspace-foreign-${Date.now()}@example.test`, {
+      profiles: [{ type: 'ARTIST', name: 'Foreign artist', verified: true }],
+    });
+    expect((await context.request.get(`/api/tour/suggestions?profileId=${foreign.id}`)).status()).toBe(403);
+    expect((await context.request.get(`/api/tour/suggestions?profileId=${venue.id}`)).status()).toBe(403);
+    await context.addInitScript(() => localStorage.setItem('ihype_cookie_consent', 'accepted'));
+    await page.goto(`/app/me/events/new?artist=${artist.id}`);
+    await expect(page.getByText(artist.name, { exact: true })).toBeVisible();
+    await page.getByLabel('Event title').fill('Unsubmitted restored show');
+    page.on('dialog', dialog => dialog.accept());
+    await page.goto(`/app/me/events/new?venue=${venue.id}`);
+    await expect(page.getByLabel('Event title')).toHaveValue('Unsubmitted restored show');
+    await expect(page.getByText(artist.name, { exact: true })).toBeVisible();
+    await expect(page.getByText(venue.name, { exact: true })).toBeVisible();
+    await page.goto(`/app/me/events/new?artist=${foreign.id}`);
+    await expect(page.getByText(artist.name, { exact: true })).toBeVisible();
+    await expect(page.getByText(foreign.name, { exact: true })).toHaveCount(0);
+  } finally { await outsider.close(); }
+});
