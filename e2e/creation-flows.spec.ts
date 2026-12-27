@@ -55,6 +55,46 @@ async function signIn(
   return applySessionCookie(context, email, { profiles });
 }
 
+test('Arabic event selectors have separate labels, keyboard selection, and explicit lookup states', async ({page,context,baseURL}) => {
+  await signIn(context,`e2e-picker-${RUN}@ihype.org`,[
+    {type:'ARTIST',name:'Scratch Keyboard Artist',verified:true},
+    {type:'VENUE',name:'Scratch Keyboard Venue',verified:true}
+  ]);
+  await context.addCookies([{name:'ihype_locale',value:'ar',url:baseURL!}]);
+  await page.setViewportSize({width:320,height:600});
+  await page.addInitScript(()=>localStorage.setItem('ihype-accessibility-settings',JSON.stringify({textScale:1.4})));
+  await page.goto('/app/me/events/new');
+  await expect(page.locator('html')).toHaveAttribute('dir','rtl');
+  const venue=page.getByRole('combobox',{name:'المكان',exact:true});
+  const artist=page.getByRole('combobox',{name:'الفنان/الفنانون',exact:true});
+  await expect(venue).toHaveCount(1); await expect(artist).toHaveCount(1);
+  expect(await venue.getAttribute('id')).not.toBe(await artist.getAttribute('id'));
+  await venue.fill('No real matching profile '+RUN);
+  await expect(page.getByText('لا توجد ملفات شخصية مطابقة.',{exact:true})).toBeVisible();
+  await venue.press('Escape');
+  await expect(page.getByText('لا توجد ملفات شخصية مطابقة.',{exact:true})).toBeHidden();
+  await artist.fill('Scratch Keyboard Artist');
+  const option=page.getByRole('option',{name:'Scratch Keyboard Artist',exact:true});
+  await expect(option).toBeVisible();
+  await artist.press('Escape');
+  await expect(artist).toHaveAttribute('aria-expanded','false');
+  await artist.press('ArrowDown');
+  await expect(artist).toHaveAttribute('aria-activedescendant', (await option.getAttribute('id'))!);
+  await artist.press('Enter');
+  const remove=page.getByRole('button',{name:'إزالة Scratch Keyboard Artist'});
+  await expect(remove).toBeFocused();
+  const box=(await remove.boundingBox())!;
+  expect(box.width).toBeGreaterThanOrEqual(44); expect(box.height).toBeGreaterThanOrEqual(44);
+  await remove.press('Enter');
+  await expect(artist).toBeFocused();
+  await page.route('**/api/shows/profile-picker?*',route=>route.fulfill({status:503,json:{error:'scratch failure'}}));
+  await artist.fill('Scratch unavailable');
+  await expect(page.locator('.field').filter({has:artist}).getByRole('status')).not.toHaveText('');
+  await expect(page.locator('.field').filter({has:artist}).getByRole('status')).not.toHaveText('جارٍ البحث…');
+  await expect(artist).toHaveAttribute('aria-expanded','false');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
 test.describe('profile permission boundaries', () => {
   test('signed-out users cannot list artist uploads or complete onboarding', async ({ request }) => {
     const media = await request.get('/api/artist-media?profileId=missing');
@@ -320,8 +360,16 @@ test.describe('creating an event', () => {
        step is Continue × the steps between. The loop stops when Publish
        appears rather than assuming the step count, so an added step moves the
        walk instead of breaking it. */
-    await page.locator('#event-date:visible').fill(new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10));
+    const localDate = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+    await page.locator('#event-date:visible').fill(localDate);
     await page.locator('#event-time:visible').fill('19:00');
+    await page.locator('#event-zone:visible').fill('America/New_York');
+    await expect(page.getByRole('button',{name:/Continue/}).first()).toBeDisabled();
+    await page.locator('#event-zone-confirmed:visible').check();
+    const invalidClock = await page.request.post('/api/shows', {data:{title:'Invalid clock scratch',startsAt:`${localDate}T19:00:00Z`,timeZone:'America/New_York',wallClock:`${localDate}T19:00`}});
+    expect(invalidClock.status()).toBe(400);
+    expect((await invalidClock.json()).code).toBe('INVALID_WALL_CLOCK');
+
     const publish = page.getByRole('button', { name: /Create event & send the lineup offer/i });
     for (let hop = 0; hop < 5 && !(await publish.count()); hop += 1) {
       const next = page.getByRole('button', { name: /Continue/ }).first();
@@ -364,7 +412,10 @@ test.describe('creating an event', () => {
     await expect(page.getByText('E2E Independent Agreement Act', { exact: true }).first()).toBeVisible();
     const lineupUrl = page.url();
     const slug = new URL(lineupUrl).pathname.split('/').at(-2)!;
-    const show = await db.show.findUniqueOrThrow({ where: { slug }, select: { id: true, status: true } });
+    const show = await db.show.findUniqueOrThrow({ where: { slug }, select: { id: true, status: true, timeZone:true, startsAt:true } });
+    expect(show.timeZone).toBe('America/New_York');
+    expect(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(show.startsAt)).toBe(localDate);
+    expect(new Intl.DateTimeFormat('en-GB',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(show.startsAt)).toBe('19:00');
     await expect.poll(async () => Boolean((await db.showLineupSlot.findFirst({ where: { showId: show.id } }))?.venueConsentAt)).toBe(true);
     expect(show.status).toBe('DRAFT');
     const actPage = await artistContext.newPage();

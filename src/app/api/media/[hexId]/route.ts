@@ -2,6 +2,9 @@ import { auth } from '@/lib/auth';
 import { db, withDbRetry } from '@/lib/db';
 import { serveMediaAsset } from '@/lib/media-response';
 import { isMediaReleased } from '@/lib/media-release';
+import { canReadPublicArtistMedia, publicArtistMediaProfileSelect } from '@/lib/public-media-access';
+
+const noStore = { 'Cache-Control': 'private, no-store' };
 
 export async function GET(
   request: Request,
@@ -9,7 +12,7 @@ export async function GET(
 ) {
   const session = await auth();
   if (!session?.user?.id) {
-    return Response.json({ error: 'Unauthorized.' }, { status: 401 });
+    return Response.json({ error: 'Unauthorized.' }, { status: 401, headers: noStore });
   }
 
   const { hexId } = await params;
@@ -23,13 +26,13 @@ export async function GET(
         storageUrl: true,
         isPublished: true,
         publishAt: true,
-        profile: { select: { ownerId: true, discoverable: true } },
+        profile: { select: { ownerId: true, ...publicArtistMediaProfileSelect } },
       },
     }),
   );
   const ownerCanPreview = asset?.profile.ownerId === session.user.id;
-  if (!asset || (!ownerCanPreview && (!isMediaReleased(asset) || !asset.profile.discoverable))) {
-    return Response.json({ error: 'Media not found.' }, { status: 404 });
+  if (!asset || (!ownerCanPreview && (!isMediaReleased(asset) || !canReadPublicArtistMedia(asset.profile)))) {
+    return Response.json({ error: 'Media not found.' }, { status: 404, headers: noStore });
   }
 
   return serveMediaAsset(request, asset, { cacheControl: 'private, no-store' });

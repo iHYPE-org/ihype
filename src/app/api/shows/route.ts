@@ -1,3 +1,4 @@
+import { wallClockCandidates } from '@/lib/zoned-time';
 import { Prisma } from '@prisma/client/edge';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -40,6 +41,7 @@ const schema = z.object({
      stored and then silently ignored by every reader, which is worse than not
      having one, because the show would look like it knew its clock. */
   timeZone: z.string().refine(isValidTimeZone, 'Unknown time zone').optional(),
+  wallClock: z.string().max(16).optional(),
   venueProfileId: z.string().cuid().optional(),
   headlinerProfileId: z.string().cuid().optional(),
   promoterProfileId: z.string().cuid().optional(),
@@ -127,6 +129,10 @@ export async function POST(request: NextRequest) {
 
     if (!body.startsAt) {
       return NextResponse.json({ error: 'A start date/time is required for live events.' }, { status: 400 });
+    }
+
+    if (body.wallClock !== undefined && (!body.timeZone || !wallClockCandidates(body.wallClock, body.timeZone).some(candidate => candidate.getTime() === new Date(body.startsAt!).getTime()))) {
+      return NextResponse.json({ error: 'The selected time does not match the venue clock.', code: 'INVALID_WALL_CLOCK' }, { status: 400 });
     }
 
     const [venueProfile, headlinerProfile, promoterProfile] = await Promise.all([

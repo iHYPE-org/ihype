@@ -255,3 +255,51 @@ test('two owned venues preserve independent unfinished events when a shortcut ta
     await expect(page.getByText(b.name, { exact: true })).toHaveCount(0);
   } finally { await db.$disconnect(); }
 });
+
+test('explicit owned profile picker wins over an unsettled rail during delayed route commit', async ({ page, context }) => {
+  test.setTimeout(90_000);
+  const stamp = Date.now();
+  const account = await applySessionCookie(context, `e2e-picker-intent-${stamp}@example.test`, { profiles: [{ type: 'ARTIST', name: 'Picker artist A', verified: true }, { type: 'VENUE', name: 'Picker venue', verified: true }] });
+  const [artist, venue] = account.profiles;
+  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+  const second = await db.profile.create({ data: { name: 'Picker artist B', ownerId: account.user.id, type: 'ARTIST', verificationStatus: 'VERIFIED', slug: `picker-b-${stamp}`, hexId: '0x'+createHash('sha256').update(`picker-b-${stamp}`).digest('hex').slice(0,32), genres: [] } });
+  try {
+    await context.addInitScript(() => { localStorage.setItem('ihype_cookie_consent','accepted'); localStorage.setItem('ihype-accessibility-settings',JSON.stringify({textScale:1.4})); });
+    await page.setViewportSize({ width: 320, height: 600 });
+    for (const target of [second, venue]) {
+      await page.goto(`/app/me/profiles?profile=${artist.id}&workspace=page`);
+      const rail = page.getByRole('navigation',{name:'Profile options'});
+      const center = rail.locator('[data-carousel-position="center"] button');
+      const panel = page.locator('.creator-workspace-panel:visible');
+      await expect(center).toHaveText('Page creator');
+      await expect(panel).toHaveAttribute('data-workspace','page');
+      await expect(panel).toHaveAttribute('data-profile-id',artist.id);
+      const match=(url:URL)=>url.pathname==='/app/me/profiles'&&url.searchParams.get('profile')===target.id&&url.searchParams.get('workspace')==='dashboard';
+      let held=false;
+      await page.route(match, async route=>{
+        if(!route.request().isNavigationRequest()){held=true;await new Promise(resolve=>setTimeout(resolve,550));}
+        await route.continue();
+      });
+      const late:string[]=[];
+      const record=(request:import('@playwright/test').Request)=>{const url=new URL(request.url());if(held&&url.pathname==='/app/me/profiles'&&url.searchParams.get('profile')===artist.id&&url.searchParams.get('workspace')==='presskit')late.push(url.pathname);};
+      await center.press('ArrowRight');
+      page.on('request',record);
+      await page.getByLabel('Choose profile').selectOption(target.id);
+      await expect(page).toHaveURL(new RegExp(`/app/me/profiles\\?profile=${target.id}&workspace=dashboard$`));
+      await expect(panel).toHaveAttribute('data-profile-id',target.id);
+      await expect(panel).toHaveAttribute('data-workspace','dashboard');
+      await expect(page.getByLabel('Choose profile')).toHaveValue(target.id);
+      await expect(center).toHaveText('Dashboard');
+      expect(held,'actual selected profile RSC was delayed').toBe(true);
+      expect(late,'unsettled older rail must not send a new old-owner route').toEqual([]);
+      page.off('request',record);
+      await page.unroute(match);
+      await chooseCreatorWorkspace(page,'About','about');
+      await expect(panel).toHaveAttribute('data-profile-id',target.id);
+      await expect(panel).toHaveAttribute('data-workspace','about');
+      await page.goBack();
+      await expect(panel).toHaveAttribute('data-profile-id',target.id);
+      await expect(panel).toHaveAttribute('data-workspace','dashboard');
+    }
+  } finally { await db.$disconnect(); }
+});

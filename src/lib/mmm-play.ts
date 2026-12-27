@@ -82,6 +82,19 @@ export function firstPlayableRows(lists: readonly (readonly PlayableRow[])[]): r
   return lists.find((rows) => rows.some(hasPlayableRow)) ?? [];
 }
 
+// Legacy catalog storage URLs were cacheable for a year. New member queues
+// and restored persisted queues must use the revocable canonical endpoint.
+// Other URLs (approved ad spots, public media proxies, static fixtures) retain
+// their existing transport; only stored artist audio paths are rewritten.
+export function canonicalArtistAudioUrl(url: string, mediaId: string): string {
+  try {
+    const parsed = new URL(url, 'https://ihype.org');
+    const raw = parsed.pathname.startsWith('/cdn/artist-media/') ||
+      (/^[a-z0-9-]+\.r2\.(?:dev|cloudflarestorage\.com)$/i.test(parsed.hostname) && parsed.pathname.startsWith('/artist-media/'));
+    return raw && mediaId ? `/api/media/${encodeURIComponent(mediaId)}` : url;
+  } catch { return url; }
+}
+
 export function toQueue(rows: readonly PlayableRow[]): MediaTrack[] {
   const queue: MediaTrack[] = [];
   for (const row of rows) {
@@ -100,7 +113,7 @@ export function toQueue(rows: readonly PlayableRow[]): MediaTrack[] {
       adPlayToken: adClipId ? row.adPlayToken ?? null : null,
       title: row.title || 'Untitled',
       artistName: row.artistName || 'Unknown artist',
-      url,
+      url: adClipId ? url : canonicalArtistAudioUrl(url, id),
       artistProfileSlug: row.artistSlug || null,
       artworkUrl: row.artworkUrl ?? null,
       /* An ad is levelled by whoever cut it, and attenuating a paid spot

@@ -23,7 +23,7 @@ test.describe('Public application smoke', () => {
   test('public registration and old signup links have no invitation gate', async ({ page, request }) => {
     await page.goto('/beta');
     await expect(page).toHaveURL(/\/register(?:\?|$)/);
-    await expect(page.getByRole('tablist', { name: 'Signup method' })).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Signup method' })).toBeVisible();
     await expect(page.getByText(/private alpha|request alpha access|HYPE referral code/i)).toHaveCount(0);
     const headers = { Origin: new URL(page.url()).origin };
     const retired = await request.post('/api/beta-access-request', { data: {}, headers });
@@ -39,9 +39,9 @@ test.describe('Public application smoke', () => {
     for (const width of [320, 393]) {
       await page.setViewportSize({ width, height: 852 });
       await page.goto('/register');
-      const methods = page.getByRole('tablist', { name: 'Signup method' });
+      const methods = page.getByRole('group', { name: 'Signup method' });
       for (const method of [/Magic link/, /Passkey/]) {
-        await methods.getByRole('tab', { name: method }).click();
+        await methods.getByRole('button', { name: method }).click();
         const checkbox = page.getByRole('checkbox', { name: /I attest that I am 13/ });
         const consentLinks = page.locator('.authcard-consent a');
         await expect(checkbox).toBeVisible();

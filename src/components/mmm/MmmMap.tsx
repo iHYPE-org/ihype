@@ -1,12 +1,12 @@
 'use client';
 
-import { formatDoorTime, formatNumber } from '@/lib/format-locale';
+import { formatDate, formatDoorTime, formatNumber } from '@/lib/format-locale';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { describeBasemapStall } from '@/lib/basemap-stall';
 import { MAPLIBRE_WORKER_URL } from '@/lib/maplibre-worker';
-import { describeDayKeys, monthGrid, shiftMonth, toDatesParam, toggleDay } from '@/lib/map-dates';
+import { MAX_MAP_DAYS, describeDayKeys, monthGrid, shiftMonth, toDatesParam, toggleDay } from '@/lib/map-dates';
 import { MmmSectionStrip } from '@/components/mmm/MmmSectionStrip';
 import {
   MAP_SCOPES,
@@ -1169,7 +1169,7 @@ function MapDatePicker({
           </div>
 
           <div className="mmm-datepick-dows" aria-hidden="true">
-            {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((dow, index) => (
+            {Array.from({length:7},(_,index)=>formatDate(locale,new Date(Date.UTC(2027,0,3+index)),{weekday:'narrow',timeZone:'UTC'})).map((dow,index) => (
               <span key={`${dow}${index}`}>{dow}</span>
             ))}
           </div>
@@ -1178,6 +1178,7 @@ function MapDatePicker({
             {month.weeks.flat().map((cell) => (
               <button
                 aria-pressed={selected.has(cell.key)}
+                aria-label={formatDate(locale, new Date(`${cell.key}T12:00:00Z`), {weekday:'long',month:'long',day:'numeric',year:'numeric',timeZone:'UTC'})}
                 className="mmm-datepick-day"
                 data-outside={cell.inMonth ? undefined : 'true'}
                 data-today={cell.isToday ? 'true' : undefined}
@@ -1185,16 +1186,18 @@ function MapDatePicker({
                    events endpoint refuses them, so a past cell is a control
                    that returns nothing by construction — but a calendar with
                    holes in it stops reading as a calendar. */
-                disabled={cell.isPast}
+                disabled={cell.isPast || (selected.size >= MAX_MAP_DAYS && !selected.has(cell.key))}
                 key={cell.key}
                 onClick={() => onChange(toggleDay(selected, cell.key))}
                 type="button"
               >
-                {cell.day}
+                <span className="mmm-datepick-number">{formatNumber(locale,cell.day)}</span>
+                <span className="mmm-datepick-full">{formatDate(locale,new Date(`${cell.key}T12:00:00Z`),{weekday:'short',month:'short',day:'numeric',timeZone:'UTC'})}</span>
               </button>
             ))}
           </div>
 
+          <p className="mmm-datepick-limit" role="status">{t('mmmMap.datepick.limit', 'Select up to 31 days.')}</p>
           <div className="mmm-datepick-foot">
             <button
               className="mmm-datepick-clear"
@@ -1202,14 +1205,14 @@ function MapDatePicker({
               onClick={() => onChange(new Set())}
               type="button"
             >
-              Any day
+              {t('mmmMap.datepick.anyDay', 'Any day')}
             </button>
             <button
               className="mmm-datepick-done"
               onClick={() => { setOpen(false); buttonRef.current?.focus(); }}
               type="button"
             >
-              Done
+              {t('mmmMap.datepick.done', 'Done')}
             </button>
           </div>
         </div>

@@ -3,19 +3,11 @@ import { z } from 'zod';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { log } from '@/lib/logger';
-import { playableHref } from '@/lib/playable-href';
+import { readSavedMedia, rehydrateSavedMedia, resolveSavedMedia, savedMediaFields } from '@/lib/saved-media';
 
 const favoriteSchema = z.object({
-  mediaId: z.string().trim().min(1),
-  title: z.string().trim().min(1).max(160),
-  artistName: z.string().trim().min(1).max(160),
-  /* Absolute OR root-relative: the deck plays `/api/media/<hexId>`, and
-     `.url()` here made a heart pressed on a deck card a 400 the optimistic
-     control hid (row 437). */
-  url: playableHref,
-  artistProfileSlug: z.string().trim().optional().nullable(),
+  mediaId: z.string().trim().min(1).max(128),
   notes: z.string().trim().max(240).optional().nullable(),
-  artworkUrl: playableHref.optional().nullable()
 });
 
 /* Playlists stay a fan surface, but LIKING is account-wide (owner,
@@ -50,15 +42,17 @@ export async function GET(request: Request) {
         orderBy: { createdAt: 'desc' },
         select: { mediaId: true, title: true, artistName: true, url: true, artistProfileSlug: true, artworkUrl: true, createdAt: true },
       });
-      return NextResponse.json({ favorites });
+      return NextResponse.json({ favorites: rehydrateSavedMedia(favorites, await readSavedMedia(favorites.map(row => row.mediaId))) });
     } catch (err) {
       log.error('[fan-favorites]', err instanceof Error ? err : { error: String(err) });
       return NextResponse.json({ error: 'Could not read loved media' }, { status: 500 });
     }
   }
   try {
-    const row = await db.fanFavoriteMedia.findUnique({
-      where: { userId_mediaId: { userId: session.user.id, mediaId } },
+    const canonical = await resolveSavedMedia(mediaId);
+    if (!canonical) return NextResponse.json({ liked: false });
+    const row = await db.fanFavoriteMedia.findFirst({
+      where: { userId: session.user.id, mediaId: { in: [canonical.mediaId, canonical.assetId] } },
       select: { id: true }
     });
     return NextResponse.json({ liked: Boolean(row) });
@@ -81,31 +75,17 @@ export async function POST(request: Request) {
 
   try {
     const body = favoriteSchema.parse(await request.json());
-    const favorite = await db.fanFavoriteMedia.upsert({
-      where: {
-        userId_mediaId: {
-          userId: session.user.id,
-          mediaId: body.mediaId
-        }
-      },
-      update: {
-        title: body.title,
-        artistName: body.artistName,
-        url: body.url,
-        artistProfileSlug: body.artistProfileSlug ?? null,
-        notes: body.notes ?? null,
-        artworkUrl: body.artworkUrl ?? null
-      },
-      create: {
-        userId: session.user.id,
-        mediaId: body.mediaId,
-        title: body.title,
-        artistName: body.artistName,
-        url: body.url,
-        artistProfileSlug: body.artistProfileSlug ?? null,
-        notes: body.notes ?? null,
-        artworkUrl: body.artworkUrl ?? null
-      }
+    const canonical = await resolveSavedMedia(body.mediaId);
+    if (!canonical) return NextResponse.json({ error: 'Media unavailable' }, { status: 404 });
+    const fields = { ...savedMediaFields(canonical), notes: body.notes ?? null };
+    const favorite = await db.$transaction(async tx => {
+      const row = await tx.fanFavoriteMedia.upsert({
+        where: { userId_mediaId: { userId: session.user.id, mediaId: canonical.mediaId } },
+        create: { userId: session.user.id, ...fields },
+        update: fields,
+      });
+      await tx.fanFavoriteMedia.deleteMany({ where: { userId: session.user.id, mediaId: canonical.assetId } });
+      return row;
     });
 
     return NextResponse.json(favorite, { status: 201 });
@@ -129,10 +109,11 @@ export async function DELETE(request: Request) {
   try {
     const body = z.object({ mediaId: z.string().trim().min(1) }).parse(await request.json());
 
+    const canonical = (await readSavedMedia([body.mediaId])).get(body.mediaId);
     await db.fanFavoriteMedia.deleteMany({
       where: {
         userId: session.user.id,
-        mediaId: body.mediaId
+        mediaId: { in: canonical ? [canonical.mediaId, canonical.assetId] : [body.mediaId] }
       }
     });
 

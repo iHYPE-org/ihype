@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { log } from '@/lib/logger';
+import { readSavedMedia, rehydrateSavedMedia } from '@/lib/saved-media';
 
 const createPlaylistSchema = z.object({
   name: z.string().trim().min(1).max(60)
@@ -55,7 +56,9 @@ export async function GET(request: Request) {
       : Promise.resolve(null),
   ]);
 
-  return NextResponse.json(favorites ? { playlists, favorites } : { playlists });
+  const catalog = await readSavedMedia([...playlists.flatMap(p => p.items), ...(favorites ?? [])].map(row => row.mediaId));
+  const visible = playlists.map(p => ({ ...p, items: rehydrateSavedMedia(p.items, catalog) }));
+  return NextResponse.json(favorites ? { playlists: visible, favorites: rehydrateSavedMedia(favorites, catalog) } : { playlists: visible });
 }
 
 export async function POST(request: Request) {

@@ -262,8 +262,8 @@
   "advertiserRegisterForm.categoryTicketing": "티켓팅",
   "advertiserRegisterForm.categoryTour": "투어 지원",
   "advertiserRegisterForm.categoryVenuePromoter": "공연장/프로모터",
-  "advertiserRegisterForm.checkInboxSubPrefix": "한 번에 로그인되는 링크를 다음 주소로 보냈습니다:",
-  "advertiserRegisterForm.checkInboxSubSuffix": "링크를 열면 광고주 계정 설정이 끝나고 바로 캠페인 대시보드로 들어갑니다.",
+  "advertiserRegisterForm.checkInboxSubPrefix": "새 가입을 완료할 수 있었다면 다음 주소로 로그인 링크를 요청했습니다.",
+  "advertiserRegisterForm.checkInboxSubSuffix": "링크가 도착하면 열어 주세요. 도착하지 않거나 이미 계정이 있다면 로그인에서 새 링크를 요청하세요. 다시 가입할 필요는 없습니다.",
   "advertiserRegisterForm.checkInboxTitle": "메일함을 확인하세요.",
   "advertiserRegisterForm.companyNameLabel": "회사명",
   "advertiserRegisterForm.companyNamePlaceholder": "NorthBeat Pedals",
@@ -3163,5 +3163,16 @@
   "unifiedSearch.filter": "결과 필터링",
   "unifiedSearch.events": "이벤트",
   "unifiedSearch.retry": "다시 시도",
-  "unifiedSearch.publicLabel": "트랙, 아티스트, 공연장 및 이벤트 검색"
+  "unifiedSearch.publicLabel": "트랙, 아티스트, 공연장 및 이벤트 검색",
+  "eventsNewPage.venueClock": "공연장 시간대",
+  "eventsNewPage.confirmVenueClock": "이 시간대가 공연장의 시간대임을 확인합니다.",
+  "eventsNewPage.invalidVenueClock": "America/New_York처럼 유효한 시간대를 입력하세요.",
+  "eventsNewPage.nonexistentClock": "이 현지 시간은 존재하지 않습니다. 다른 시간을 선택하세요.",
+  "eventsNewPage.ambiguousClock": "이 현지 시간이 두 번 발생합니다. 하나를 선택하세요.",
+  "mmmMap.datepick.limit": "최대 31일을 선택하세요.",
+  "mmmMap.datepick.done": "완료",
+  "eventsNewPage.removeSelectedProfile": "{name} 제거",
+  "eventsNewPage.profileSearching": "검색 중…",
+  "eventsNewPage.profileNoMatches": "일치하는 프로필이 없습니다.",
+  "showEdit.unknownStoredZone": "이 이벤트의 저장된 시간대를 알 수 없습니다. 여기서 시간을 수정할 수 없습니다."
 }

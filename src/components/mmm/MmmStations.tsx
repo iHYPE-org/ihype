@@ -36,6 +36,8 @@ export type MmmStationSet = {
   label: string;
   /** Registered detail profile uses the shared looping rail, never the map or Me. */
   profilePath?: string;
+  /** An owner picker changes identity without changing the route pathname. */
+  profileContextKey?: string;
   /** Optional role context owned by ME, exposed with its sections on mobile. */
   context?: { label: string; active: string; options: readonly string[]; onChange: (id: string) => void };
 };
@@ -73,6 +75,7 @@ export function useRegisterStations(set: MmmStationSet | null): void {
   const onChange = set?.onChange;
   const label = set?.label;
   const profilePath = set?.profilePath;
+  const profileContextKey = set?.profileContextKey;
   const contextLabel = set?.context?.label;
   const contextActive = set?.context?.active;
   const contextOptions = set?.context?.options;
@@ -83,7 +86,7 @@ export function useRegisterStations(set: MmmStationSet | null): void {
       register(null);
       return undefined;
     }
-    register({ stations, active, onChange, label, ...(profilePath ? { profilePath } : {}), ...(contextLabel && contextActive && contextOptions && contextChange ? { context: { label: contextLabel, active: contextActive, options: contextOptions, onChange: contextChange } } : {}) });
+    register({ stations, active, onChange, label, ...(profilePath ? { profilePath } : {}), ...(profileContextKey ? { profileContextKey } : {}), ...(contextLabel && contextActive && contextOptions && contextChange ? { context: { label: contextLabel, active: contextActive, options: contextOptions, onChange: contextChange } } : {}) });
     return () => register(null);
-  }, [active, label, onChange, register, stations, profilePath, contextLabel, contextActive, contextOptions, contextChange]);
+  }, [active, label, onChange, register, stations, profilePath, profileContextKey, contextLabel, contextActive, contextOptions, contextChange]);
 }

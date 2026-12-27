@@ -262,8 +262,8 @@
   "advertiserRegisterForm.categoryTicketing": "Venta de entradas",
   "advertiserRegisterForm.categoryTour": "Apoyo de gira",
   "advertiserRegisterForm.categoryVenuePromoter": "Local/promotor",
-  "advertiserRegisterForm.checkInboxSubPrefix": "Enviamos un enlace de acceso directo a",
-  "advertiserRegisterForm.checkInboxSubSuffix": "Ábrelo para terminar de configurar tu cuenta de anunciante y entrar directamente en tu panel de campañas.",
+  "advertiserRegisterForm.checkInboxSubPrefix": "Si se pudo completar tu nuevo registro, se solicitó un enlace de inicio de sesión para",
+  "advertiserRegisterForm.checkInboxSubSuffix": "Abre el enlace si llega. Si no llega o ya tienes una cuenta, inicia sesión para solicitar otro enlace. No necesitas registrarte de nuevo.",
   "advertiserRegisterForm.checkInboxTitle": "Revisa tu bandeja de entrada.",
   "advertiserRegisterForm.companyNameLabel": "Nombre de la empresa",
   "advertiserRegisterForm.companyNamePlaceholder": "NorthBeat Pedals",
@@ -3163,5 +3163,16 @@
   "unifiedSearch.filter": "Filtrar resultados",
   "unifiedSearch.events": "Eventos",
   "unifiedSearch.retry": "Intentar de nuevo",
-  "unifiedSearch.publicLabel": "Buscar temas, artistas, salas y eventos"
+  "unifiedSearch.publicLabel": "Buscar temas, artistas, salas y eventos",
+  "eventsNewPage.venueClock": "Zona horaria del local",
+  "eventsNewPage.confirmVenueClock": "Confirmo que esta es la zona horaria del local.",
+  "eventsNewPage.invalidVenueClock": "Introduce una zona horaria válida, como America/New_York.",
+  "eventsNewPage.nonexistentClock": "Esta hora local no existe. Elige otra hora.",
+  "eventsNewPage.ambiguousClock": "Esta hora local ocurre dos veces. Elige una.",
+  "mmmMap.datepick.limit": "Selecciona hasta 31 días.",
+  "mmmMap.datepick.done": "Listo",
+  "eventsNewPage.removeSelectedProfile": "Eliminar {name}",
+  "eventsNewPage.profileSearching": "Buscando…",
+  "eventsNewPage.profileNoMatches": "No hay perfiles coincidentes.",
+  "showEdit.unknownStoredZone": "La zona horaria guardada de este evento es desconocida. No se puede editar su hora aquí."
 }

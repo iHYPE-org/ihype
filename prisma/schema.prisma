@@ -1357,6 +1357,15 @@ model ProcessedWebhookEvent {
   @@index([processedAt])
 }
 
+// Aggregate provider events by receipt day; never retain recipient or payload.
+model EmailWebhookDaily {
+  day     DateTime @db.Date
+  outcome String
+  count   Int      @default(0)
+
+  @@id([day, outcome])
+}
+
 model Follow {
   id                String   @id @default(cuid())
   followerId        String

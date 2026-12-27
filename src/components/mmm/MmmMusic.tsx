@@ -1,7 +1,7 @@
 'use client';
 
 import { formatNumber } from '@/lib/format-locale';
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useMediaPlayer, useMediaPlayerClock } from '@/components/GlobalMediaPlayer';
 import { useRouter } from 'next/navigation';
@@ -1312,16 +1312,26 @@ function OwnPlaylistRow({ list, onRenamed, onDeleted, onVisibility }: {
   const controlsId = useId();
   const expanded = menuOpen || mode !== 'idle';
 
-  const restoreActionFocus = () => requestAnimationFrame(() => {
-    const control = trigger.current?.getClientRects().length ? trigger.current : renameAction.current;
-    control?.focus({ preventScroll: true });
-  });
+  const pendingFocus = useRef<'trigger' | 'visibility' | null>(null);
+  // Wait for React to commit the successful rename/close AND enable the
+  // controls. A rAF scheduled inside the request could run while disabled.
+  useLayoutEffect(() => {
+    if (busy || !pendingFocus.current) return;
+    if (pendingFocus.current === 'trigger' && mode === 'idle' && !menuOpen) {
+      pendingFocus.current = null;
+      const control = trigger.current?.getClientRects().length ? trigger.current : renameAction.current;
+      control?.focus({preventScroll:true});
+    } else if (pendingFocus.current === 'visibility') {
+      pendingFocus.current = null;
+      visibilityAction.current?.focus({preventScroll:true});
+    }
+  }, [busy,mode,menuOpen,list.name]);
   const close = () => {
     setMode('idle');
     setMenuOpen(false);
     setDraft(list.name);
     setError(null);
-    restoreActionFocus();
+    pendingFocus.current = 'trigger';
   };
   useEffect(() => {
     if (busy) return;
@@ -1366,7 +1376,7 @@ function OwnPlaylistRow({ list, onRenamed, onDeleted, onVisibility }: {
       close();
     } catch {
       setError(t('mmmMusic.visibilityFailed', 'That setting could not be saved.'));
-      requestAnimationFrame(() => visibilityAction.current?.focus({ preventScroll: true }));
+      pendingFocus.current = 'visibility';
     } finally {
       setBusy(false);
     }

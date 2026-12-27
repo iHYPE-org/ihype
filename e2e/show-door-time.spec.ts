@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { canSeedSession, seedSessionCookie, seedShowWithTicket } from './fixtures/session';
+import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { applySessionCookie, canSeedSession, databaseUrl, seedSessionCookie, seedShowWithTicket } from './fixtures/session';
 
 /**
  * A SHOW'S DOOR TIME IS THE VENUE'S WALL CLOCK (DESIGN_SYNC row 464).
@@ -42,4 +44,43 @@ test.describe('a show names the venue clock', () => {
     // And the clock says which clock it is, so a fan four zones away can tell.
     expect(text).toMatch(/9:00\s*PM\s*(EST|GMT-5)/);
   });
+});
+
+test('explicit venue clock edits reject gaps, require overlap choice and preserve untouched instants', async ({page,context}) => {
+  test.skip(!canSeedSession(),'needs isolated scratch DB and auth secret');
+  const owner=await applySessionCookie(context,'e2e-venue-clock-edit-'+Date.now()+'@ihype.test',{profiles:[{type:'VENUE',name:'Scratch Clock Hall',verified:true}]});
+  const db=new PrismaClient({adapter:new PrismaPg({connectionString:databaseUrl()})});
+  const original=new Date('2027-01-09T01:00:45Z');
+  const show=await db.show.create({data:{slug:'scratch-clock-edit-'+Date.now(),title:'Scratch Clock Event',startsAt:original,timeZone:'America/New_York',creatorId:owner.user.id,venueProfileId:owner.profiles[0].id,status:'DRAFT',tags:[]}});
+  try {
+    const route=`/app/me/shows/${show.slug}/edit`;
+    await page.goto(route);
+    const time=page.locator('#show-edit-starts:visible');
+    await expect(time).toHaveValue('2027-01-08T20:00');
+    await page.locator('#show-edit-description:visible').fill('Updated description only.');
+    await page.getByRole('button',{name:'Save changes'}).click();
+    await page.waitForURL(url=>url.pathname===`/app/shows/${show.slug}`);
+    const unchanged=await db.show.findUniqueOrThrow({where:{id:show.id}});
+    expect(unchanged.startsAt.toISOString()).toBe(original.toISOString());
+    expect(unchanged.timeZone).toBe('America/New_York');
+    await page.goto(route);
+    await time.fill('2027-03-14T02:30');
+    await expect(page.getByText('This local time does not exist. Choose a different time.')).toBeVisible();
+    await expect(page.getByRole('button',{name:'Save changes'})).toBeDisabled();
+    const rejected=await page.request.patch(`/api/shows/${show.id}`,{data:{startsAt:'2027-03-14T07:30:00Z',wallClock:'2027-03-14T02:30'}});
+    expect(rejected.status()).toBe(400);
+    expect((await rejected.json()).code).toBe('INVALID_WALL_CLOCK');
+    await time.fill('2027-11-07T01:30');
+    await expect(page.getByText('This local time occurs twice. Choose which one.')).toBeVisible();
+    await expect(page.getByRole('button',{name:'Save changes'})).toBeDisabled();
+    const choices=page.locator('input[name="show-edit-overlap"]:visible');
+    await expect(choices).toHaveCount(2);
+    await choices.nth(1).check();
+    await page.getByRole('button',{name:'Save changes'}).click();
+    await page.waitForURL(url=>url.pathname===`/app/shows/${show.slug}`);
+    const edited=await db.show.findUniqueOrThrow({where:{id:show.id}});
+    expect(edited.startsAt.toISOString()).toBe('2027-11-07T06:30:00.000Z');
+    expect(edited.timeZone).toBe('America/New_York');
+    expect(edited.status).toBe('DRAFT');
+  } finally { await db.show.delete({where:{id:show.id}}); await db.$disconnect(); }
 });

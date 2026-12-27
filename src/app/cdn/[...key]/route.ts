@@ -1,65 +1,86 @@
+import { auth } from '@/lib/auth';
+import { db } from '@/lib/db';
+import { isMediaReleased } from '@/lib/media-release';
+import { canReadPublicArtistMedia, publicArtistMediaProfileSelect } from '@/lib/public-media-access';
 import { isPublicCdnKey, readMediaBucket, serveR2Object, type R2ObjectLike } from '@/lib/r2-object-response';
 
-/**
- * Serves an object out of the R2 bucket over the Worker's own origin.
- *
- * `src/lib/r2.ts` has emitted `/cdn/<key>` URLs for track audio since it was
- * written, and `src/lib/object-storage.ts` now emits them for images and ad
- * audio too — but nothing in this repository ever served that path. Either an
- * edge rule maps it to the bucket (configured in the Cloudflare dashboard,
- * where this project's routes live, and invisible from the codebase) or those
- * URLs 404. This route removes the guess: if an edge rule exists it answers
- * first and this is never reached; if it does not, this serves the object.
- *
- * PUBLIC PREFIXES ONLY, AND THAT IS THE IMPORTANT PART. A key is a bearer
- * token here — anyone holding it gets the bytes — so only namespaces whose
- * contents are already public may be served this way. `verification/` is the
- * one that must never appear in `PUBLIC_CDN_PREFIXES`: those objects are identity and ownership
- * documents (JPEG/PNG/PDF), and `/api/verify` deliberately keeps them out of
- * R2 entirely for the same reason. Adding a namespace here is a decision about
- * who can read it.
- */
-/* The public-prefix list, the bucket's structural type and the range logic
-   live in `src/lib/r2-object-response.ts`, shared with the media proxy (row
-   513). Read the prefix list's note there before adding a namespace. */
 export const dynamic = 'force-dynamic';
+const noStore = 'private, no-store, no-transform';
+const notFound = () => new Response('Not found', { status: 404, headers: { 'Cache-Control': noStore } });
+const imageTypes = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
 
-/* Audio is the reason this route serves ranges, and a media element will not
-   ask for one unless the first response says it can. Both headers go on the
-   200 as well as the 206. */
-function baseHeaders(object: Partial<R2ObjectLike>): Record<string, string> {
+// Old artist audio URLs remain usable, but the key is no longer a public
+// credential. Match the exact stored key under its indexed profile, and
+// re-check eligibility on every full or partial response. Art retains its
+// distinct public image namespace; other established prefixes are unchanged.
+async function canReadArtistAudio(key: string, profileId: string) {
+  const asset = await db.artistMediaAsset.findFirst({
+    where: { profileId, storageKey: key, mimeType: { startsWith: 'audio/' } },
+    select: {
+      isPublished: true, publishAt: true,
+      profile: { select: { ownerId: true, ...publicArtistMediaProfileSelect } },
+    },
+  });
+  if (!asset) return false;
+  if (isMediaReleased(asset) && canReadPublicArtistMedia(asset.profile)) return true;
+  const session = await auth();
+  return !!session?.user?.id && session.user.id === asset.profile.ownerId;
+}
+
+function baseHeaders(object: Partial<R2ObjectLike>, protectedAudio: boolean): Record<string, string> {
   return {
     'Content-Type': object.httpMetadata?.contentType ?? 'application/octet-stream',
     'Accept-Ranges': 'bytes',
-    // Keys carry a UUID and objects are replaced rather than mutated, so a
-    // long immutable cache is safe and keeps repeat plays off the Worker.
-    'Cache-Control': 'public, max-age=31536000, immutable',
+    'Cache-Control': protectedAudio ? noStore : 'public, max-age=31536000, immutable',
     ...(object.httpEtag ? { ETag: object.httpEtag } : {}),
   };
 }
 
-export async function GET(
-  request: Request,
-  { params }: { params: Promise<{ key: string[] }> },
-) {
+export async function GET(request: Request, { params }: { params: Promise<{ key: string[] }> }) {
   const { key: segments } = await params;
   let key: string;
-  try {
-    key = segments.map((segment) => decodeURIComponent(segment)).join('/');
-  } catch {
-    // A malformed escape (`%zz`) is a bad key, not a server fault.
-    return new Response('Not found', { status: 404 });
+  try { key = segments.map(segment => decodeURIComponent(segment)).join('/'); }
+  catch { return notFound(); }
+  if (!isPublicCdnKey(key)) return notFound();
+  const pieces = key.split('/');
+  const artistMedia = pieces[0] === 'artist-media';
+  const artwork = artistMedia && pieces.length === 4 && pieces[2] === 'artwork' && /\.(?:jpe?g|png|gif|webp)$/i.test(pieces[3]);
+  const protectedAudio = artistMedia && !artwork;
+  if (protectedAudio) {
+    if (pieces.length < 3 || !pieces[1] || pieces.some(piece => !piece)) return notFound();
+    try { if (!await canReadArtistAudio(key, pieces[1])) return notFound(); }
+    catch { return new Response('Media temporarily unavailable', { status: 503, headers: { 'Cache-Control': noStore } }); }
   }
-
-  // Traversal cannot escape a bucket the way it escapes a filesystem, but a
-  // key containing ".." would still be matched against the prefix list before
-  // normalisation, so refuse it rather than reason about it.
-  if (!isPublicCdnKey(key)) {
-    return new Response('Not found', { status: 404 });
-  }
-
   const bucket = readMediaBucket();
-  if (!bucket) return new Response('Not found', { status: 404 });
+  if (!bucket) return notFound();
+  // An image path must not become another route to an audio object.
+  const validated = artwork ? {
+    async get(k: string, options?: { range?: { offset: number; length: number } }) {
+      const object = await bucket.get(k, options);
+      if (!object || !imageTypes.has(object.httpMetadata?.contentType ?? '')) {
+        await object?.body?.cancel().catch(() => undefined);
+        return null;
+      }
+      return object;
+    },
+    ...(bucket.head ? { async head(k: string) {
+      const object = await bucket.head!(k);
+      return object && imageTypes.has(object.httpMetadata?.contentType ?? '') ? object : null;
+    } } : {}),
+  } : bucket;
+  if (request.method === 'HEAD' && validated.head) {
+    const object = await validated.head(key).catch(() => null);
+    if (!object) return notFound();
+    return new Response(null, { headers: { ...baseHeaders(object, protectedAudio), ...(typeof object.size === 'number' ? { 'Content-Length': String(object.size) } : {}) } });
+  }
+  const response = await serveR2Object(validated, key, request.method === 'HEAD' ? null : request.headers.get('range'), object => baseHeaders(object, protectedAudio));
+  if (protectedAudio) response.headers.set('Cache-Control', noStore);
+  return response;
+}
 
-  return serveR2Object(bucket, key, request.headers.get('range'), baseHeaders);
+// HEAD has the same authorization boundary. Never return any body.
+export async function HEAD(request: Request, context: { params: Promise<{ key: string[] }> }) {
+  const response = await GET(request, context);
+  await response.body?.cancel().catch(() => undefined);
+  return new Response(null, { status: response.status, headers: response.headers });
 }

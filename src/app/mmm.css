@@ -1248,16 +1248,11 @@ html:has(.mmm-frame) {
 .mmm-datepick-pop {
   position: absolute;
   top: calc(100% + 8px);
-  right: 0;
+  inset-inline-end: 0;
   z-index: 30;
-  /* Sized so a day cell clears MOBILE.md's 44x44, which is the whole reason
-     this is not narrower: seven columns plus 6x1px of gap plus 2x12px of
-     padding needs 338px to give each cell 44. At 375px — MOBILE.md's design
-     width — `100vw - 28px` is 347, so the cells land at 44.7px; below that the
-     popover tracks the viewport and the floor gives way rather than the popover
-     running off the pane. The 1px gap (not the 2px the rest of this file uses)
-     is bought back to make 44 fit at 375. */
-  width: min(338px, calc(100vw - 28px));
+  /* Seven 44px targets plus gaps and border fit above the narrow-list
+     breakpoint. The list below it keeps the same multi-day selections. */
+  width: min(342px, calc(100vw - 28px));
   padding: 12px;
   border: 1px solid var(--material-line);
   border-radius: var(--radius-panel);
@@ -1280,8 +1275,8 @@ html:has(.mmm-frame) {
 }
 .mmm-datepick-page {
   flex: 0 0 auto;
-  width: 30px;
-  height: 30px;
+  min-width: 44px;
+  min-height: 44px;
   display: grid;
   place-items: center;
   border: 1px solid var(--line-2);
@@ -1310,26 +1305,7 @@ html:has(.mmm-frame) {
   color: var(--ink-3);
 }
 .mmm-datepick-day {
-  /* A square cell, with the touch floor as its own minimum rather than
-     mobile-fit.css's — the floors there are a coarse-pointer media query, and a
-     calendar cell is the one control here whose width is set by a grid track
-     and so cannot be grown by padding. */
-  aspect-ratio: 1;
-  /* MOBILE.md's 44x44, as this control's OWN minimum rather than
-     mobile-fit.css's — the floors there are a coarse-pointer media query, and a
-     calendar cell is the one control here whose width comes from a grid track
-     and so cannot be grown by padding.
-     
-     Capped rather than flat, because `aspect-ratio` makes a too-narrow popover
-     fail in the other direction: the cell holds its 44px and the ROW spills
-     instead, which clipped the whole Saturday column at 320px. The second term
-     is the track width actually available — the popover is
-     `min(338px, 100vw - 28px)` less 24px of padding and 6px of gaps, over seven
-     columns — so the cell asks for the floor and takes what there is. It
-     resolves above 44px from 366px up, which puts the full floor everywhere
-     from MOBILE.md's 375px design width and lets only the sizes below it give
-     way. Same place the station name's exception sits. */
-  min-height: min(44px, calc((100vw - 58px) / 7));
+  min-height: 44px;
   display: grid;
   place-items: center;
   border: 1px solid transparent;
@@ -1339,6 +1315,16 @@ html:has(.mmm-frame) {
   font-family: var(--f-b);
   font-size: 0.9375rem;
   cursor: pointer;
+}
+.mmm-datepick-number { display: block; }
+.mmm-datepick-full { display: none; }
+.mmm-datepick-limit { font-size: .9375rem; margin: 8px 0 0; }
+@media (max-width: 370px) {
+  .mmm-datepick-dows { display: none; }
+  .mmm-datepick-grid { grid-template-columns: repeat(2,minmax(0,1fr)); max-height: 35vh; overflow-y: auto; gap: 4px; }
+  .mmm-datepick-number { display: none; }
+  .mmm-datepick-full { display: block; }
+  .mmm-datepick-day { padding: 4px; }
 }
 .mmm-datepick-day:hover:not(:disabled) { background: var(--bg); }
 /* A day in the neighbouring month keeps its place in the grid — the six-row
@@ -1368,6 +1354,7 @@ html:has(.mmm-frame) {
   text-transform: none;
   border-radius: var(--radius-pill);
   padding: 7px 12px;
+  min-height: 44px; min-width: 44px;
   cursor: pointer;
 }
 .mmm-datepick-clear {

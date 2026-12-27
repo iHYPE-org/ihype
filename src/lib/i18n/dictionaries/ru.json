@@ -262,8 +262,8 @@
   "advertiserRegisterForm.categoryTicketing": "Продажа билетов",
   "advertiserRegisterForm.categoryTour": "Поддержка тура",
   "advertiserRegisterForm.categoryVenuePromoter": "Площадка/промоутер",
-  "advertiserRegisterForm.checkInboxSubPrefix": "Мы отправили ссылку для входа в один клик на",
-  "advertiserRegisterForm.checkInboxSubSuffix": "Откройте её, чтобы завершить настройку рекламного аккаунта и сразу попасть в панель кампаний.",
+  "advertiserRegisterForm.checkInboxSubPrefix": "Если новую регистрацию удалось завершить, была запрошена ссылка для входа на адрес",
+  "advertiserRegisterForm.checkInboxSubSuffix": "Откройте ссылку, если она придёт. Если она не пришла или у вас уже есть аккаунт, запросите новую ссылку при входе. Повторная регистрация не нужна.",
   "advertiserRegisterForm.checkInboxTitle": "Проверьте почту.",
   "advertiserRegisterForm.companyNameLabel": "Название компании",
   "advertiserRegisterForm.companyNamePlaceholder": "NorthBeat Pedals",
@@ -3163,5 +3163,16 @@
   "unifiedSearch.filter": "Фильтр результатов",
   "unifiedSearch.events": "События",
   "unifiedSearch.retry": "Повторить",
-  "unifiedSearch.publicLabel": "Поиск треков, артистов, площадок и событий"
+  "unifiedSearch.publicLabel": "Поиск треков, артистов, площадок и событий",
+  "eventsNewPage.venueClock": "Часовой пояс площадки",
+  "eventsNewPage.confirmVenueClock": "Подтверждаю часовой пояс площадки.",
+  "eventsNewPage.invalidVenueClock": "Введите допустимый часовой пояс, например America/New_York.",
+  "eventsNewPage.nonexistentClock": "Это местное время не существует. Выберите другое.",
+  "eventsNewPage.ambiguousClock": "Это местное время наступает дважды. Выберите один вариант.",
+  "mmmMap.datepick.limit": "Выберите до 31 дня.",
+  "mmmMap.datepick.done": "Готово",
+  "eventsNewPage.removeSelectedProfile": "Удалить {name}",
+  "eventsNewPage.profileSearching": "Поиск…",
+  "eventsNewPage.profileNoMatches": "Нет подходящих профилей.",
+  "showEdit.unknownStoredZone": "Сохранённый часовой пояс этого события неизвестен. Здесь нельзя изменить его время."
 }

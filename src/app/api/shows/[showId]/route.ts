@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { checkContent } from '@/lib/auto-mod';
 import { isShowOrganizer, ORGANIZER_SHOW_SELECT } from '@/lib/show-organizer';
 import { notifyUser } from '@/lib/notify';
+import { wallClockCandidates } from '@/lib/zoned-time';
 import { formatDoorTime, isValidTimeZone } from '@/lib/format-locale';
 
 export const dynamic = 'force-dynamic';
@@ -72,6 +73,7 @@ const patchSchema = z.object({
   /* Only ever ESTABLISHES a clock, never reassigns one — a show that already
      names its zone keeps it, whoever is editing and wherever they are. */
   timeZone: z.string().refine(isValidTimeZone, 'Unknown time zone').optional(),
+  wallClock: z.string().max(16).optional(),
 });
 
 const VALID_TRANSITIONS: Record<string, string[]> = {
@@ -116,6 +118,14 @@ export async function PATCH(
     select: { id: true, slug: true, title: true, status: true, startsAt: true, timeZone: true, isTicketed: true, ticketingOpensAt: true, ...ORGANIZER_SHOW_SELECT },
   });
   if (!show || !isShowOrganizer(session, show)) return NextResponse.json({ error: 'Show not found' }, { status: 404 });
+  if (body.wallClock !== undefined) {
+    const zone = show.timeZone ?? body.timeZone;
+    if (!body.startsAt || !zone || (show.timeZone && body.timeZone && body.timeZone !== show.timeZone) ||
+        !wallClockCandidates(body.wallClock,zone).some(candidate=>candidate.getTime()===new Date(body.startsAt!).getTime())) {
+      return NextResponse.json({error:'The selected time does not match the venue clock.',code:'INVALID_WALL_CLOCK'}, {status:400});
+    }
+  }
+
 
   // Edits to title, description, productionPlan and startsAt are allowed
   // while the show has not started — DRAFT or SCHEDULED, the same window the

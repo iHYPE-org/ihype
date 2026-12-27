@@ -5,8 +5,9 @@ import { db } from '@/lib/db';
 import { log } from '@/lib/logger';
 import { sendMagicLinkEmail } from '@/lib/magic-link';
 import { useSecureAuthCookies } from '@/lib/auth-cookie';
-import { appendPending, magicLinkPendingCookie, readPendingCookie } from '@/lib/magic-link-pending';
-import { normalizeUsername, isValidUsername } from '@/lib/usernames';
+import { appendPending, decoyDigest, magicLinkPendingCookie, readPendingCookie } from '@/lib/magic-link-pending';
+import { deriveUsernameCandidate } from '@/lib/usernames';
+import { randomHandle, resolveAvailableUsername } from '@/lib/available-username';
 import { consumeRateLimit } from '@/lib/rate-limit';
 import { readClientAddress } from '@/lib/request-meta';
 import { isAdvertisingEnabledRuntime, isReservedPlatformEmail } from '@/lib/runtime-flags';
@@ -60,42 +61,56 @@ export async function POST(request: Request) {
       );
     }
 
+    // Do not reveal whether an address already belongs to a member. A
+    // separate sign-in route is the safe recovery path (including for members
+    // who want to add an advertiser profile without creating another user).
+    function accepted(digest = decoyDigest()) {
+      const response = NextResponse.json({ ok: true });
+      response.cookies.set(magicLinkPendingCookie(appendPending(readPendingCookie(request), digest), useSecureAuthCookies()));
+      return response;
+    }
+
     const existing = await db.user.findUnique({ where: { email }, select: { id: true } });
-    if (existing) {
-      return NextResponse.json({ error: 'An account with that email already exists.' }, { status: 409 });
+    if (existing) return accepted();
+
+    const base = deriveUsernameCandidate(`adv-${body.companyName}`) ?? randomHandle();
+    let user: { id: string; email: string | null } | undefined;
+    // The unique constraint remains authoritative. If a simultaneous signup
+    // took the generated handle, try a new one, never another account's email.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const username = await resolveAvailableUsername(attempt === 0 ? base : randomHandle());
+      try {
+        user = await db.$transaction(async (tx) => {
+          const createdUser = await tx.user.create({
+            data: {
+              name: body.companyName,
+              email,
+              username,
+              isThirteenOrOlder: true,
+              role: 'ADVERTISER',
+            },
+            select: { id: true, email: true },
+          });
+          await tx.advertiserAccount.create({
+            data: {
+              userId: createdUser.id,
+              companyName: body.companyName,
+              contactName: body.contactName || null,
+              website: body.website || null,
+              category: body.category ?? null,
+              pitch: body.pitch || null,
+            },
+          });
+          return createdUser;
+        });
+        break;
+      } catch (error) {
+        if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') throw error;
+        if (await db.user.findUnique({ where: { email }, select: { id: true } })) return accepted();
+        if (attempt === 2) throw error;
+      }
     }
-
-    let normalizedUsername = normalizeUsername(`adv-${body.companyName}`).slice(0, 30);
-    if (!isValidUsername(normalizedUsername)) {
-      normalizedUsername = `advertiser${crypto.randomUUID().replaceAll('-', '').slice(0, 6)}`;
-    }
-
-    const { user } = await db.$transaction(async (tx) => {
-      const createdUser = await tx.user.create({
-        data: {
-          name: body.companyName,
-          email,
-          username: normalizedUsername,
-          isThirteenOrOlder: true,
-          role: 'ADVERTISER',
-        },
-        select: { id: true, email: true },
-      });
-
-      await tx.advertiserAccount.create({
-        data: {
-          userId: createdUser.id,
-          companyName: body.companyName,
-          contactName: body.contactName || null,
-          website: body.website || null,
-          category: body.category ?? null,
-          pitch: body.pitch || null,
-        },
-      });
-
-      return { user: createdUser };
-    });
-
+    if (!user) throw new Error('Could not allocate advertiser account');
     await recordAuditEvent({
       actorUserId: user.id,
       action: 'advertiser_account_registered',
@@ -107,24 +122,21 @@ export async function POST(request: Request) {
       log.error('[advertise/register]', error instanceof Error ? error : null, 'Audit event failed');
     });
 
-    const sentDigest = await sendMagicLinkEmail(user.id, email);
-
-    /* The browser that signed up is the one that asked for this link, so the
-       confirm page may press Continue for it (magic-link-pending.ts). */
-    const response = NextResponse.json({ ok: true });
-    response.cookies.set(
-      magicLinkPendingCookie(appendPending(readPendingCookie(request), sentDigest), useSecureAuthCookies()),
-    );
-    return response;
+    try {
+      const sentDigest = await sendMagicLinkEmail(user.id, email);
+      return accepted(sentDigest);
+    } catch (error) {
+      // Account creation committed. Never ask the member to create it again,
+      // nor expose delivery/account existence through the response or cookie.
+      log.error('[advertise/register]', error instanceof Error ? error : null, 'Sign-in link delivery failed');
+      return accepted();
+    }
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
         { error: error.issues[0]?.message ?? 'Invalid registration payload' },
         { status: 400 },
       );
-    }
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-      return NextResponse.json({ error: 'An account with that email already exists.' }, { status: 409 });
     }
     log.error('[advertise/register]', error instanceof Error ? error : null, 'Advertiser registration failed');
     return NextResponse.json({ error: 'Something went wrong. Please try again.' }, { status: 500 });

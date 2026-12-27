@@ -7,6 +7,7 @@ import { MmmPlayHere } from '@/components/mmm/MmmPlayHere';
 import { ReleasePlayButton } from '@/components/profile/ReleasePlayButton';
 import { hasPlayableRow } from '@/lib/mmm-play';
 import { getServerT } from '@/lib/i18n/server';
+import { readSavedMedia, rehydrateSavedMedia } from '@/lib/saved-media';
 
 export const dynamic = 'force-dynamic';
 
@@ -62,6 +63,7 @@ export default async function MmmPlaylistPage({ params }: { params: Promise<{ id
   const isOwner = playlist.userId === session.user.id;
   if (!playlist.isPublic && !isOwner) return <MmmMissing kind="playlist" />;
 
+  const items = rehydrateSavedMedia(playlist.items, await readSavedMedia(playlist.items.map(item => item.mediaId)));
   const t = await getServerT();
 
   return (
@@ -72,10 +74,10 @@ export default async function MmmPlaylistPage({ params }: { params: Promise<{ id
           saying the same thing is the two-controls-for-one-value drift the
           one-dial rule exists to prevent. */}
       {/* Renders nothing; hands this playlist to the dock's transport. */}
-      <MmmPlayHere rows={playlist.items} />
+      <MmmPlayHere rows={items} />
       <h1 className="mmm-show-title">{playlist.name}</h1>
       <div className="mmm-show-where">
-        by @{playlist.user.username} · {playlist.items.length} {playlist.items.length === 1 ? 'track' : 'tracks'}
+        by @{playlist.user.username} · {items.length} {items.length === 1 ? 'track' : 'tracks'}
         {!playlist.isPublic && (
           /* Only the owner ever reaches this branch (see the gate above). */
           <> · <span className="mmm-profile-badge">{t('mmmPlaylistPane.private', 'Private — only you can open this')}</span></>
@@ -83,14 +85,14 @@ export default async function MmmPlaylistPage({ params }: { params: Promise<{ id
       </div>
 
       <section className="mmm-profile-section">
-        {playlist.items.length === 0 ? (
+        {items.length === 0 ? (
           <p className="mmm-me-note">{t('mmmPlaylistPane.empty', 'This playlist is empty.')}</p>
         ) : (
           <ol className="mmm-playlist-items">
             {/* `mediaId`, `title` and `artistName` are all non-nullable on
                 FanPlaylistItem, so every row links and none of them needs a
                 fallback. */}
-            {playlist.items.map((item, index) => (
+            {items.map((item, index) => (
               <li className="profile-release-entry" key={item.id}>
                 <Link className="mmm-profile-show" href={`/app/tracks/${item.mediaId}`}>
                   <span className="mmm-playlist-index">{index + 1}</span>
@@ -104,7 +106,7 @@ export default async function MmmPlaylistPage({ params }: { params: Promise<{ id
                     Until 2026-09-14 a shared playlist could be read and not
                     heard over silence: the page registered its items with the
                     dock and the dock had nothing to press (row 435). */}
-                <ReleasePlayButton label={item.title} rows={playlist.items} track={item} />
+                <ReleasePlayButton label={item.title} rows={items} track={item} />
               </li>
             ))}
           </ol>

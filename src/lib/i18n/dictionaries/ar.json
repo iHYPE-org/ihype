@@ -262,8 +262,8 @@
   "advertiserRegisterForm.categoryTicketing": "التذاكر",
   "advertiserRegisterForm.categoryTour": "دعم الجولات",
   "advertiserRegisterForm.categoryVenuePromoter": "مكان/مروّج",
-  "advertiserRegisterForm.checkInboxSubPrefix": "أرسلنا رابط دخول بنقرة واحدة إلى",
-  "advertiserRegisterForm.checkInboxSubSuffix": "افتحه لإكمال إعداد حساب المُعلِن والدخول مباشرة إلى لوحة حملاتك.",
+  "advertiserRegisterForm.checkInboxSubPrefix": "إذا أمكن إكمال تسجيلك الجديد، فقد طُلب رابط دخول إلى",
+  "advertiserRegisterForm.checkInboxSubSuffix": "افتح الرابط إذا وصل. إذا لم يصل أو كان لديك حساب بالفعل، سجل الدخول لطلب رابط جديد. لا داعي للتسجيل مرة أخرى.",
   "advertiserRegisterForm.checkInboxTitle": "تفقّد بريدك.",
   "advertiserRegisterForm.companyNameLabel": "اسم الشركة",
   "advertiserRegisterForm.companyNamePlaceholder": "NorthBeat Pedals",
@@ -3163,5 +3163,16 @@
   "unifiedSearch.filter": "تصفية النتائج",
   "unifiedSearch.events": "الفعاليات",
   "unifiedSearch.retry": "حاول مجددًا",
-  "unifiedSearch.publicLabel": "ابحث عن المقاطع والفنانين والأماكن والفعاليات"
+  "unifiedSearch.publicLabel": "ابحث عن المقاطع والفنانين والأماكن والفعاليات",
+  "eventsNewPage.venueClock": "المنطقة الزمنية للمكان",
+  "eventsNewPage.confirmVenueClock": "أؤكد أن هذه هي المنطقة الزمنية للمكان.",
+  "eventsNewPage.invalidVenueClock": "أدخل منطقة زمنية صالحة مثل America/New_York.",
+  "eventsNewPage.nonexistentClock": "هذا الوقت المحلي غير موجود. اختر وقتًا آخر.",
+  "eventsNewPage.ambiguousClock": "هذا الوقت المحلي يحدث مرتين. اختر أحدهما.",
+  "mmmMap.datepick.limit": "اختر ما يصل إلى 31 يومًا.",
+  "mmmMap.datepick.done": "تم",
+  "eventsNewPage.removeSelectedProfile": "إزالة {name}",
+  "eventsNewPage.profileSearching": "جارٍ البحث…",
+  "eventsNewPage.profileNoMatches": "لا توجد ملفات شخصية مطابقة.",
+  "showEdit.unknownStoredZone": "المنطقة الزمنية المحفوظة لهذا الحدث غير معروفة. لا يمكن تعديل وقته هنا."
 }

@@ -49,6 +49,37 @@ export function toggleDay(selected: ReadonlySet<string>, key: string): Set<strin
   return next;
 }
 
+/** Keep the public map request bounded without silently dropping selected days. */
+export const MAX_MAP_DAYS = 31;
+
+export function parseMapDays(raw: string | null): string[] | null {
+  if (!raw) return [];
+  const keys = [...new Set(raw.split(',').map(value => value.trim()))];
+  if (keys.length > MAX_MAP_DAYS) return null;
+  return keys.every(key => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || key.startsWith('0000')) return false;
+    const date = new Date(`${key}T00:00:00Z`);
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === key;
+  }) ? keys.sort() : null;
+}
+
+/** Conservative UTC index bounds; exact civil dates are matched in SQL using
+ * the event's stored IANA zone before ordering, limiting or clustering. */
+export function mapDayCandidateWindows(days: string[]): { from: Date; to: Date }[] {
+  const HOUR = 3600000;
+  return days.map(day => {
+    const midnight = Date.parse(`${day}T00:00:00Z`);
+    // +/- 24h also safely bounds historical date-line changes, not just the
+    // current +/-14h offsets. Keep original discrete windows for sparse days.
+    return { from: new Date(midnight - 24 * HOUR), to: new Date(midnight + 48 * HOUR) };
+  }).reduce<{from:Date;to:Date}[]>((merged, next) => {
+    const last = merged.at(-1);
+    if (last && last.to >= next.from) last.to = new Date(Math.max(+last.to, +next.to));
+    else merged.push(next);
+    return merged;
+  }, []);
+}
+
 /** The query value, sorted so the same selection always produces one URL. */
 export function toDatesParam(selected: ReadonlySet<string>): string {
   return [...selected].sort().join(',');

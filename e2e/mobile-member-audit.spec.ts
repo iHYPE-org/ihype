@@ -99,10 +99,16 @@ test('held ticket stays readable and actionable, close restores keyboard focus a
     const sheet = page.getByRole('dialog', { name: show.title });
     await expect(sheet).toBeVisible();
     const close = sheet.getByRole('button', { name: 'Close ticket' });
-    const closeBox = await target(close, viewport);
     await expect(close).toBeFocused();
-    const heading = (await sheet.getByRole('heading', { name: show.title }).boundingBox())!;
-    expect(heading.y).toBeGreaterThanOrEqual(closeBox.y + closeBox.height);
+    await target(close, viewport);
+    // One layout sample, after focus; sequential samples can straddle a
+    // focus-induced scroll or viewport reflow and compare two coordinate frames.
+    const geometry = await sheet.evaluate(el => {
+      const close = el.querySelector('.mmm-ticket-close')!.getBoundingClientRect();
+      const title = el.querySelector('.mmm-ticket-sheet-title')!.getBoundingClientRect();
+      return {closeBottom:close.bottom, titleTop:title.top};
+    });
+    expect(geometry.titleTop).toBeGreaterThanOrEqual(geometry.closeBottom);
     await expect(sheet.locator('.mmm-ticket-qr img')).toHaveAttribute('src', /^data:image\/svg\+xml/);
     await expect(sheet).toContainText(show.serializedId);
     await expect(sheet.getByRole('link', { name: 'Transfer this ticket' })).toHaveAttribute('href', `/app/me/tickets/${show.serializedId}`);

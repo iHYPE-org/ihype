@@ -30,8 +30,12 @@ describe('security-sensitive source policy', () => {
     ]) {
       const source = readSource(path);
       expect(source).not.toContain('Math.random()');
-      expect(source).toContain('crypto.randomUUID()');
+      expect(source).toContain("from '@/lib/available-username'");
+      expect(source).toContain('randomHandle()');
     }
+    const helper = readSource('src/lib/available-username.ts');
+    expect(helper).not.toContain('Math.random()');
+    expect(helper).toContain('crypto.randomUUID()');
   });
 
   it('does not use predictable randomness in server-generated identifiers or ordering', () => {

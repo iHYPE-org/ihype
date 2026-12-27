@@ -72,6 +72,13 @@ test.describe('admin console', () => {
       await prisma.adminDevice.create({
         data: { userId: seeded.user.id, tokenHash: hashDeviceToken(deviceToken), label: 'e2e' },
       });
+      // Synthetic aggregate-only fixtures in CI's scratch database; no email sends.
+      const { emailReceiptDay } = await import('../src/lib/resend-outcomes');
+      const day = emailReceiptDay(new Date());
+      for (const [outcome, count] of [['delivered', 8], ['transient', 3], ['unknownBounce', 2]] as const) {
+        await prisma.emailWebhookDaily.upsert({ where: { day_outcome: { day, outcome } },
+          create: { day, outcome, count }, update: { count } });
+      }
     } finally {
       await prisma.$disconnect();
     }
@@ -130,6 +137,19 @@ test.describe('admin console', () => {
     await expect(oversight.getByRole('link', { name: 'Privacy requests' })).toHaveAttribute('href', '/admin/tickets/support?status=OPEN&queue=privacy');
     await expect(oversight.getByText('Projected additional track payload (60 days)')).toBeVisible();
     await expect(oversight.getByText('Vendor spending, quota headroom and 60-day funding risk: unverified.')).toBeVisible();
+    const pulse = page.getByRole('region', { name: 'Platform pulse' });
+    await pulse.getByRole('tab', { name: /Comms/ }).click();
+    await expect(pulse.getByText('Delivery events', { exact: true })).toBeVisible();
+    const providerResponse = await context.request.get('/api/admin/pulse');
+    expect(providerResponse.status()).toBe(200);
+    const payload = await providerResponse.json();
+    const stats = payload.sections.find((section: { id: string }) => section.id === 'comms').stats;
+    expect(stats).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'provider_delivered', value: 8 }),
+      expect.objectContaining({ id: 'provider_transient', value: 3 }),
+      expect.objectContaining({ id: 'provider_unknown', value: 2 }),
+      expect.objectContaining({ id: 'provider_permanent', value: null }),
+    ]));
 
     await expect(page.locator('.admin-feature-card').filter({ hasText: 'Website video uploads' })).toHaveCount(1);
     /* The fold: rows that need a decision are open, the rest are one summary

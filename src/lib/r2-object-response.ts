@@ -10,9 +10,9 @@ import { readRuntimeBinding } from '@/lib/runtime-env';
  */
 
 /**
- * PUBLIC PREFIXES ONLY, AND THAT IS THE IMPORTANT PART. A key is a bearer
- * token on `/cdn` — anyone holding it gets the bytes — so only namespaces whose
- * contents are already public may be served that way. `verification/` is the
+ * Storage namespaces recognized by /cdn. Artist audio additionally requires
+ * current catalog eligibility or authenticated ownership in the route; this
+ * prefix check alone grants no artist media access. `verification/` is the
  * one that must never appear below: those objects are identity and ownership
  * documents (JPEG/PNG/PDF), and `/api/verify` deliberately keeps them out of
  * R2 entirely for the same reason. Adding a namespace here is a decision about
