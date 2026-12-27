@@ -13,7 +13,7 @@ vi.mock('@/lib/runtime-flags', () => ({
   isDemoUser: (u: { email?: string; username?: string }) => u.email === 'demo@example.test' || u.username === 'demo',
 }));
 import { canSavePublicListenShow, publicListenShowWhere, publicListenTrackWhere, readPublicListen, readPublicListenMedia } from '@/lib/public-listen';
-import { publicListenReturnPath, publicListenJoinPath } from '@/lib/public-listen-paths';
+import { publicListenReturnPath, publicListenJoinPath, emailAuthReturnPath } from '@/lib/public-listen-paths';
 const publicArtist = { type: 'ARTIST', verificationStatus: 'VERIFIED', discoverable: true, siteConfig: { ...newProfileSite('ARTIST'), published: true }, owner: { email: 'artist@example.test', username: 'artist' }, name: 'Artist', slug: 'artist' };
 const publicVenue = { ...publicArtist, type: 'VENUE', name: 'Venue', city: 'Example City', siteConfig: { ...newProfileSite('VENUE'), published: true }, latitude: 43.5, longitude: -70.2 };
 const media = { hexId: '0x1234', title: 'Scratch chime', artworkUrl: 'https://external.example/track.png', profile: publicArtist, mimeType: 'audio/wav', originalFileName: 'signal.wav', fileDataBase64: 'fixture', storageUrl: null };
@@ -64,12 +64,20 @@ describe('public listen eligibility', () => {
   });
 });
 describe('read-only member handoff', () => {
-  it('accepts only explicit artist context or show Save context', () => {
+  it('accepts only explicit artist, track or show Save context, plus exact auth Welcome', () => {
+    expect(publicListenReturnPath('/app/tracks/0xabc')).toBe('/app/tracks/0xabc');
+    expect(emailAuthReturnPath('/app/tracks/0xabc')).toBe('/app/tracks/0xabc');
+    expect(emailAuthReturnPath('/welcome')).toBe('/welcome');
+    expect(publicListenReturnPath('/welcome')).toBeUndefined();
+    expect(emailAuthReturnPath('/welcome?admin=1')).toBeUndefined();
+    expect(emailAuthReturnPath('//evil.test/welcome')).toBeUndefined();
+    expect(emailAuthReturnPath('/app/artists/a-band')).toBe('/app/artists/a-band');
     expect(publicListenReturnPath('/app/artists/a-band')).toBe('/app/artists/a-band');
     expect(publicListenReturnPath('/app/shows/a-show?from=listen#save-show')).toBe('/app/shows/a-show?from=listen#save-show');
     expect(publicListenJoinPath('/app/artists/a-band')).toBe('/register?callbackUrl=%2Fapp%2Fartists%2Fa-band');
-    for (const path of ['//evil.example', 'https://evil.example', '/api/hype','/app/artists/a?auto=true','/app/shows/b?from=listen#save-show\n','/app/artists/%2e%2e','/app/artists/a/b','/app/shows/b?from=listen#checkout']) {
+    for (const path of ['//evil.example', 'https://evil.example', '/api/hype','/app/tracks/0xabc?auto=true','/app/tracks/0xabc#play','/app/artists/a?auto=true','/app/shows/b?from=listen#save-show\n','/app/artists/%2e%2e','/app/artists/a/b','/app/shows/b?from=listen#checkout']) {
       expect(publicListenReturnPath(path)).toBeUndefined();
+      expect(emailAuthReturnPath(path)).toBeUndefined();
       expect(publicListenJoinPath(path)).toBe('/register');
     }
   });

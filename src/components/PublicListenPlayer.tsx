@@ -3,13 +3,14 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useI18n } from '@/components/I18nProvider';
+import { PublicShareButton } from '@/components/PublicShareButton';
 import { publicListenJoinPath } from '@/lib/public-listen-paths';
 
 type Track = { hexId: string; title: string; artist: string; artistSlug: string; artwork: string | null };
 /** One native audio element, no src until a visitor deliberately presses Play.
  * No queue, autoplay or preloading; on ending, wait for another deliberate tap.
  * This is the direct public artist release, not a radio station. */
-export function PublicListenPlayer({ tracks }: { tracks: Track[] }) {
+export function PublicListenPlayer({ tracks, selectedHex }: { tracks: Track[]; selectedHex?: string }) {
   const { t } = useI18n();
   const audio = useRef<HTMLAudioElement>(null);
   const attempt = useRef(0);
@@ -35,7 +36,7 @@ export function PublicListenPlayer({ tracks }: { tracks: Track[] }) {
   return <>
     {!ready && <p role="status">{t('mmmMusic.loading', 'Loading…')}</p>}
     <ul className="public-listen-tracks" aria-busy={!ready}>
-      {tracks.map(track => <li key={track.hexId}>
+      {tracks.map(track => <li key={track.hexId} data-shared-track={track.hexId === selectedHex || undefined}>
         <button className="public-listen-play" type="button" disabled={!ready} onClick={() => play(track)} aria-label={(playing && selected?.hexId === track.hexId ? t('globalMediaPlayer.pause', 'Pause') : t('globalMediaPlayer.play', 'Play')) + ' ' + track.title + ' · ' + track.artist}>
           {track.artwork
             ? <img src={track.artwork} alt="" loading="lazy" width={52} height={52} />
@@ -46,6 +47,7 @@ export function PublicListenPlayer({ tracks }: { tracks: Track[] }) {
         <div className="public-listen-track-links">
           <Link className="public-listen-action" href={`/site/${track.artistSlug}`} prefetch={false}>{t('publicListen.artist', 'Artist page')}</Link>
           <Link className="public-listen-action" href={publicListenJoinPath('/app/artists/' + track.artistSlug)} prefetch={false}>{t('publicListen.joinHype', 'Join to HYPE & follow')}</Link>
+          <PublicShareButton path={'/listen-first?track=' + track.hexId} title={track.title} />
         </div>
       </li>)}
     </ul>

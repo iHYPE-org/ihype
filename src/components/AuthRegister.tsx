@@ -132,7 +132,7 @@ export function RegisterScreen({
   }
 
   async function sendSignupMagicLink() {
-    await postJson('/api/auth/magic-link', { email: email.trim(), callbackUrl: publicListenReturnPath(initialCallback) });
+    await postJson('/api/auth/magic-link', { email: email.trim(), callbackUrl: publicListenReturnPath(initialCallback) ?? WELCOME_PATH });
     setStep('magic-link-sent');
     setStatus(t('authRegister.magicLinkSentStatus', 'Account created. Check your inbox for a one-tap sign-in link.'));
     trackSignupFunnel('login_magic_link_sent', { role, method: 'email', step: 'register', variant: signupVariant });

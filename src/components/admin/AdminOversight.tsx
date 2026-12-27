@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { db } from '@/lib/db';
-import { countDistinctActiveUsers } from '@/lib/beta-metrics';
+import { getObservedEngagement } from '@/lib/admin-observed-engagement';
+import { parseOperatingCost } from '@/lib/admin-operating-cost';
+import { readRuntimeEnv } from '@/lib/runtime-env';
 import { demoUserEmails } from '@/lib/runtime-flags';
 import { readLiveness } from '@/lib/admin-routine-data';
 import { readValue } from '@/lib/read-list';
@@ -45,7 +47,7 @@ export async function AdminOversight({ health }: { health: Awaited<ReturnType<ty
   const content = exclude === undefined ? null : await Promise.all([
     readValue(db.user.count({ where: { id: { notIn: exclude } } })),
     readValue(db.user.count({ where: { id: { notIn: exclude }, createdAt: { gte: since7 } } })),
-    readValue(countDistinctActiveUsers(since7, exclude)),
+    readValue(getObservedEngagement(since7, now, exclude)),
     readValue(db.profile.count({ where: { type: 'ARTIST', verificationStatus: 'VERIFIED', ownerId: { notIn: exclude } } })),
     readValue(db.profile.count({ where: { type: 'VENUE', verificationStatus: 'VERIFIED', ownerId: { notIn: exclude } } })),
     readValue(db.advertiserAccount.count({ where: { userId: { notIn: exclude } } })),
@@ -60,7 +62,8 @@ export async function AdminOversight({ health }: { health: Awaited<ReturnType<ty
     readValue(db.ad.count({ where: { advertiserId: { notIn: exclude }, status: 'APPROVED', startsAt: { lte: now }, endsAt: { gt: now } } })),
     readValue(db.ad.count({ where: { advertiserId: { notIn: exclude }, settledAt: { gte: since30 }, settledChargedCents: null } })),
   ]);
-  const [totalUsers, signups7d, weeklyActiveUsers, artists, venues, advertisers, tracks, videos, bytes, bytes30, revenue, activeAds, unknownRevenue] = content ?? [null, null, null, null, null, null, null, null, null, null, null, null, null] as const;
+  const [totalUsers, signups7d, engagement, artists, venues, advertisers, tracks, videos, bytes, bytes30, revenue, activeAds, unknownRevenue] = content ?? [null, null, null, null, null, null, null, null, null, null, null, null, null] as const;
+  const verifiedCost = parseOperatingCost(readRuntimeEnv('IHYPE_VERIFIED_OPERATING_COST'), now);
   const payloadBytes = bytes === null ? null : bytes._sum.fileSizeBytes ?? 0;
   const recentBytes = bytes30 === null ? null : bytes30._sum.fileSizeBytes ?? 0;
 
@@ -105,7 +108,10 @@ export async function AdminOversight({ health }: { health: Awaited<ReturnType<ty
         {[
           ['Registered member records', count(totalUsers)],
           ['Signups in 7 days', count(signups7d)],
-          ['Members active in 7 days', count(weeklyActiveUsers)],
+          ['Observed active members (7 days)', count(engagement?.active ?? null)],
+          ['HYPE records / RSVPs (7 days)', `${count(engagement?.hypes ?? null)} / ${count(engagement?.rsvps ?? null)}`],
+          ['Qualified member-track / member-show records (7 days)', `${count(engagement?.tracks ?? null)} / ${count(engagement?.shows ?? null)}`],
+          ['Playback success', 'Unknown — no attempt/start/failure totals'],
           ['Verified artist profiles', count(artists)], ['Verified venue profiles', count(venues)],
           ['Advertiser accounts', count(advertisers)], ['Published tracks', count(tracks)],
           ['Published ready videos', count(videos)], ['Recorded active ad terms', count(activeAds)],
@@ -116,8 +122,15 @@ export async function AdminOversight({ health }: { health: Awaited<ReturnType<ty
           ['Projected additional track payload (60 days)', gb(forecastTrackBytes60d(recentBytes))],
         ].map(([label, value]) => <div className="admin-list-row" key={label}><span>{label}</span><strong>{value}</strong></div>)}
       </div>
-      <p className="meta">Counts exclude the configured demo accounts. Active members are those with a hype, RSVP or recorded listen. The track forecast projects the last 30 days of surviving uploads at a constant pace; it is not a vendor quota or bill. Ads use recorded settlements, not quoted budgets, ticket proceeds or a bank balance.</p>
-      <p role="status" className="meta"><strong>Vendor spending, quota headroom and 60-day funding risk: unverified.</strong> Billing, streaming minutes, egress, database usage and provider limits are not measured by these app records. Check the authorized nightly cost report before making a grant or upgrade decision.</p>
+      <p className="meta">Counts exclude configured demo accounts. Active members are distinct members with a HYPE, RSVP or latest qualifying track/show record in the window. Returning listeners count using latest completion. Surviving records may undercount activity; they are not play counts, all visitors, or exact historical MAU. The track forecast projects the last 30 days of surviving uploads at a constant pace; it is not a vendor quota or bill. Ads use recorded settlements, not quoted budgets, ticket proceeds or a bank balance.</p>
+      <h3>Operating costs</h3>
+      <div className="admin-list">
+        <div className="admin-list-row"><span>Verified prior-month actual operating cost</span><strong>{usd(verifiedCost?.amountCents ?? null)}</strong></div>
+        <div className="admin-list-row"><span>Verified same-month active member aggregate</span><strong>{count(verifiedCost?.activeMembers ?? null)}</strong></div>
+        <div className="admin-list-row"><span>Operating cost per verified active member</span><strong>{usd(verifiedCost?.costPerActiveCents ?? null)}</strong></div>
+      </div>
+      <p className="meta">{verifiedCost ? `Staff-verified actual USD costs and contemporaneous activity: ${verifiedCost.month}, verified ${verifiedCost.verifiedAt}. This is not the cost of all individual users or unauthenticated visitors.` : 'Unknown until verified closed-month actual costs and corresponding contemporaneous active aggregate are configured. No estimates.'}</p>
+      <p role="status" className="meta"><strong>{verifiedCost ? 'Vendor-by-vendor spending, quota headroom and 60-day funding risk: unverified.' : 'Vendor spending, quota headroom and 60-day funding risk: unverified.'}</strong> Billing by vendor, streaming minutes, egress, database usage and provider limits are not measured by these app records. Check the authorized nightly cost report before making a grant or upgrade decision.</p>
       <nav aria-label="Operations detail links" className="admin-export-row">
         <Link className="button small secondary" href="/admin/growth">Growth detail</Link>
         <Link className="button small secondary" href="/admin/finance">Finance detail</Link>

@@ -311,7 +311,7 @@ function Slide04Hype() {
       <Num>{t('walkthroughDeck.slide04Num', '01 / 06 · FAN')}</Num>
       <H size={64} style={{ marginTop: 18 }}>{t('walkthroughDeck.slide04Title', 'A fan hypes a track.')}</H>
       <Body style={{ fontSize: '1.3125rem', maxWidth: '58ch', marginTop: 22 }}>
-        {t('walkthroughDeck.slide04Body', "In Listen, play local or artist radio, or search for music. Expand the player for Up next, art, lyrics and available videos. HYPE signals demand for artists.")}
+        {t('walkthroughDeck.slide04Body', "In Listen, play local or artist radio, or search for music. Expand the player for Up next, art, lyrics and available videos. HYPE signals demand for artists. Discover highlights recent releases, nearby shows and followed artists with no automatic playback.")}
       </Body>
       <div style={{ marginTop: 40, display: 'flex', gap: 14, alignItems: 'center' }}>
         <HypeButton initialCount={1284} initiallyHyped={true} />
@@ -383,7 +383,7 @@ function Slide08Referral() {
       <Num>{t('walkthroughDeck.slide08NumSharing', '05 / 06 · SHARING')}</Num>
       <H size={64} style={{ marginTop: 18 }}>{t('walkthroughDeck.slide08TitleCredited', 'Sharing is credited.')}</H>
       <Body style={{ fontSize: '1.3125rem', maxWidth: '58ch', marginTop: 22 }}>
-        {t('walkthroughDeck.slide08BodyTracks', "In Me, share your personal HYPE link to invite someone to iHYPE. Eligible signup HYPE credit is capped daily; eligible ticket referrals may be recorded, never paid as commission. It is not a playlist or event link. Use Share on individual artist, venue or show pages for those links.")}
+        {t('walkthroughDeck.slide08BodyTracks', "In Me, share your personal HYPE link to invite someone to iHYPE. Eligible signup HYPE credit is capped daily; eligible ticket referrals may be recorded, never paid as commission. It is not a playlist or event link. Use Share on individual artist, venue or show pages for those links. Use Share in the player for eligible tracks.")}
       </Body>
       <div style={{ marginTop: 40, display: 'flex', gap: 16 }}>
         <StatTile value={t('walkthroughDeck.slide08StatCreditedValue', 'Credited')} label={t('walkthroughDeck.slide08StatCredited', "Eligible referrals and ticket sales")} color="var(--role-fan)" />

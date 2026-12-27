@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { applySessionCookie, canSeedSession, databaseUrl, seedPlayableStation, seedSessionCookie } from './fixtures/session';
@@ -12,7 +13,7 @@ test('nearby public city anchors expand Local, without disclosing coordinates', 
   const venue = await seedSessionCookie('e2e-local-scene-venue@ihype.test', { profiles: [{ type: 'VENUE', name: 'E2E Neighbor Venue', verified: true }] });
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
   try {
-    await prisma.profile.update({ where: { slug: seeded.artistSlug }, data: { city: 'South Portland', stateRegion: 'ME', country: 'US' } });
+    await prisma.profile.update({ where: { slug: seeded.artistSlug }, data: { city: 'South Portland', stateRegion: 'ME', country: 'US', verificationStatus: 'VERIFIED' } });
     await prisma.profile.update({ where: { id: venue.profiles[0].id }, data: { city: 'South Portland', stateRegion: 'ME', country: 'US', latitude: 43.63, longitude: -70.26, discoverable: true } });
     await prisma.artistMediaAsset.update({ where: { hexId: seeded.trackHexId }, data: { createdAt: new Date() } });
   } finally { await prisma.$disconnect(); }
@@ -375,7 +376,7 @@ test('instant local listening plays the actual queue and leaves existing playbac
     expect(artists).toHaveLength(2);
     for (const artist of artists) {
       const first = artist.slug === seeded.artistSlug;
-      await prisma.profile.update({ where: { id: artist.id }, data: { city, hypeCount: first ? 20 : 10 } });
+      await prisma.profile.update({ where: { id: artist.id }, data: { city, hypeCount: first ? 20 : 10, verificationStatus: 'VERIFIED' } });
       await prisma.artistMediaAsset.updateMany({ where: { profileId: artist.id }, data: { title: titles[first ? 0 : 1] } });
     }
     await prisma.profile.updateMany({ where: { ownerId: viewer.user.id, type: 'LISTENER' }, data: { city } });
@@ -493,5 +494,82 @@ test('Tonight’s shows shows only upcoming same-local-date eligible events, wit
       expect(requested.filter(path => /local-scene|\/api\/stations/.test(path))).toEqual([]);
     }
     expect(viewer.user.id).not.toBe(host.user.id);
+  } finally { await db.$disconnect(); }
+});
+
+
+test('Discover combines local and explicitly followed released music, nearby shows and private account-scoped follows in one pane', async ({ context, page }) => {
+  test.setTimeout(90_000);
+  const stamp = Date.now().toString(36);
+  const email = `e2e-personal-discovery-${stamp}@ihype.test`;
+  const first = await applySessionCookie(context, email);
+  const other = await seedSessionCookie(`e2e-personal-other-${stamp}@ihype.test`);
+  const labels = ['Local artist', 'Followed distant artist', 'Unrelated artist', 'Private held artist', 'Hidden followed artist', 'Unverified followed artist', 'Nearby venue'];
+  const owners = await Promise.all(labels.map((name, i) => seedSessionCookie(`e2e-personal-${stamp}-${i}@ihype.test`, { profiles: [{ type: i === 6 ? 'VENUE' : 'ARTIST', name: `${name} ${stamp}`, verified: i !== 5 }] })));
+  const ids = owners.map(owner => owner.profiles[0].id);
+  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+  const city = `Personal Scratch ${stamp}`;
+  const hex = (tag: string) => '0x' + createHash('sha256').update(`personal-${stamp}-${tag}`).digest('hex').slice(0,32);
+  const now = Date.now();
+  const scratch = readFileSync('public/audio/samples/signal-chime.wav');
+  const makeMedia = (index: number, title: string, more: { isPublished?: boolean; publishAt?: Date; mimeType?: string; fileDataBase64?: string | null } = {}) => ({
+    hexId: hex(title), profileId: ids[index], title: `${title} ${stamp}`, isPublished: true, createdAt: new Date(now - index*1000), originalFileName: 'signal-chime.wav', mimeType: 'audio/wav', fileSizeBytes: scratch.length, fileDataBase64: scratch.toString('base64'), ...more,
+  });
+  try {
+    for (const [i,id] of ids.entries()) await db.profile.update({ where: { id }, data: { discoverable: i !== 4, city: [0,3,6].includes(i) ? city : `Distant ${stamp}`, stateRegion: 'ME', country: 'US' } });
+    await db.follow.createMany({ data: [1,4,5].map(i => ({ followerId: first.user.id, followeeProfileId: ids[i] })) });
+    await db.follow.create({ data: { followerId: other.user.id, followeeProfileId: ids[2] } });
+    await db.artistMediaAsset.createMany({ data: [
+      makeMedia(0,'Local release'), makeMedia(1,'Followed release'), makeMedia(2,'Other-account release'),
+      makeMedia(3,'Held audio',{isPublished:false}), makeMedia(4,'Hidden followed audio'), makeMedia(5,'Unverified followed audio'),
+      makeMedia(1,'Future followed audio',{publishAt:new Date(now+86400000)}), makeMedia(1,'Followed video',{mimeType:'video/mp4'}), makeMedia(1,'No stored audio',{fileDataBase64:null}),
+    ] });
+    await db.show.create({ data: { slug:`personal-show-${stamp}`,title:`Nearby show ${stamp}`,creatorId:owners[6].user.id,venueProfileId:ids[6],startsAt:new Date(now+3600_000), status:'SCHEDULED', moderationStatus:'APPROVED', isTicketed:false, timeZone:'America/New_York', tags:[] } });
+    await context.addInitScript((accountId) => { localStorage.setItem('ihype_cookie_consent','accepted'); localStorage.setItem('ihype-accessibility-settings', JSON.stringify({textScale:1.4})); if (!localStorage.getItem(`ihype-global-media-player:${accountId}`)) localStorage.setItem(`ihype-global-media-player:${accountId}`,JSON.stringify({repeatMode:'one',isAutoplay:false})); },first.user.id);
+    await page.setExtraHTTPHeaders({'cf-ipcity':city,'cf-region-code':'ME','cf-ipcountry':'US'});
+    const scene = page.getByRole('region',{name:'Your local scene'});
+    for(const width of [320,393]) {
+      await page.setViewportSize({width,height:600});
+      const requests:string[]=[];
+      const record=(request:import('@playwright/test').Request)=>{if(request.resourceType()==='fetch')requests.push(new URL(request.url()).pathname);};
+      page.on('request',record);
+      await page.goto('/app/music/discover');
+      const releases=scene.getByRole('region',{name:'New releases'});
+      await expect(releases.getByText(`Local release ${stamp}`,{exact:true})).toBeVisible();
+      await expect(releases.getByText(`Followed release ${stamp}`,{exact:true})).toBeVisible();
+      await expect(scene.getByRole('region',{name:'Followed artists'}).getByText(`Followed distant artist ${stamp}`,{exact:true})).toBeVisible();
+      await expect(scene.getByRole('link',{name:new RegExp(`Nearby show ${stamp}`)})).toHaveAttribute('href',`/app/shows/personal-show-${stamp}`);
+      for(const title of ['Other-account release','Held audio','Hidden followed audio','Unverified followed audio','Future followed audio','Followed video','No stored audio']) await expect(scene.getByText(`${title} ${stamp}`,{exact:true})).toHaveCount(0);
+      await expect(scene.getByText(`Hidden followed artist ${stamp}`,{exact:true})).toHaveCount(0);
+      await expect(scene.getByText(`Unverified followed artist ${stamp}`,{exact:true})).toHaveCount(0);
+      const play=releases.getByRole('button',{name:`Play Followed release ${stamp}`});
+      if(width===320){
+        await expect(page.locator('.mmm-mini:visible')).toHaveCount(0);
+        const rect=(await play.boundingBox())!;expect(rect.height).toBeGreaterThanOrEqual(44);expect(rect.width).toBeGreaterThanOrEqual(44);
+        const started=performance.now();const request=page.waitForResponse(r=>new URL(r.url()).pathname===`/api/public-media/${hex('Followed release')}`);
+        await play.click();expect((await request).ok()).toBe(true);
+        const audio=page.locator('audio').first();await expect.poll(()=>audio.evaluate(a=>!(a as HTMLAudioElement).paused && (a as HTMLAudioElement).readyState>=2)).toBe(true);
+        console.log(`[personalized-discover] ${width}px one-tap decoded release ${Math.round(performance.now()-started)}ms`);
+        await expect(page.locator('.mmm-mini-title:visible')).toHaveText(`Followed release ${stamp}`);
+        await expect(page).toHaveURL(/\/app\/music\/discover$/);
+      }
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      expect(requests.filter(path=>/local-scene|follow\/library/.test(path))).toEqual([]);
+      expect(requests.filter(path=>path.includes('public-media')).length).toBeLessThanOrEqual(1);
+      page.off('request',record);
+    }
+    await page.setExtraHTTPHeaders({});
+    await page.goto('/app/music/discover');
+    await expect(scene.getByText(/Local area unavailable/)).toBeVisible();
+    await expect(scene.getByRole('region',{name:'Followed artists'}).getByText(`Followed distant artist ${stamp}`,{exact:true})).toBeVisible();
+    await expect(scene.getByText(`Followed release ${stamp}`,{exact:true})).toBeVisible();
+    await expect(scene.getByText(`Local release ${stamp}`,{exact:true})).toHaveCount(0);
+    await applySessionCookie(context,other.user.email);
+    await page.goto('/app/music/discover');
+    await expect(scene.getByText(`Other-account release ${stamp}`,{exact:true})).toBeVisible();
+    await expect(scene.getByRole('region',{name:'Followed artists'}).getByText(`Unrelated artist ${stamp}`,{exact:true})).toBeVisible();
+    await expect(scene.getByText(`Followed release ${stamp}`,{exact:true})).toHaveCount(0);
+    await expect(scene.getByText(`Followed distant artist ${stamp}`,{exact:true})).toHaveCount(0);
+    await expect(page.locator('.mmm-mini:visible')).toHaveCount(0);
   } finally { await db.$disconnect(); }
 });

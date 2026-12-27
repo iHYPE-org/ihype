@@ -12,6 +12,7 @@ import {
   type ReactNode
 } from 'react';
 import Image from 'next/image';
+import { PlayerPublicShare } from '@/components/PlayerPublicShare';
 import { useSession } from 'next-auth/react';
 import dynamic from 'next/dynamic';
 import { usePlayerKeyboard } from '@/lib/usePlayerKeyboard';
@@ -1100,7 +1101,6 @@ export function SitePlayerDock() {
   } = useMediaPlayer();
 
   const [panel, setPanel] = useState<DockPanel>(null);
-  const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const dockTouchStart = useRef<{ x: number; y: number } | null>(null);
 
@@ -1113,20 +1113,6 @@ export function SitePlayerDock() {
 
   function togglePanel(p: DockPanel) {
     setPanel(prev => prev === p ? null : p);
-  }
-
-  async function shareCurrentTrack() {
-    if (!currentTrack || isAdvertisingTrack(currentTrack)) return;
-    const url = currentTrack.shareUrl
-      ? (currentTrack.shareUrl.startsWith('http') ? currentTrack.shareUrl : window.location.origin + currentTrack.shareUrl)
-      : currentTrack.artistProfileSlug
-        ? `${window.location.origin}/artists/${currentTrack.artistProfileSlug}`
-        : window.location.href;
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch { /* clipboard denied */ }
   }
 
   // Playback is an authenticated app feature. Keeping the provider mounted
@@ -1208,9 +1194,7 @@ export function SitePlayerDock() {
               aria-label={t('globalMediaPlayer.sleepTimer', 'Sleep timer')} title={sleepMinutes ? `${t('globalMediaPlayer.sleepIn', 'Sleep in')} ${sleepRemainingSeconds !== null ? fmtSleep(sleepRemainingSeconds) : '—'} — ${t('globalMediaPlayer.clickToCancel', 'click to cancel')}` : t('globalMediaPlayer.sleepTimer', 'Sleep timer')} type="button">
               {sleepMinutes !== null && sleepRemainingSeconds !== null ? fmtSleep(sleepRemainingSeconds) : '☾'}
             </button>
-            {!isAdvertisingTrack(currentTrack) && <button className="site-dock-tool" data-on={toolOn(copied)} onClick={shareCurrentTrack} aria-label={t('globalMediaPlayer.shareTrack', 'Share track')} title={t('globalMediaPlayer.copyTrackLink', 'Copy track link')} type="button">
-              {copied ? '✓' : '⬆'}
-            </button>}
+            {!isAdvertisingTrack(currentTrack) && <PlayerPublicShare key={currentTrack.mediaId} mediaId={currentTrack.mediaId} title={currentTrack.title} />}
             <button className="site-dock-tool" data-on={toolOn(panel !== null)} onClick={() => togglePanel('queue')} aria-expanded={panel !== null} aria-label={t('globalMediaPlayer.toggleQueue', 'Toggle queue')} title={t('globalMediaPlayer.queueAndHistory', 'Queue & history')} type="button">
               ≡
               {upcomingTracks.length > 0 && <span className="site-dock-tool-badge site-dock-tool-count">{upcomingTracks.length}</span>}

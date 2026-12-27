@@ -7,15 +7,18 @@ import './public-share-button.css';
 
 /** Visitor-facing sharing is deliberately distinct from the optional
  * promoter/referral tools. Only published public targets reach this control. */
-export function PublicShareButton({ path, title }: { path: string | null; title: string }) {
+export function PublicShareButton({ path, title, actionLabel, copyLabel }: { path: string | null; title: string; actionLabel?: string; copyLabel?: string }) {
   const { t } = useI18n();
   const [feedback, setFeedback] = useState<{ path: string; kind: 'shared' | 'copied' | 'copy'; url?: string } | null>(null);
   const timeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyField = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (feedback?.path === path && feedback.kind === 'copy') copyField.current?.focus(); }, [feedback, path]);
   useEffect(() => {
     return () => { if (timeout.current) clearTimeout(timeout.current); };
   }, []);
   if (!canUsePublicSharePath(path)) return null;
-  const label = t('shareButton.defaultLabel', 'Share');
+  const label = actionLabel ?? t('shareButton.defaultLabel', 'Share');
+  const copyPrompt = copyLabel ?? t('shareButton.copyLinkPrompt', 'Copy this link');
   const visible = feedback?.path === path ? feedback : null;
   const done = visible?.kind === 'shared' || visible?.kind === 'copied';
 
@@ -41,8 +44,8 @@ export function PublicShareButton({ path, title }: { path: string | null; title:
       </button>
       {done && <span className="sr-only" role="status">{visible?.kind === 'copied' ? t('siteBuilder.linkCopied', 'Website link copied.') : t('shareButton.sharedLabel', 'Shared')}</span>}
       {visible?.kind === 'copy' && <>
-        <span className="sr-only" role="status">{t('shareButton.copyLinkPrompt', 'Copy this link')}</span>
-        <input className="public-share-copy" aria-label={t('shareButton.copyLinkPrompt', 'Copy this link')} readOnly value={visible.url} onFocus={event => event.currentTarget.select()} />
+        <span className="sr-only" role="status">{copyPrompt}</span>
+        <input ref={copyField} className="public-share-copy" aria-label={copyPrompt} readOnly value={visible.url} onFocus={event => event.currentTarget.select()} />
       </>}
     </span>
   );

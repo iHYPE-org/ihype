@@ -1,6 +1,6 @@
 /** Only the existing, explicitly public page family. Never include referral,
  * checkout, owner or private media URLs, even if a caller passes one. */
-const PUBLIC_PATH = /^(?:\/(?:register)?|\/site\/[a-z0-9_-]+(?:#(?:release|track-0x[a-f0-9]+))?|\/shows\/[a-z0-9_-]+)$/i;
+const PUBLIC_PATH = /^(?:\/(?:register)?|\/site\/[a-z0-9_-]+(?:#(?:release|track-0x[a-f0-9]+))?|\/shows\/[a-z0-9_-]+|\/listen-first\?track=0x[a-f0-9]{1,128})$/i;
 
 export function publicShareUrl(path: string | null, origin: string): string | null {
   if (!path || !PUBLIC_PATH.test(path)) return null;

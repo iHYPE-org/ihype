@@ -29,3 +29,16 @@
 
 .local-scene-feed > .local-scene-actions > .local-scene-listen { flex: 1 1 10.5rem; width: auto; }
 .local-scene-action[aria-pressed=true] { border-color: var(--accent-text); font-weight: 700; }
+
+.local-scene-card .profile-release-play { min-height: 48px; min-width: 48px; align-self: stretch; }
+
+/* Main personalized shelves use compact readable rows rather than tall
+   cards. Secondary local discovery keeps its existing artwork grid. */
+.local-scene-card-copy { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.local-scene-grid[data-compact=true] { grid-template-columns: minmax(0, 1fr); }
+.local-scene-grid[data-compact=true] .local-scene-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.local-scene-grid[data-compact=true] .local-scene-card[data-playable=true] { grid-template-columns: minmax(0, 1fr) 48px; }
+.local-scene-grid[data-compact=true] .local-scene-card-link { grid-template-columns: 48px minmax(0, 1fr); min-height: 48px; align-items: center; gap: 8px; }
+.local-scene-grid[data-compact=true] .local-scene-card-link img, .local-scene-grid[data-compact=true] .local-scene-initial { width: 48px; height: 48px; aspect-ratio: 1; }
+.local-scene-grid[data-compact=true] .hype-cta { grid-column: 1 / -1; }
+.local-scene-grid[data-compact=true] .profile-release-play { align-self: center; }
