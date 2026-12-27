@@ -354,8 +354,16 @@ test('Welcome opens the real owned first tasks without a second guide overlay', 
   // A deliberate private draft, never publish, send, or issue tickets.
   const title = `Welcome first draft ${stamp}`;
   await page.locator('#event-title:visible').fill(title);
-  await page.locator('#event-date:visible').fill(new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10));
+  const localDate = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+  await page.locator('#event-date:visible').fill(localDate);
   await page.locator('#event-time:visible').fill('19:00');
+  await page.locator('#event-zone:visible').fill('America/New_York');
+  const next = page.getByRole('button', { name: /Continue/ }).first();
+  // Reliability now requires the organiser to confirm the actual venue clock.
+  // The Welcome task must exercise that same explicit consent, not bypass it.
+  await expect(next).toBeDisabled();
+  await page.locator('#event-zone-confirmed:visible').check();
+  await expect(next).toBeEnabled();
   const save = page.getByRole('button', { name: 'Save as draft' });
   for (let step = 0; step < 5 && !(await save.count()); step++) await page.getByRole('button', { name: /Continue/ }).first().click();
   const posted = page.waitForResponse(r => new URL(r.url()).pathname === '/api/shows' && r.request().method() === 'POST');
@@ -363,8 +371,10 @@ test('Welcome opens the real owned first tasks without a second guide overlay', 
   expect((await posted).ok()).toBe(true);
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
   try {
-    const draft = await db.show.findFirst({ where: { creatorId: member.user.id, title }, select: { status: true, venueProfileId: true, isTicketed: true } });
-    expect(draft).toEqual({ status: 'DRAFT', venueProfileId: venue.id, isTicketed: false });
+    const draft = await db.show.findFirstOrThrow({ where: { creatorId: member.user.id, title }, select: { status: true, venueProfileId: true, isTicketed: true, startsAt: true, timeZone: true } });
+    expect(draft).toMatchObject({ status: 'DRAFT', venueProfileId: venue.id, isTicketed: false, timeZone: 'America/New_York' });
+    expect(new Intl.DateTimeFormat('en-CA', { timeZone: draft.timeZone!, year: 'numeric', month: '2-digit', day: '2-digit' }).format(draft.startsAt)).toBe(localDate);
+    expect(new Intl.DateTimeFormat('en-GB', { timeZone: draft.timeZone!, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(draft.startsAt)).toBe('19:00');
   } finally { await db.$disconnect(); }
   await page.goto('/welcome');
   await page.getByRole('link', { name: 'Getting started', exact: true }).click();
