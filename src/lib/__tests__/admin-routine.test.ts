@@ -222,7 +222,8 @@ describe('buildRoutineBoard', () => {
     const by = (key: string) => board.automated.find((j) => j.aliveKey === key)?.liveness;
     expect(by('show-payouts')).toEqual({ kind: 'ran', at: 1 });
     expect(by('ad-settlement')).toEqual({ kind: 'stale' });
-    expect(by('digest')).toEqual({ kind: 'unknown' });
+    expect(by('digest')).toBeUndefined();
+    expect(board.automated.some(j => j.path === '/api/cron?job=digest')).toBe(false);
     // Untracked jobs carry null, never a fabricated state.
     expect(board.automated.find((j) => j.path === '/api/cron/daily-ops')?.liveness).toBeNull();
   });

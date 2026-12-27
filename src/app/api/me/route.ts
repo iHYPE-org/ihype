@@ -17,7 +17,7 @@ export async function GET() {
       emailVerified: true, stripeCustomerId: true,
       notificationPreference: {
         select: {
-          newShows: true, milestones: true, weeklyDigest: true,
+          newShows: true, milestones: true, weeklyDigest: true, followerEmail: true,
           crateUploads: true, bookingRequests: true,
         },
       },
@@ -77,7 +77,7 @@ export async function PATCH(req: Request) {
     locale?: string;
     discoverable?: boolean;
     notificationPreference?: {
-      newShows: boolean; milestones: boolean; weeklyDigest: boolean;
+      newShows: boolean; milestones: boolean; weeklyDigest?: boolean; followerEmail?: boolean;
       crateUploads?: boolean; bookingRequests?: boolean;
     };
   };
@@ -120,7 +120,7 @@ export async function PATCH(req: Request) {
   }
 
   if (body.notificationPreference) {
-    const { newShows, milestones, weeklyDigest, crateUploads, bookingRequests } = body.notificationPreference;
+    const { newShows, milestones, weeklyDigest, followerEmail, crateUploads, bookingRequests } = body.notificationPreference;
     /* `journalPosts` is deliberately neither read nor written: its row is gone
        and nothing sends against it, so a stored value stays exactly as the
        member last left it and a new row takes the column's default. */
@@ -128,10 +128,12 @@ export async function PATCH(req: Request) {
       where: { userId: session.user.id },
       create: {
         userId: session.user.id, newShows, milestones, weeklyDigest,
+        ...(typeof followerEmail === 'boolean' && { followerEmail }),
         crateUploads: crateUploads ?? true, bookingRequests: bookingRequests ?? true,
       },
       update: {
         newShows, milestones, weeklyDigest,
+        ...(typeof followerEmail === 'boolean' && { followerEmail }),
         ...(crateUploads !== undefined && { crateUploads }),
         ...(bookingRequests !== undefined && { bookingRequests }),
       },

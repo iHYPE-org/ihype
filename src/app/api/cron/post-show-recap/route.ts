@@ -2,9 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { isCronRequestAuthorized } from '@/lib/cron-auth';
 import { db } from '@/lib/db';
 import { sendPushToAllDevices } from '@/lib/notify';
-import { sendOperationalEmail } from '@/lib/mailer';
 import { log } from '@/lib/logger';
-import { escapeHtml } from '@/lib/html-escape';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +17,6 @@ type RecapTask = {
   notificationBody: string;
   link: string;
   push: { title: string; body: string; url: string };
-  email?: { to: string; subject: string; text: string; html: string };
 };
 
 // The dedup key embeds show + user, so matching on `type` alone is exact.
@@ -44,9 +41,6 @@ async function deliver(tasks: RecapTask[]): Promise<number> {
     await Promise.allSettled(
       chunk.map(async (task) => {
         await sendPushToAllDevices(task.userId, task.push).catch(() => {});
-        if (task.email) {
-          await sendOperationalEmail(task.email, 'post-show-recap');
-        }
       })
     );
     await db.notification.createMany({
@@ -75,14 +69,12 @@ export async function GET(request: NextRequest) {
         startsAt: { gte: endedAfter, lte: endedBefore },
       },
       include: {
-        rsvps: { include: { user: { select: { id: true, email: true, emailBounced: true } } } },
+        rsvps: { include: { user: { select: { id: true } } } },
         venueProfile: { select: { name: true } },
       },
     });
 
     const tasks: RecapTask[] = shows.flatMap((show) => {
-      const venueName = show.venueProfile?.name ?? 'Unknown venue';
-
       return show.rsvps.map((rsvp): RecapTask => ({
         userId: rsvp.userId,
         dedupKey: `post-show:${show.id}:${rsvp.userId}`,
@@ -93,18 +85,6 @@ export async function GET(request: NextRequest) {
           body: 'Leave a hype or check the setlist',
           url: `/shows/${show.slug}`,
         },
-        email: rsvp.user.email && !rsvp.user.emailBounced
-          ? {
-              to: rsvp.user.email,
-              subject: `How was ${show.title}?`,
-              text: `Hope you had a great time at ${show.title} @ ${venueName}! Leave a hype or check the setlist.\n\nhttps://ihype.org/shows/${show.slug}`,
-              /* A title and a venue name are member-typed; escaped in the HTML part so
-                 neither can carry markup into mail sent from iHYPE's own
-                 sender (row 513). "Tip the artist" is gone: nothing here
-                 takes a tip. */
-              html: `<p>Hope you had a great time at <strong>${escapeHtml(show.title)}</strong> @ ${escapeHtml(venueName)}!</p><p>Leave a hype or check the setlist.</p><p><a href="https://ihype.org/shows/${encodeURIComponent(show.slug)}">View on iHYPE →</a></p>`,
-            }
-          : undefined,
       }));
     });
 
