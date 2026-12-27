@@ -13,11 +13,12 @@ import { isVenueMerchantMode } from '@/lib/settlement-mode';
  * proof the $400 order was paid. The same shape with `metadata.adId` flipped
  * a campaign to APPROVED for fifty cents.
  *
- * Three rules, all pure so they are tested:
+ * Four rules, all pure so they are tested:
  *   1. the event's `account` must be the account the ORDER settles on —
  *      the venue's for VENUE_DIRECT, none at all for DESTINATION/PLATFORM;
  *   2. the amount Stripe reports must be at least what the order charges;
- *   3. an ad-campaign event must come from the platform account, never a
+ *   3. currency must be USD, matching the checkout prices;
+ *   4. an ad-campaign event must come from the platform account, never a
  *      connected one, and hold at least the campaign's budget.
  */
 
@@ -43,6 +44,13 @@ export function ticketOrderMatchesEvent(
  * `amount` or `amount_received` on an intent). A null amount is a session
  * Stripe reports without totals; refuse rather than assume.
  */
+// Ticket and ad checkout creation in stripe.ts prices all amounts in USD.
+// Without a currency check, the same numeric amount in a different currency
+// is not proof the order was paid. Missing currency fails closed.
+export function isUsdCurrency(currency: string | null | undefined): boolean {
+  return currency === 'usd';
+}
+
 export function amountCoversOrder(amount: number | null | undefined, totalChargeCents: number): boolean {
   return typeof amount === 'number' && Number.isFinite(amount) && amount >= totalChargeCents;
 }
