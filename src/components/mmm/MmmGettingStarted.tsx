@@ -8,6 +8,7 @@ import { createPortal } from 'react-dom';
 import { useI18n } from '@/components/I18nProvider';
 import {
   GUIDE_OPEN_PARAM,
+  WELCOME_TASK_PARAM,
   guideSeenKey,
   guideHiddenKey,
   guideProgress,
@@ -79,7 +80,7 @@ function stepCopy(t: T, step: GuideStep): { title: string; body: string } {
     };
     case 'fan-listen': return {
       title: t('gettingStarted.fanListenTitle', 'Find music'),
-      body: t('gettingStarted.fanListenBody', "In Listen, play local music, start Artist radio or search and open your library. Tap the player for artwork, lyrics and Up next. Radio ads are labeled. Saved queues belong to your account; restored playback stays paused. Data-saving is in Me → Settings."),
+      body: t('gettingStarted.fanListenBody', "In Listen, play local music, start Artist radio or search and open your library. Tap the player for artwork, lyrics and Up next. Radio ads are labeled. Saved queues belong to your account; restored playback stays paused. Data-saving is in Me → Settings. Discover highlights recent releases, nearby shows and followed artists with no automatic playback."),
     };
     case 'fan-map': return {
       title: t('gettingStarted.fanMapTitle', 'Find shows near you'),
@@ -87,7 +88,7 @@ function stepCopy(t: T, step: GuideStep): { title: string; body: string } {
     };
     case 'fan-hype': return {
       title: t('gettingStarted.fanHypeTitle', 'HYPE the artists you back'),
-      body: t('gettingStarted.fanHypeBody', 'HYPE artists you support so venues can see demand, or ask a venue to book an act. Artist, venue and show share links point to that content.'),
+      body: t('gettingStarted.fanHypeBody', 'HYPE artists you support so venues can see demand, or ask a venue to book an act. Artist, venue and show share links point to that content. Use Share in the player for eligible tracks.'),
     };
     case 'fan-share': return {
       title: t('gettingStarted.fanShareTitle', 'Invite friends with your HYPE link'),
@@ -162,6 +163,7 @@ export function MmmGettingStarted({ suspended = false }: { suspended?: boolean }
   const pathname = usePathname();
   const router = useRouter();
   const forced = searchParams.get(GUIDE_OPEN_PARAM) === '1';
+  const fromWelcome = searchParams.get(WELCOME_TASK_PARAM) === '1';
 
   const [open, setOpen] = useState(false);
   const [guides, setGuides] = useState<NamedGuide[]>([]);
@@ -184,6 +186,7 @@ export function MmmGettingStarted({ suspended = false }: { suspended?: boolean }
     const seenKey = guideSeenKey(userId);
     const hidden = readStorage('local', guideHiddenKey(userId)) === '1';
     if (!forced) {
+      if (fromWelcome) { writeStorage('session', seenKey, '1'); return; }
       if (hidden || readStorage('session', seenKey) === '1') return;
       // An automated browser is not a new member. Every browser spec and both
       // layout instruments (measure:layout, the tap census) start as a fresh
@@ -215,7 +218,7 @@ export function MmmGettingStarted({ suspended = false }: { suspended?: boolean }
         else writeStorage('session', seenKey, null);
       });
     return () => { cancelled = true; };
-  }, [userId, forced]);
+  }, [userId, forced, fromWelcome]);
 
   // Seen means actually presented, not merely fetched while another
   // modal was on screen. Preserve per-account dismissal.

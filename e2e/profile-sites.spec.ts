@@ -1018,14 +1018,59 @@ test('visitor deliberately plays a cleared public track, then joins to choose HY
     const range = await guest.request.get(strictTrack(liveHex), { headers: { Range: 'bytes=0-15' } });
     expect(range.status()).toBe(206);
     expect(range.headers()['content-range']).toBe('bytes 0-15/' + bytes.length);
+    // The exact public share target is a read-only eligibility result. No
+    // owner contact, raw source, referral code or private metadata leaves it.
+    const shareEndpoint = (hex: string) => '/api/media/' + hex + '/public-share';
+    expect((await guest.request.get(shareEndpoint(liveHex))).status()).toBe(401);
+    const eligible = await context.request.get(shareEndpoint(liveHex));
+    expect(eligible.status()).toBe(200);
+    expect(eligible.headers()['cache-control']).toContain('no-store');
+    expect(await eligible.json()).toEqual({ path: '/listen-first?track=' + liveHex });
+    for (const hex of [heldHex, futureHex, unverifiedHex, pureHex('unknown')]) {
+      expect(await (await context.request.get(shareEndpoint(hex))).json()).toEqual({ path: null });
+    }
     await page.goto('/listen-first?track=' + liveHex);
     await expect(page.locator('.public-listen-tracks li').first()).toContainText(trackTitle);
-    await expect(page.locator('.public-listen-player audio')).not.toHaveAttribute('src', /.+/);
+    const share = track.getByRole('button', { name: 'Share', exact: true });
+    const sharedUrl = new URL('/listen-first?track=' + liveHex, base).href;
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'share', { configurable: true, value: async (data: ShareData) => Reflect.set(window, '__qaListenShare', data) });
+    });
+    await share.click();
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, '__qaListenShare'))).toEqual({ title: trackTitle, url: sharedUrl });
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (value: string) => Reflect.set(window, '__qaListenCopy', value) } });
+    });
+    await share.click();
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, '__qaListenCopy'))).toBe(sharedUrl);
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => { throw new Error('denied'); } } }));
+    await share.click();
+    const manual = track.getByRole('textbox', { name: 'Copy this link' });
+    await expect(manual).toHaveValue(sharedUrl);
+    await expect(manual).toBeFocused();
+    const mediaRequestsBeforeShareOpen = mediaRequests.length;
+    await page.goto(sharedUrl);
+    await expect(page).toHaveURL(sharedUrl);
+    await expect(page.getByRole('link', { name: 'Join free', exact: true })).toHaveAttribute('href', '/register?callbackUrl=' + encodeURIComponent('/app/tracks/' + liveHex));
+    await expect(page.locator('.public-listen-tracks li').first()).toHaveAttribute('data-shared-track', 'true');
+    // The streaming RSC document briefly contains the hidden staging tree
+    // as well as the target. Wait for one real player, not a first() shortcut.
+    const recipientAudio = page.locator('.public-listen-player audio');
+    await expect(recipientAudio).toHaveCount(1);
+    await expect(recipientAudio).not.toHaveAttribute('src', /.+/);
+    expect(await recipientAudio.evaluate(el => (el as HTMLAudioElement).paused)).toBe(true);
+    expect(mediaRequests).toHaveLength(mediaRequestsBeforeShareOpen);
     await page.setViewportSize({ width: 320, height: 600 });
-    await page.evaluate(() => document.documentElement.style.fontSize = '125%');
+    await page.evaluate(() => document.documentElement.style.fontSize = '140%');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
     await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
     await page.setViewportSize({ width: 393, height: 600 });
+    const recipientMember = await context.newPage();
+    await recipientMember.goto(sharedUrl);
+    await expect(recipientMember).toHaveURL(new RegExp('/app/tracks/' + liveHex + '$'));
+    await expect(recipientMember.getByRole('heading', { name: trackTitle, level: 1 })).toBeVisible();
+    await recipientMember.close();
     const cdp = await guest.newCDPSession(page);
     await cdp.send('WebAuthn.enable');
     const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: {
@@ -1036,9 +1081,13 @@ test('visitor deliberately plays a cleared public track, then joins to choose HY
       const artistDestination = '/app/artists/' + artist.slug;
       await expect(joinLink).toHaveAttribute('href', '/register?callbackUrl=' + encodeURIComponent(artistDestination));
       await joinLink.click();
-      // Next Link starts a client transition; clicking is not proof that the
-      // URL has committed. Wait for the exact actual read-only destination.
+      // Preserve the actual artist join route from reliability, then repeat
+      // the shared-track recipient flow without creating an extra account.
       await expect(page).toHaveURL(url => url.pathname === '/register' && url.searchParams.get('callbackUrl') === artistDestination);
+      await page.goto(sharedUrl);
+      const trackDestination = '/app/tracks/' + liveHex;
+      await page.getByRole('link', { name: 'Join free', exact: true }).click();
+      await expect(page).toHaveURL(url => url.pathname === '/register' && url.searchParams.get('callbackUrl') === trackDestination);
       await page.getByRole('button', { name: /^Passkey/ }).click();
       await page.getByRole('checkbox', { name: /13 years/ }).check();
       await expect(page.locator('input[name="cf-turnstile-response"]')).toHaveValue(/.+/, { timeout: 25_000 });
@@ -1049,7 +1098,7 @@ test('visitor deliberately plays a cleared public track, then joins to choose HY
       expect(registration.ok()).toBe(true);
       const newId: string = (await registration.json()).id;
       expect((await verified).ok()).toBe(true);
-      await expect(page).toHaveURL(new RegExp('/app/artists/' + artist.slug + '$'), { timeout: 20_000 });
+      await expect(page).toHaveURL(new RegExp('/app/tracks/' + liveHex + '$'), { timeout: 20_000 });
       expect((await (await page.request.get('/api/auth/session')).json()).user.id).toBe(newId);
       expect(await db.profileHypeEvent.count({ where: { userId: newId } })).toBe(0);
       expect(await db.follow.count({ where: { followerId: newId } })).toBe(0);

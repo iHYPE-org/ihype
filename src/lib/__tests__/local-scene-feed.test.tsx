@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   shows: vi.fn(),
   releases: vi.fn(),
   profiles: vi.fn(),
+  follows: vi.fn(),
   resolveArea: vi.fn(),
   currentTrack: null as { id: string } | null,
   sessionStatus: 'authenticated',
@@ -17,13 +18,14 @@ vi.mock('@/lib/db', () => ({
     show: { findMany: state.shows },
     artistMediaAsset: { findMany: state.releases },
     profile: { findMany: state.profiles },
+    follow: { findMany: state.follows },
   },
 }));
 vi.mock('@/lib/local-scene', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/local-scene')>(),
   resolveLocalSceneArea: state.resolveArea,
 }));
-vi.mock('@/lib/runtime-flags', () => ({ getDemoCreatorExclusion: () => ({}), getDemoOwnerExclusion: () => ({}) }));
+vi.mock('@/lib/runtime-flags', () => ({ getDemoCreatorExclusion: () => ({}), getDemoOwnerExclusion: () => ({}), shouldHideDemoContent: () => false, demoUserEmails: [], isDemoUser: () => false }));
 vi.mock('@/lib/logger', () => ({ log: { warn: vi.fn() } }));
 vi.mock('@/components/I18nProvider', () => ({ useI18n: () => ({ locale: 'en', t: (_key: string, fallback: string) => fallback }) }));
 vi.mock('next-auth/react', () => ({ useSession: () => ({ data: { user: { id: 'scratch-viewer' } }, status: state.sessionStatus }) }));
@@ -49,6 +51,7 @@ describe('local scene outcomes', () => {
     state.shows.mockReset().mockResolvedValue([]);
     state.releases.mockReset().mockResolvedValue([]);
     state.profiles.mockReset().mockResolvedValue([]);
+    state.follows.mockReset().mockResolvedValue([]);
   });
 
   it('renders deliberate wider choices for a successfully read, genuinely empty area', async () => {
@@ -100,7 +103,7 @@ describe('local scene outcomes', () => {
   it('keeps actual local content first, the existing map link, and playable release query eligibility', async () => {
     state.profiles.mockResolvedValueOnce([{
       id: 'artist', name: 'Nearby act', slug: 'nearby-act', city: 'Scratch City',
-      avatarImage: null, heroImage: null, hypeCount: 2,
+      avatarImage: null, heroImage: null, hypeCount: 2, type: 'ARTIST', discoverable: true, verificationStatus: 'VERIFIED', owner: { email: null, username: 'scratch' },
     }]);
     const feed = await readLocalScene();
     const html = renderToStaticMarkup(<LocalScene feed={feed} />);
@@ -115,7 +118,29 @@ describe('local scene outcomes', () => {
     expect(html).toContain('href="/app/map"');
     expect(html).not.toContain('Invite a band or venue');
     expect(html).not.toContain('Explore wider radio');
-    expect(state.releases.mock.calls[0][0].where.storageUrl).toEqual({ not: null, notIn: [''] });
-    expect(state.profiles.mock.calls[0][0].where).toMatchObject({ type: 'ARTIST', discoverable: true, OR: known.cityClauses });
+    expect(state.releases.mock.calls[0][0].where).toMatchObject({ mimeType: { startsWith: 'audio/' }, profile: { is: { AND: [expect.objectContaining({ type: 'ARTIST', discoverable: true, verificationStatus: 'VERIFIED' }), expect.objectContaining({ OR: expect.arrayContaining([expect.objectContaining({ OR: known.cityClauses }), { followers: { some: { followerId: 'scratch-viewer' } } }]) })] } } });
+    expect(state.releases.mock.calls[0][0].where.AND).toContainEqual({ OR: [{ storageUrl: { not: null, notIn: [''] } }, { fileDataBase64: { not: null, notIn: [''] } }] });
+    expect(state.profiles.mock.calls[0][0].where.AND).toContainEqual(expect.objectContaining({ type: 'ARTIST', discoverable: true, OR: known.cityClauses }));
+    expect(state.follows.mock.calls[0][0].where).toMatchObject({ followerId: 'scratch-viewer' });
   });
+
+  it('renders followed releases without inventing a local area and never presents another account’s feed', async () => {
+    const artist = { id: 'followed', name: 'Followed act', slug: 'followed-act', city: 'Other city', type: 'ARTIST', discoverable: true, verificationStatus: 'VERIFIED', owner: { email: null, username: 'scratch-act' }, avatarImage: null, heroImage: null, hypeCount: 0 };
+    state.resolveArea.mockResolvedValue(state.area);
+    state.follows.mockResolvedValue([{ followeeProfile: artist }]);
+    state.releases.mockResolvedValue([{ id: 'track', hexId: '0xabc', title: 'Followed release', artworkUrl: null, album: null, profile: { ...artist, followers: [{ id: 'own-follow' }] } }]);
+    const feed = await readLocalScene();
+    expect(feed).toMatchObject({ viewerId: 'scratch-viewer', label: null, localAvailable: false, groups: { shows: [], artists: [], venues: [], followed: [{ title: 'Followed act' }], releases: [{ title: 'Followed release', followed: true, play: { mediaUrl: '/api/public-media/0xabc' } }] } });
+    expect(state.shows).not.toHaveBeenCalled();
+    expect(state.profiles).not.toHaveBeenCalled();
+    expect(state.releases).toHaveBeenCalledTimes(1);
+    expect(state.follows).toHaveBeenCalledTimes(1);
+    const html = renderToStaticMarkup(<LocalScene feed={feed} />);
+    expect(html).toContain('Local area unavailable');
+    expect(html).toContain('Followed release');
+    expect(html).toContain('Play Followed release');
+    expect(html).not.toContain('Play local music');
+    expect(renderToStaticMarkup(<LocalScene feed={{ ...feed!, viewerId: 'other-member' }} />)).not.toContain('Followed release');
+  });
+
 });

@@ -839,10 +839,20 @@ test.describe('Music · Map · Me shell', () => {
     await page.locator('.mmm-full:visible').getByRole('button', { name: 'Shrink back to the mini player' }).click();
     await pill.getByRole('button', { name: 'Play', exact: true }).click();
     await expect.poll(() => audio.evaluate(a => !(a as HTMLAudioElement).paused)).toBe(true);
-    // The real NextAuth visibility refresh discovers the changed browser cookie
-    // and must drop the old media graph without navigating the document.
-    await applySessionCookie(context, `e2e-player-other-${stamp}@ihype.test`);
+    // The synthetic cookie replacement is out-of-band, not the app's hard
+    // sign-out. NextAuth refreshes only a visible document. Establish the real
+    // new authenticated identity before judging the account boundary, without
+    // navigating or mocking session/UI state. No old player may survive it.
+    await page.bringToFront();
+    await expect.poll(() => page.evaluate(() => document.visibilityState)).toBe('visible');
+    await page.evaluate(() => { document.documentElement.dataset.queueSessionProbe = 'same-document'; });
+    const other = await applySessionCookie(context, `e2e-player-other-${stamp}@ihype.test`);
+    const sessionRefresh = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/session' && response.request().method() === 'GET', { timeout: 5000 });
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    const confirmedSession = await sessionRefresh;
+    expect(confirmedSession.ok()).toBe(true);
+    expect((await confirmedSession.json()).user.id).toBe(other.user.id);
+    await expect(page.locator('html')).toHaveAttribute('data-queue-session-probe', 'same-document');
     await expect(pill).toHaveCount(0);
     await expect.poll(() => audio.evaluate(a => (a as HTMLAudioElement).paused)).toBe(true);
     await applySessionCookie(context, email);

@@ -82,6 +82,17 @@ function sameOriginArtwork(raw: string | null) {
 /** Recheck the exact approved state on every deliberate media request, before
  * reading a byte or forwarding a range; existing public microsite playback
  * is unchanged. Only the matched asset is read. */
+/** A share candidate uses exactly the same public visitor predicate, returning
+ * only a canonical path, never media source, owner identity or bytes. */
+export async function readPublicListenSharePath(hexId: string) {
+  if (!/^0x[a-f0-9]{1,128}$/i.test(hexId)) return null;
+  const row = await db.artistMediaAsset.findFirst({
+    where: { hexId, ...publicListenTrackWhere() },
+    select: { hexId: true, profile: { select: profileSelect } },
+  });
+  return row && publicSection(row.profile, 'music') ? `/listen-first?track=${row.hexId}` : null;
+}
+
 export async function readPublicListenMedia(hexId: string) {
   if (!/^0x[a-f0-9]{1,128}$/i.test(hexId)) return null;
   const asset = await db.artistMediaAsset.findFirst({

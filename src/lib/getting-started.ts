@@ -178,3 +178,10 @@ export function guideSeenKey(userId: string): string {
 }
 /** `?guide=1` on any /app URL reopens the guide (the ME info row links it). */
 export const GUIDE_OPEN_PARAM = 'guide';
+
+/** A member deliberately chose a task from Welcome. Do not cover it with
+ * another first-run overlay in this browser session; explicit guide still works. */
+export const WELCOME_TASK_PARAM = 'fromWelcome';
+export function welcomeActionPath(path: string): string {
+  return path + (path.includes('?') ? '&' : '?') + WELCOME_TASK_PARAM + '=1';
+}

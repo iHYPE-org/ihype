@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import type { MmmPlayerTrack } from '@/components/mmm/MmmShell';
 import { PlayerScene } from './PlayerScene';
 import { TrackLyrics } from '@/components/TrackLyrics';
+import { PlayerPublicShare } from '@/components/PlayerPublicShare';
 import { useI18n } from '@/components/I18nProvider';
 import { useDataSavingPlayback } from '@/lib/playback-data-saving';
 import './mmm-immersive-player.css';
@@ -624,6 +625,7 @@ export function MmmFullPlayer({
                 <span aria-hidden="true">{faved ? '♥' : '♡'}</span>
               </button>
             )}
+            {addTarget && <PlayerPublicShare key={addTarget.mediaId} mediaId={addTarget.mediaId} title={addTarget.title} />}
             {addTarget && <AddToPlaylist key={addTarget.mediaId} target={addTarget} />}
           </div>
         )}

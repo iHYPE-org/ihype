@@ -8,6 +8,7 @@ describe('public-only generic share', () => {
     expect(publicShareUrl('/register', origin)).toBe(origin + '/register');
     expect(publicShareUrl('/site/artist-one#track-0xa1b2', origin)).toBe(origin + '/site/artist-one#track-0xa1b2');
     expect(publicShareUrl('/site/artist-one#release', origin)).toBe(origin + '/site/artist-one#release');
+    expect(publicShareUrl('/listen-first?track=0xabc', origin)).toBe(origin + '/listen-first?track=0xabc');
     expect(publicShareUrl('/shows/local-show', origin)).toBe(origin + '/shows/local-show');
     expect(publicTrackAnchor('0xa1b2')).toBe('track-0xa1b2');
     expect(publicTrackAnchor('private/id')).toBeNull();
@@ -15,7 +16,7 @@ describe('public-only generic share', () => {
   it.each([
     null, 'https://elsewhere.invalid/site/a', '//elsewhere.invalid', '/app/artists/a',
     '/app/tracks/0xabc', '/site/a?preview=draft', '/site/a?ref=secret', '/site/a#contact',
-    '/api/media/secret', '/shows/a?checkout=success', '/shows/a/poster', '/site/a/edit',
+    '/listen-first?track=0xabc&ref=secret', '/listen-first?track=private', '/listen-first?track=0xabc#foo', '/api/media/secret', '/shows/a?checkout=success', '/shows/a/poster', '/site/a/edit',
   ])('refuses non-public or personalized targets: %s', path => {
     expect(publicShareUrl(path, origin)).toBeNull();
   });
