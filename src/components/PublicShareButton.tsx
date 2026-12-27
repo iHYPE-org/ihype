@@ -11,6 +11,8 @@ export function PublicShareButton({ path, title }: { path: string | null; title:
   const { t } = useI18n();
   const [feedback, setFeedback] = useState<{ path: string; kind: 'shared' | 'copied' | 'copy'; url?: string } | null>(null);
   const timeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyField = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (feedback?.path === path && feedback.kind === 'copy') copyField.current?.focus(); }, [feedback, path]);
   useEffect(() => {
     return () => { if (timeout.current) clearTimeout(timeout.current); };
   }, []);
@@ -42,7 +44,7 @@ export function PublicShareButton({ path, title }: { path: string | null; title:
       {done && <span className="sr-only" role="status">{visible?.kind === 'copied' ? t('siteBuilder.linkCopied', 'Website link copied.') : t('shareButton.sharedLabel', 'Shared')}</span>}
       {visible?.kind === 'copy' && <>
         <span className="sr-only" role="status">{t('shareButton.copyLinkPrompt', 'Copy this link')}</span>
-        <input className="public-share-copy" aria-label={t('shareButton.copyLinkPrompt', 'Copy this link')} readOnly value={visible.url} onFocus={event => event.currentTarget.select()} />
+        <input ref={copyField} className="public-share-copy" aria-label={t('shareButton.copyLinkPrompt', 'Copy this link')} readOnly value={visible.url} onFocus={event => event.currentTarget.select()} />
       </>}
     </span>
   );
