@@ -1,6 +1,9 @@
 import AxeBuilder from '@axe-core/playwright';
+import { createHash } from 'node:crypto';
+import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
 import { test, expect, type BrowserContext } from '@playwright/test';
-import { applySessionCookie, canSeedSession } from './fixtures/session';
+import { applySessionCookie, canSeedSession, databaseUrl, seedSessionCookie } from './fixtures/session';
 
 /**
  * The quick-start guide (`MmmGettingStarted`).
@@ -292,4 +295,78 @@ test('the public walkthrough explains current HYPE, agreements and offline admis
   await expect(page.getByText(/admission is provisional until synced/)).toBeVisible();
   await next.click();
   await expect(page.getByText('Mobile web and installed app: Listen, Map, Tickets and Me.')).toBeVisible();
+});
+
+test('Welcome opens the real owned first tasks without a second guide overlay', async ({ context, page }) => {
+  const stamp = Date.now();
+  const foreign = await seedSessionCookie(`welcome-foreign-${stamp}@example.test`, { profiles: [{ type: 'ARTIST', name: 'Foreign Welcome Artist', verified: true }] });
+  const member = await applySessionCookie(context, `welcome-mixed-${stamp}@example.test`, {
+    profiles: [
+      { type: 'ARTIST', name: 'Welcome Verified Artist', verified: true },
+      { type: 'VENUE', name: 'Welcome Venue', verified: true },
+    ], advertiser: { companyName: 'Welcome Advertiser' },
+  });
+  await context.addInitScript(() => {
+    localStorage.setItem('ihype_cookie_consent', 'accepted');
+    // Exercise the real first-run popup path rather than the bot convenience.
+    Object.defineProperty(navigator, 'webdriver', { get: () => false });
+  });
+  const artist = member.profiles.find(p => p.name === 'Welcome Verified Artist')!;
+  // The shared fixture upserts one page per role; create a genuinely distinct
+  // second artist page so the test cannot accidentally reuse its verified row.
+  const scratch = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+  const extraSlug = `welcome-unverified-${member.user.id}`;
+  const unverified = await scratch.profile.create({
+    data: { slug: extraSlug, hexId: '0x' + createHash('sha256').update(extraSlug).digest('hex').slice(0, 32), name: 'Welcome Unverified Artist', type: 'ARTIST', ownerId: member.user.id, genres: [], verificationStatus: 'UNVERIFIED' },
+    select: { id: true },
+  });
+  await scratch.$disconnect();
+  expect(unverified.id).not.toBe(artist.id);
+  const venue = member.profiles.find(p => p.type === 'VENUE')!;
+  for (const width of [320, 393]) {
+    await page.setViewportSize({ width, height: 852 });
+    await page.goto('/welcome?profile=' + foreign.profiles[0].id);
+    const card = page.locator('.welcome-card:visible');
+    await expect(card.getByRole('heading', { name: "You're in." })).toBeVisible();
+    await expect(card.getByText('Foreign Welcome Artist')).toHaveCount(0);
+    await expect(card.getByRole('link', { name: 'Manage your campaigns' })).toBeVisible();
+    const unverifiedCard = card.getByRole('region', { name: 'Welcome Unverified Artist' });
+    await expect(unverifiedCard.getByRole('link', { name: 'Verify your page' })).toHaveAttribute('href', '/verify?profileId=' + unverified.id);
+    await expect(unverifiedCard.getByRole('link', { name: 'Upload a track' })).toHaveCount(0);
+    const artistCard = card.getByRole('region', { name: 'Welcome Verified Artist' });
+    await expect(artistCard.getByText('Your page ownership is verified.')).toBeVisible();
+    await expect(artistCard.getByRole('link', { name: 'Upload a track' })).toHaveAttribute('href', `/app/me/profiles?profile=${artist.id}&editor=media&fromWelcome=1`);
+    const venueCard = card.getByRole('region', { name: 'Welcome Venue' });
+    await expect(venueCard.getByRole('link', { name: /Create an event/ })).toHaveAttribute('href', `/app/me/events/new?venue=${venue.id}&fromWelcome=1`);
+    await page.evaluate(() => document.documentElement.classList.add('a11y-large-text'));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    for (const link of await card.getByRole('link').all()) expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  await page.getByRole('region', { name: 'Welcome Verified Artist' }).getByRole('link', { name: 'Upload a track' }).click();
+  await expect(page.locator(`.creator-workspace-panel[data-profile-id="${artist.id}"][data-workspace="media"]`)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Upload track' })).toBeVisible();
+  await expect.poll(() => page.evaluate(id => sessionStorage.getItem('ihype:getting-started:seen:' + id), member.user.id)).toBe('1');
+  await expect(page.locator('.mmm-guide')).toHaveCount(0);
+  await page.goto('/welcome');
+  await page.getByRole('region', { name: 'Welcome Venue' }).getByRole('link', { name: /Create an event/ }).click();
+  await expect(page.getByText('Welcome Venue', { exact: true })).toBeVisible();
+  await expect(page.locator('.mmm-guide')).toHaveCount(0);
+  // A deliberate private draft, never publish, send, or issue tickets.
+  const title = `Welcome first draft ${stamp}`;
+  await page.locator('#event-title:visible').fill(title);
+  await page.locator('#event-date:visible').fill(new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10));
+  await page.locator('#event-time:visible').fill('19:00');
+  const save = page.getByRole('button', { name: 'Save as draft' });
+  for (let step = 0; step < 5 && !(await save.count()); step++) await page.getByRole('button', { name: /Continue/ }).first().click();
+  const posted = page.waitForResponse(r => new URL(r.url()).pathname === '/api/shows' && r.request().method() === 'POST');
+  await save.click();
+  expect((await posted).ok()).toBe(true);
+  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+  try {
+    const draft = await db.show.findFirst({ where: { creatorId: member.user.id, title }, select: { status: true, venueProfileId: true, isTicketed: true } });
+    expect(draft).toEqual({ status: 'DRAFT', venueProfileId: venue.id, isTicketed: false });
+  } finally { await db.$disconnect(); }
+  await page.goto('/welcome');
+  await page.getByRole('link', { name: 'Getting started', exact: true }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
 });

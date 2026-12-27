@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { WORKBENCH_PATH } from '@/lib/auth-redirects';
+import { WELCOME_PATH } from '@/lib/auth-redirects';
 import { buildAuthSessionCookie } from '@/lib/auth-session';
 import {
   getPasskeyRegistrationOptions,
@@ -266,7 +266,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const response = NextResponse.json({ redirect: WORKBENCH_PATH });
+  const response = NextResponse.json({ redirect: WELCOME_PATH });
   response.cookies.set(sessionCookie);
   return clearBootstrapCookies(response);
 }

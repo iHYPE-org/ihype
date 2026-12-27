@@ -9,3 +9,9 @@ export function publicListenJoinPath(destination: string) {
   const path = publicListenReturnPath(destination);
   return path ? '/register?callbackUrl=' + encodeURIComponent(path) : '/register';
 }
+
+/** Authenticated first-run onboarding is a read-only destination, never an
+ * invitation action. Returning sign-in still omits a callback by default. */
+export function emailAuthReturnPath(value: unknown): string | undefined {
+  return value === '/welcome' ? value : publicListenReturnPath(value);
+}

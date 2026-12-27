@@ -222,22 +222,18 @@ test('a fresh passkey member can discover, play, HYPE, find a show and sign back
     const registeredId: string = (await account.json()).id;
     expect(registeredId).toBeTruthy();
     expect((await verified).ok()).toBe(true);
-    await page.waitForURL(url => url.pathname === '/app/map' || url.pathname === '/welcome', { timeout: 20_000 });
+    await page.waitForURL(url => url.pathname === '/welcome', { timeout: 20_000 });
     const session = await page.request.get('/api/auth/session');
     expect(session.ok()).toBe(true);
     expect((await session.json()).user.id).toBe(registeredId);
     expect(registeredId).not.toBe(fixture.user.id);
 
-    // The passkey route currently returns the map; if the product presents
-    // Welcome instead, exit through the actual fan CTA rather than bypassing
-    // first-run UI. In both cases the real header Listen link opens Discover.
-    if (new URL(page.url()).pathname === '/welcome') {
-      await page.getByRole('link', { name: /Start listening/ }).click();
-      await expect(page).toHaveURL(/\/app\/map(?:[?#]|$)/);
-    }
-    const nav = page.locator('.adaptive-site-header .site-nav-links');
-    await nav.getByRole('link', { name: 'Listen', exact: true }).click();
-    await expect(page).toHaveURL(/\/app\/music\/discover(?:[?#]|$)/);
+    // First-run Welcome is task-first: deliberate Start listening lands on
+    // Discover immediately, without a second modal or automatic playback.
+    await page.getByRole('link', { name: /Start listening/ }).click();
+    await expect(page).toHaveURL(/\/app\/music\/discover\?fromWelcome=1/);
+    await expect.poll(() => page.evaluate(id => sessionStorage.getItem('ihype:getting-started:seen:' + id), registeredId)).toBe('1');
+    await expect(page.getByRole('dialog', { name: /How iHYPE works/ })).toHaveCount(0);
     const scene = page.getByRole('region', { name: 'Your local scene' });
     await expect(scene.getByText(/city only, wider location unavailable/)).toBeVisible();
     const localArtist = scene.locator('a[href="/app/artists/' + music.artistSlug + '"]');

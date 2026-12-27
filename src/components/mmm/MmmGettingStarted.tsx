@@ -8,6 +8,7 @@ import { createPortal } from 'react-dom';
 import { useI18n } from '@/components/I18nProvider';
 import {
   GUIDE_OPEN_PARAM,
+  WELCOME_TASK_PARAM,
   guideSeenKey,
   guideHiddenKey,
   guideProgress,
@@ -162,6 +163,7 @@ export function MmmGettingStarted({ suspended = false }: { suspended?: boolean }
   const pathname = usePathname();
   const router = useRouter();
   const forced = searchParams.get(GUIDE_OPEN_PARAM) === '1';
+  const fromWelcome = searchParams.get(WELCOME_TASK_PARAM) === '1';
 
   const [open, setOpen] = useState(false);
   const [guides, setGuides] = useState<NamedGuide[]>([]);
@@ -184,6 +186,7 @@ export function MmmGettingStarted({ suspended = false }: { suspended?: boolean }
     const seenKey = guideSeenKey(userId);
     const hidden = readStorage('local', guideHiddenKey(userId)) === '1';
     if (!forced) {
+      if (fromWelcome) { writeStorage('session', seenKey, '1'); return; }
       if (hidden || readStorage('session', seenKey) === '1') return;
       // An automated browser is not a new member. Every browser spec and both
       // layout instruments (measure:layout, the tap census) start as a fresh
@@ -215,7 +218,7 @@ export function MmmGettingStarted({ suspended = false }: { suspended?: boolean }
         else writeStorage('session', seenKey, null);
       });
     return () => { cancelled = true; };
-  }, [userId, forced]);
+  }, [userId, forced, fromWelcome]);
 
   // Seen means actually presented, not merely fetched while another
   // modal was on screen. Preserve per-account dismissal.

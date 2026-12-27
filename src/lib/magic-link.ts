@@ -2,7 +2,7 @@ import { escapeHtml } from '@/lib/html-escape';
 import { db } from '@/lib/db';
 import { createMagicLinkToken } from '@/lib/magic-link-token';
 import { sendGenericEmail } from '@/lib/mailer';
-import { publicListenReturnPath } from '@/lib/public-listen-paths';
+import { emailAuthReturnPath } from '@/lib/public-listen-paths';
 import { pendingDigest } from '@/lib/magic-link-pending';
 import { getTForLocale } from '@/lib/i18n/server';
 import { readUserLocale } from '@/lib/user-locale';
@@ -30,7 +30,7 @@ export async function sendMagicLinkEmail(userId: string, email: string, callback
     process.env.AUTH_URL ??
     process.env.NEXTAUTH_URL ??
     'https://ihype.org';
-  const safeCallback = publicListenReturnPath(callback);
+  const safeCallback = emailAuthReturnPath(callback);
   const query = new URLSearchParams({ token });
   if (safeCallback) query.set('callbackUrl', safeCallback);
   const link = `${baseUrl.replace(/\/$/, '')}/api/auth/magic?${query}`;
