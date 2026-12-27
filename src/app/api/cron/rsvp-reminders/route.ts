@@ -2,10 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { isCronRequestAuthorized } from '@/lib/cron-auth';
 import { db } from '@/lib/db';
 import { sendPushToAllDevices } from '@/lib/notify';
-import { sendOperationalEmail } from '@/lib/mailer';
 import { log } from '@/lib/logger';
 import { formatDoorTime } from '@/lib/format-locale';
-import { escapeHtml } from '@/lib/html-escape';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,7 +18,6 @@ type ReminderTask = {
   notificationBody: string;
   link: string;
   push: { title: string; body: string; url: string };
-  email?: { to: string; subject: string; text: string; html: string };
 };
 
 // The dedup key embeds show + user, so matching on `type` alone is exact.
@@ -45,9 +42,6 @@ async function deliver(tasks: ReminderTask[]): Promise<number> {
     await Promise.allSettled(
       chunk.map(async (task) => {
         await sendPushToAllDevices(task.userId, task.push).catch(() => {});
-        if (task.email) {
-          await sendOperationalEmail(task.email, 'rsvp-reminders');
-        }
       })
     );
     await db.notification.createMany({
@@ -78,7 +72,7 @@ export async function GET(request: NextRequest) {
       db.show.findMany({
         where: { startsAt: { gte: h24Low, lte: h24High }, status: 'SCHEDULED' },
         include: {
-          rsvps: { include: { user: { select: { id: true, email: true, emailBounced: true } } } },
+          rsvps: { include: { user: { select: { id: true } } } },
           venueProfile: { select: { name: true } },
         },
       }),
@@ -91,7 +85,7 @@ export async function GET(request: NextRequest) {
       }),
     ]);
 
-    // 24h reminders: push + email
+    // 24h reminders: in-app + push
     const tasks24h: ReminderTask[] = shows24h.flatMap((show) => {
       const venueName = show.venueProfile?.name ?? 'Unknown venue';
       const dateStr = formatDoorTime('en', show.startsAt, show.timeZone, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -106,14 +100,6 @@ export async function GET(request: NextRequest) {
           body: `${show.title} @ ${venueName} on ${dateStr}`,
           url: `/shows/${show.slug}`,
         },
-        email: rsvp.user.email && !rsvp.user.emailBounced
-          ? {
-              to: rsvp.user.email,
-              subject: `Reminder: ${show.title} is tomorrow`,
-              text: `Your show "${show.title}" at ${venueName} is tomorrow (${dateStr}). See you there!\n\nhttps://ihype.org/shows/${show.slug}`,
-              html: `<p>Your show <strong>${escapeHtml(show.title)}</strong> at ${escapeHtml(venueName)} is <strong>tomorrow (${escapeHtml(dateStr)})</strong>.</p><p><a href="https://ihype.org/shows/${encodeURIComponent(show.slug)}">View on iHYPE →</a></p>`,
-            }
-          : undefined,
       }));
     });
 

@@ -57,7 +57,7 @@ export async function POST(
   const [follows, subscribers] = await Promise.all([
     db.follow.findMany({
       where: { followeeProfileId: slug, notifyShows: true },
-      include: { follower: { select: { id: true, email: true, emailBounced: true, notificationPreference: { select: { newShows: true, milestones: true, weeklyDigest: true } } } } },
+      include: { follower: { select: { id: true, email: true, emailBounced: true, notificationPreference: { select: { followerEmail: true } } } } },
     }),
     db.newsletterSubscription.findMany({
       where: { profileId: slug, confirmedAt: { not: null } },
@@ -67,28 +67,43 @@ export async function POST(
 
   type Recipient = { email: string; because: 'follow' | 'newsletter'; unsubscribeUrl: string };
   const byAddress = new Map<string, Recipient>();
+  const suppressed = new Set<string>();
   for (const follow of follows) {
     const email = follow.follower.email;
-    if (!email || follow.follower.emailBounced) continue;
-    /* THE ONE-CLICK UNSUBSCRIBE WAS NOT HONOURED HERE (2026-09-10). This
-       route reaches an artist's whole audience through `sendGenericEmail`,
-       which sends whatever it is given; the preference check lives in
-       `sendMarketingEmail`, which this never called. So a member who pressed
-       Unsubscribe in Gmail — the RFC 8058 link, which turns all four toggles
-       off and answers "you will no longer receive marketing email from
-       iHYPE" — kept receiving artist broadcasts. The same rule as
-       `sendMarketingEmail`: all four off means out. */
-    const prefs = follow.follower.notificationPreference;
-    // The same quorum `sendMarketingEmail` applies, over the same three
-    // visible switches; see the comment there for why `journalPosts` left it.
-    if (prefs && !prefs.newShows && !prefs.milestones && !prefs.weeklyDigest) continue;
+    if (!email) continue;
+    if (follow.follower.emailBounced || follow.follower.notificationPreference?.followerEmail === false) {
+      suppressed.add(email.toLowerCase());
+      continue;
+    }
+    // Explicit follower-email opt-out, independent of in-app notifications.
+    // The migration keeps every existing fully muted account opted out.
     byAddress.set(email.toLowerCase(), { email, because: 'follow', unsubscribeUrl: buildUnsubscribeUrl(follow.follower.id) });
+  }
+  // A confirmed public subscription can predate the member account. Respect a
+  // later account-level opt-out or hard bounce even without a matching follow.
+  // Read only suppression-matching addresses in bounded batches; nothing is
+  // returned to the sender.
+  for (let i = 0; i < subscribers.length; i += 250) {
+    const addresses = subscribers.slice(i, i + 250).map(s => s.email.toLowerCase());
+    const blocked = await db.user.findMany({
+      where: {
+        email: { in: addresses, mode: 'insensitive' },
+        OR: [{ emailBounced: true }, { notificationPreference: { is: { followerEmail: false } } }],
+      },
+      select: { email: true },
+    });
+    for (const user of blocked) {
+      if (!user.email) continue;
+      const key = user.email.toLowerCase();
+      suppressed.add(key);
+      byAddress.delete(key);
+    }
   }
   for (const subscriber of subscribers) {
     // Keyed by address so someone who both follows and subscribed gets ONE
     // email, and the follower wording wins because it is the closer relationship.
     const key = subscriber.email.toLowerCase();
-    if (byAddress.has(key)) continue;
+    if (byAddress.has(key) || suppressed.has(key)) continue;
     byAddress.set(key, { email: subscriber.email, because: 'newsletter', unsubscribeUrl: newsletterUnsubscribeUrl(subscriber.id) });
   }
 

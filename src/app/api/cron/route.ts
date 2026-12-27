@@ -53,24 +53,6 @@ export async function GET(request: NextRequest) {
       }
       return NextResponse.json({ ok: true, sent, batchLimit: 200 });
     }
-    case 'digest': {
-      const { sendDigestsToAllEligibleUsers } = await import('@/lib/email-digest');
-      const summary = await sendDigestsToAllEligibleUsers();
-      await pingCronAlive('digest');
-      return NextResponse.json(summary);
-    }
-
-    case 'artist-digest': {
-      const { sendArtistWeeklyDigestBatch } = await import('@/lib/artist-digest');
-      const { db } = await import('@/lib/db');
-      const profiles = await db.profile.findMany({
-        where: { type: 'ARTIST' },
-        select: { id: true, name: true, owner: { select: { id: true, email: true, name: true } } }
-      });
-      const { sent } = await sendArtistWeeklyDigestBatch(profiles);
-      return NextResponse.json({ ok: true, sent });
-    }
-
     case 'health-check': {
       const { getHealthSnapshot } = await import('@/lib/health');
       const { isEmailDeliveryConfigured, getEmailDeliveryReadiness, sendGenericEmail, sendOperationalEmail } = await import('@/lib/mailer');
@@ -196,36 +178,6 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    case 'onboarding': {
-      const { db } = await import('@/lib/db');
-      const { sendDay3Email, sendDay7Email } = await import('@/lib/onboarding-emails');
-      const now = new Date();
-      const day3Start = new Date(now.getTime() - 4 * 24 * 60 * 60 * 1000);
-      const day3End = new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000);
-      const day7Start = new Date(now.getTime() - 8 * 24 * 60 * 60 * 1000);
-      const day7End = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-      const [day3Users, day7Users] = await Promise.all([
-        db.user.findMany({ where: { createdAt: { gte: day3Start, lt: day3End } }, select: { id: true, profileHypeEvents: { take: 1, select: { id: true } } } }),
-        db.user.findMany({ where: { createdAt: { gte: day7Start, lt: day7End } }, select: { id: true, profileHypeEvents: { take: 1, select: { id: true } } } })
-      ]);
-      let sent3 = 0, sent7 = 0;
-      for (const user of day3Users) {
-        if (user.profileHypeEvents.length === 0) { try { await sendDay3Email(user.id); sent3++; } catch { /* continue */ } }
-      }
-      for (const user of day7Users) {
-        if (user.profileHypeEvents.length === 0) { try { await sendDay7Email(user.id); sent7++; } catch { /* continue */ } }
-      }
-      await pingCronAlive('onboarding');
-      return NextResponse.json({ ok: true, sent3, sent7 });
-    }
-
-    case 'show-reminders': {
-      const { sendShowReminders } = await import('@/lib/show-reminders');
-      const { sent } = await sendShowReminders();
-      await pingCronAlive('show-reminders');
-      return NextResponse.json({ ok: true, sent });
-    }
-
     case 'db-health': {
       const { db } = await import('@/lib/db');
       const { sendOperationalEmail } = await import('@/lib/mailer');
@@ -254,13 +206,6 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ ok: alerts.length === 0, userCount, profileCount, alerts, checkedAt: new Date().toISOString() });
     }
 
-    case 'weekly-picks': {
-      const { sendWeeklyPicksEmails } = await import('@/lib/weekly-picks');
-      const result = await sendWeeklyPicksEmails();
-      await pingCronAlive('weekly-picks', WEEKLY_TTL);
-      return NextResponse.json({ ok: true, ...result });
-    }
-
     case 'held-track-notice': {
       const { notifyStaleHeldTracks } = await import('@/lib/held-track-notice');
       const result = await notifyStaleHeldTracks();
@@ -279,13 +224,6 @@ export async function GET(request: NextRequest) {
       const { sendAdminWeeklyReport } = await import('@/lib/admin-report');
       const result = await sendAdminWeeklyReport();
       return NextResponse.json(result);
-    }
-
-    case 'new-to-scene': {
-      const { sendNewToSceneEmail } = await import('@/lib/new-to-scene');
-      const result = await sendNewToSceneEmail();
-      await pingCronAlive('new-to-scene');
-      return NextResponse.json({ ok: true, ...result });
     }
 
     case 'feature-shows': {
@@ -375,13 +313,6 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ ok: true, ...result });
     }
 
-    case 'artist-onboarding': {
-      const { sendArtistOnboardingNudges } = await import('@/lib/artist-onboarding');
-      const result = await sendArtistOnboardingNudges();
-      await pingCronAlive('artist-onboarding');
-      return NextResponse.json({ ok: true, ...result });
-    }
-
     case 'close-stale-bookings': {
       const { db } = await import('@/lib/db');
       const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
@@ -391,13 +322,6 @@ export async function GET(request: NextRequest) {
       });
       await pingCronAlive('close-stale-bookings');
       return NextResponse.json({ ok: true, closed: result.count });
-    }
-
-    case 'follow-digest': {
-      const { sendFollowDigest } = await import('@/lib/follow-digest');
-      const result = await sendFollowDigest();
-      await pingCronAlive('follow-digest', WEEKLY_TTL);
-      return NextResponse.json({ ok: true, ...result });
     }
 
     case 'media-backfill': {
@@ -590,6 +514,16 @@ export async function GET(request: NextRequest) {
       await pingCronAlive('stripe-connect-health');
       return NextResponse.json({ ok: true, promoted, stillPending, corrupt: corrupt.length });
     }
+
+    case 'digest':
+    case 'artist-digest':
+    case 'onboarding':
+    case 'show-reminders':
+    case 'weekly-picks':
+    case 'new-to-scene':
+    case 'artist-onboarding':
+    case 'follow-digest':
+      return NextResponse.json({ error: 'Bulk email retired.' }, { status: 410 });
 
     default:
       return NextResponse.json({ error: 'Unknown job.' }, { status: 400 });

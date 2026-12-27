@@ -1333,7 +1333,8 @@ model NotificationPreference {
   /// row can come back with a journal; restore both together or neither.
   journalPosts    Boolean  @default(true)
   milestones      Boolean  @default(true)
-  weeklyDigest    Boolean  @default(true)
+  weeklyDigest    Boolean  @default(true) // retired automated digest; retained for historical compatibility
+  followerEmail   Boolean  @default(true)
   // Creator notification categories that have no honest match among the
   // four general preference fields above.
   //

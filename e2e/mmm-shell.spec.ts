@@ -2025,6 +2025,67 @@ test.describe('Music · Map · Me shell', () => {
    * among them. The unit test holds every route; this holds the one thing a
    * pure function cannot say, which is that nothing is painted.
    */
+  test('FAN notifications show a red unread star, read safely and reveal new vote events', async ({ page, context, browser }) => {
+    const stamp = Date.now().toString(36);
+    const member = await applySessionCookie(context, `e2e-notifications-${stamp}@ihype.test`);
+    const outsider = await browser.newContext({ baseURL: process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3000' });
+    const other = await applySessionCookie(outsider, `e2e-notification-outsider-${stamp}@ihype.test`);
+    const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+    await context.addInitScript(() => {
+      localStorage.setItem('ihype-accessibility-settings', JSON.stringify({ textScale: 1.4 }));
+    });
+    try {
+      const first = await prisma.notification.create({
+        data: { userId: member.user.id, type: 'SYSTEM', body: 'Scratch system notice' },
+      });
+      const foreign = await prisma.notification.create({
+        data: { userId: other.user.id, type: 'COMMUNITY_VOTE', body: 'Private other account notice' },
+      });
+      const proposal = await prisma.featureRequest.create({
+        data: { userId: member.user.id, title: 'Scratch community change', description: 'Scratch voting proposal', quorumRequired: 1 },
+      });
+      for (const width of [320, 393]) {
+        await page.setViewportSize({ width, height: 852 });
+        await page.goto('/app/me?role=fan&panel=profiles');
+        const star = page.getByRole('link', { name: 'Notifications · Unread' });
+        await expect(star).toBeVisible();
+        const bounds = await star.boundingBox();
+        expect(bounds!.width).toBeGreaterThanOrEqual(48);
+        expect(bounds!.height).toBeGreaterThanOrEqual(48);
+        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
+        const inbox = page.locator('.mmm-me-section:visible').getByRole('link', { name: 'Notifications', exact: true });
+        await expect(inbox).toBeVisible();
+        const box = await inbox.boundingBox();
+        expect(box!.height).toBeGreaterThanOrEqual(48);
+      }
+      // Alice cannot read or mark Bob's private rows, even by guessing the ID.
+      const wrong = await page.request.post('/api/me/notifications', { data: { ids: [foreign.id], expectedUserId: member.user.id } });
+      expect((await wrong.json()).updated).toBe(0);
+      expect((await page.request.get(`/api/me/notifications?cursor=${foreign.id}`)).status()).toBe(404);
+      await page.locator('.mmm-me-section:visible').getByRole('link', { name: 'Notifications', exact: true }).click();
+      await expect(page.getByText('Scratch system notice')).toBeVisible();
+      await expect(page.getByText('Private other account notice')).toHaveCount(0);
+      await page.getByRole('button', { name: 'Mark all read' }).click();
+      await expect(page.getByRole('link', { name: 'Notifications · Unread' })).toHaveCount(0);
+      expect((await prisma.notification.findUnique({ where: { id: first.id } }))?.read).toBe(true);
+      expect((await prisma.notification.findUnique({ where: { id: foreign.id } }))?.read).toBe(false);
+      // A real community vote crosses the actual proposal's quorum.
+      const vote = await outsider.request.post('/api/feedback', { data: { action: 'vote', id: proposal.id } });
+      expect(vote.ok()).toBe(true);
+      await page.getByRole('link', { name: 'Me', exact: true }).click();
+      await expect(page.getByRole('link', { name: 'Notifications · Unread' })).toBeVisible();
+      await page.getByRole('link', { name: 'Notifications · Unread' }).click();
+      await expect(page.getByText(/Scratch community change.*reached its voting quorum/)).toBeVisible();
+      // Wrong session-bound read-all cannot touch the other account.
+      expect((await outsider.request.post('/api/me/notifications', { data: { all: true, expectedUserId: member.user.id } })).status()).toBe(409);
+      expect((await prisma.notification.findUnique({ where: { id: foreign.id } }))?.read).toBe(false);
+      await prisma.featureRequest.delete({ where: { id: proposal.id } });
+    } finally {
+      await outsider.close();
+      await prisma.$disconnect();
+    }
+  });
+
   test('a ME sub-page draws no section strip, and a panel route still does', async ({ page }) => {
     await page.goto('/app/me/notifications');
     await expect(page.locator('.mmm-strip')).toHaveCount(0);

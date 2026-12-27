@@ -99,7 +99,7 @@ export async function POST(request: NextRequest) {
 
     const proposal = await db.featureRequest.findUnique({
       where: { id: vote.data.id },
-      select: { id: true, status: true, votingOpensAt: true, votingClosesAt: true },
+      select: { id: true, status: true, votingOpensAt: true, votingClosesAt: true, userId: true, title: true },
     });
     const now = new Date();
     if (
@@ -116,11 +116,25 @@ export async function POST(request: NextRequest) {
         await tx.featureVote.create({
           data: { featureRequestId: proposal.id, userId: fan.id },
         });
-        return tx.featureRequest.update({
+        const result = await tx.featureRequest.update({
           where: { id: proposal.id },
           data: { votes: { increment: 1 } },
           select: { votes: true, quorumRequired: true },
         });
+        // Only the proposal author, once at its actual quorum threshold.
+        // Keep this in the vote transaction, so no alert precedes the vote.
+        if (result.votes === result.quorumRequired && proposal.userId) {
+          const author = await tx.user.findUnique({ where: { id: proposal.userId }, select: { id: true } });
+          if (author) {
+            const id = `community-quorum:${proposal.id}`;
+            await tx.notification.upsert({
+              where: { id },
+              create: { id, userId: author.id, type: 'COMMUNITY_VOTE', body: `Your proposal “${proposal.title}” reached its voting quorum.`, link: '/feedback' },
+              update: {},
+            });
+          }
+        }
+        return result;
       });
       await recordAuditEvent({
         actorUserId: fan.id,

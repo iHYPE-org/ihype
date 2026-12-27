@@ -2,8 +2,6 @@ import { recordAuditEvent } from '@/lib/audit';
 import { checkAndAwardBadges } from '@/lib/badges';
 import { db } from '@/lib/db';
 import { log } from '@/lib/logger';
-import { sendGenericEmail } from '@/lib/mailer';
-import { sendDay1Email } from '@/lib/onboarding-emails';
 import { checkForSpam } from '@/lib/spam-detection';
 import { awardHype } from '@/lib/hype-ledger';
 
@@ -139,17 +137,8 @@ async function processReferral(user: RegistrationUser, refValue: string) {
   });
   if (![1, 5, 10, 25].includes(totalReferrals)) return;
 
-  const referrerUser = await db.user.findUnique({
-    where: { id: referrerId },
-    select: { email: true, name: true },
-  });
-  if (!referrerUser?.email) return;
-
-  await sendGenericEmail({
-    to: referrerUser.email,
-    subject: `You've referred ${totalReferrals} ${totalReferrals === 1 ? 'person' : 'people'} to iHYPE!`,
-    text: `Congrats! You've now referred ${totalReferrals} ${totalReferrals === 1 ? 'person' : 'people'} to iHYPE. Keep sharing your link to earn more rewards!`,
-    html: `<p>Congrats${referrerUser.name ? `, ${referrerUser.name}` : ''}!</p><p>You've now brought <strong>${totalReferrals} ${totalReferrals === 1 ? 'person' : 'people'}</strong> to iHYPE. Keep sharing to earn more XP and unlock badges!</p>`,
+  await db.notification.create({
+    data: { userId: referrerId, type: 'REFERRAL_MILESTONE', body: `You've referred ${totalReferrals} ${totalReferrals === 1 ? 'person' : 'people'} to iHYPE!`, link: '/app/me' }
   });
 }
 
@@ -165,7 +154,6 @@ export async function runRegistrationPostProcessing({
   referral?: string;
 }) {
   const tasks: Array<Promise<unknown>> = [
-    sendDay1Email(user.id),
     awardHype({
       userId: user.id,
       amount: 3,

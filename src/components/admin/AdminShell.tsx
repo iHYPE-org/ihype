@@ -24,7 +24,7 @@ type AdminSection = 'overview'|'users'|'tickets'|'payments'|'verifications'|'aut
 
 function sectionFromPathname(p: string): AdminSection {
   if (p === '/admin' || p === '/admin/') return 'overview';
-  if (p.startsWith('/admin/users') || p.startsWith('/admin/broadcast') || p.startsWith('/admin/moderation') || p.startsWith('/admin/feedback') || p.startsWith('/admin/dmca')) return 'users';
+  if (p.startsWith('/admin/users') || p.startsWith('/admin/moderation') || p.startsWith('/admin/feedback') || p.startsWith('/admin/dmca')) return 'users';
   if (p.startsWith('/admin/tickets')) return 'tickets';
   if (p.startsWith('/admin/finance') || p.startsWith('/admin/ads')) return 'payments';
   if (p.startsWith('/admin/review') || p.startsWith('/admin/verifications') || p.startsWith('/admin/media')) return 'verifications';
@@ -61,7 +61,6 @@ const NAV: Array<{s: AdminSection; label: string; rail?: string; href: string; g
 const SUBNAV: Partial<Record<AdminSection, Array<{label: string; href: string}>>> = {
   users: [
     {label: 'Roles', href: '/admin/users'},
-    {label: 'Notifications out', href: '/admin/broadcast'},
     {label: 'Stats', href: '/admin/users?tab=stats'},
     {label: 'Issues', href: '/admin/moderation'},
     {label: 'Feedback', href: '/admin/feedback'},

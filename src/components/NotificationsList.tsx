@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { formatNumber, formatRelativeAge } from '@/lib/format-locale';
 import { isTruncatedList, visibleUnreadCount } from '@/lib/list-counts';
@@ -35,8 +36,8 @@ const ICON_COMMON = {
    row was enumerated — `notifyUser` plus seven direct `notification.create` /
    `createMany` call sites — and no type produced by any of them contains
    RADIO, LIVE or REFERRAL. Radio shows were deleted 2026-09-11 and nothing can
-   go live; REFERRAL exists only as an AuditLog action and a cookie name, never
-   as a notification type. Restore a branch with the feature, not before. */
+   go live. REFERRAL_MILESTONE now uses the system bell like other community
+   notices. Restore distinct icons only when a real category needs them. */
 function iconForType(type: string, color: string) {
   const t = type.toUpperCase();
   if (t.includes('HYPE') || t.includes('EARLY_BELIEVER')) {
@@ -57,6 +58,7 @@ function colorForType(type: string) {
 
 export function NotificationsList({
   initialNotifications,
+  viewerId,
   /* The page that mounts this already renders the document's `h1`, so the
      list stops announcing the same word a second line below it — two `h1`s
      reading "Notifications" is what the owner saw. Same shape as the show
@@ -72,6 +74,7 @@ export function NotificationsList({
   serverTotal = null,
 }: {
   initialNotifications: Notification[];
+  viewerId: string;
   heading?: boolean;
   loadFailed?: boolean;
   /* Counts over EVERY row, not the page below (DESIGN_SYNC row 459). `null`
@@ -80,6 +83,8 @@ export function NotificationsList({
   serverTotal?: number | null;
 }) {
   const { locale, t } = useI18n();
+  const { data: session } = useSession();
+  const ownSession = session?.user?.id === viewerId;
   const [notifications, setNotifications] = useState(initialNotifications);
   const [tab, setTab] = useState<'all' | 'unread'>('all');
   const router = useRouter();
@@ -87,48 +92,80 @@ export function NotificationsList({
   /* What the member has marked read HERE, so the server's count stays true
      as they work down the list without re-reading it. */
   const [readHere, setReadHere] = useState(0);
+  const [currentUnread, setCurrentUnread] = useState<number | null>(serverUnread);
   const pageUnread = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
   /* The server counted every row; this page holds at most fifty of them. Fall
      back to the page only when no count came (an older caller, or a failed
      one) — and then it is the page's own figure, which is all it can claim. */
-  const unreadCount = visibleUnreadCount(serverUnread, pageUnread, readHere);
+  const unreadCount = visibleUnreadCount(currentUnread, pageUnread, readHere);
   const filtered = tab === 'unread' ? notifications.filter((n) => !n.read) : notifications;
 
-  async function markRead(ids: string[]) {
-    setReadHere((n) => n + notifications.filter((row) => ids.includes(row.id) && !row.read).length);
-    setNotifications((ns) => ns.map((n) => (ids.includes(n.id) ? { ...n, read: true } : n)));
+  const [saving, setSaving] = useState(false);
+  const busy = useRef(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+
+  async function markRead(ids: string[], all = false) {
+    if (busy.current || !ownSession) return false;
+    busy.current = true;
+    setSaving(true);
+    setSaveFailed(false);
     try {
-      await fetch('/api/me/notifications', {
+      const response = await fetch('/api/me/notifications', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids }),
+        body: JSON.stringify(all ? { all: true, expectedUserId: viewerId } : { ids, expectedUserId: viewerId }),
       });
+      if (!response.ok) throw new Error('Notification update failed');
+      const result = await response.json();
+      // The authoritative remaining count can have changed in another tab.
+      if (typeof result.unreadCount === 'number') {
+        setCurrentUnread(result.unreadCount);
+        setReadHere(0);
+      } else {
+        setReadHere((n) => n + result.updated);
+      }
+      setNotifications((ns) => ns.map((n) => (all || ids.includes(n.id) ? { ...n, read: true } : n)));
+      window.dispatchEvent(new Event('ihype-notifications-changed'));
+      return true;
     } catch {
-      // Optimistic update stays even if the network call fails — worst case
-      // the row re-appears as unread on next visit, not a broken UI now.
+      setSaveFailed(true);
+      return false;
+    } finally {
+      busy.current = false;
+      setSaving(false);
     }
   }
 
-  async function markAllRead() {
-    // The route marks every unread row, not just this page's — so the count
-    // goes to zero rather than down by what is on screen.
-    setReadHere(serverUnread ?? notifications.length);
-    setNotifications((ns) => ns.map((n) => ({ ...n, read: true })));
-    try {
-      await fetch('/api/me/notifications', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ all: true }),
-      });
-    } catch {
-      // Same as above.
-    }
-  }
-
-  function handleClick(n: Notification) {
-    if (!n.read) void markRead([n.id]);
+  async function handleClick(n: Notification) {
+    if (!n.read && !(await markRead([n.id]))) return;
     if (n.link) router.push(n.link);
   }
+
+  async function loadMore() {
+    if (busy.current || !ownSession || !notifications.length) return;
+    busy.current = true;
+    setSaving(true);
+    setSaveFailed(false);
+    try {
+      const cursor = notifications[notifications.length - 1].id;
+      const response = await fetch(`/api/me/notifications?cursor=${encodeURIComponent(cursor)}`, { cache: 'no-store' });
+      if (!response.ok) throw new Error('Load failed');
+      const result = await response.json();
+      if (result.userId !== viewerId || !Array.isArray(result.notifications)) throw new Error('Session changed');
+      if (typeof result.unreadCount === 'number') {
+        setCurrentUnread(result.unreadCount);
+        setReadHere(0);
+      }
+      setNotifications((rows) => [...rows, ...result.notifications.filter((n: Notification) => !rows.some((row) => row.id === n.id))]);
+    } catch {
+      setSaveFailed(true);
+    } finally {
+      busy.current = false;
+      setSaving(false);
+    }
+  }
+
+  if (!ownSession) return null;
 
   return (
     <div className="notifications-page">
@@ -138,10 +175,11 @@ export function NotificationsList({
           {unreadCount > 0 && <div className="notifications-unread-sub">{unreadCount} {t('notificationsList.unreadSuffix', 'unread')}</div>}
         </div>
         {unreadCount > 0 && (
-          <button className="button secondary small" onClick={markAllRead} type="button">{t('notificationsList.markAllRead', 'Mark all read')}</button>
+          <button className="button secondary small" disabled={saving} onClick={() => void markRead([], true)} type="button">{t('notificationsList.markAllRead', 'Mark all read')}</button>
         )}
       </div>
 
+      {saveFailed && <p role="alert">{t('notificationsList.unavailable', 'Your notifications could not be loaded just now. Refresh to try again.')}</p>}
       <div className="notifications-tabs">
         <button
           className={`notifications-tab${tab === 'all' ? ' active' : ''}`}
@@ -181,9 +219,9 @@ export function NotificationsList({
               className={`notifications-item${!n.read ? ' unread' : ''}`}
               key={n.id}
               onClick={() => handleClick(n)}
-              role={n.link ? 'link' : undefined}
+              role={n.link ? 'link' : 'button'}
               tabIndex={0}
-              onKeyDown={(e) => { if (e.key === 'Enter') handleClick(n); }}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void handleClick(n); } }}
             >
               <div className="notifications-icon" style={{ background: `${color}26` }}>{iconForType(n.type, color)}</div>
               <div className="notifications-body">
@@ -205,21 +243,26 @@ export function NotificationsList({
             .replace('{total}', formatNumber(locale, serverTotal))}
         </p>
       ) : null}
+      {serverTotal !== null && isTruncatedList(notifications.length, serverTotal) && (
+        <button className="button secondary" disabled={saving} onClick={() => void loadMore()} type="button">
+          {t('notificationsList.loadMore', 'Load more notifications')}
+        </button>
+      )}
 
       <style>{`
-        .notifications-page { max-width: 720px; margin: 0 auto; padding: 32px 24px 100px; }
+        .notifications-page { max-width: 720px; margin: 0 auto; padding: 16px 0 32px; }
         .notifications-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 32px; gap: 12px; }
         .notifications-header h1 { font-family: var(--font-display); font-size: 1.75rem; font-weight: 800; letter-spacing: -.02em; color: var(--ink); }
         .notifications-unread-sub { font-size: 0.9375rem; color: var(--ink-a65); margin-top: 4px; }
         .notifications-tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--line); margin-bottom: 24px; }
-        .notifications-tab { padding: 10px 0; border: none; background: none; border-bottom: 2px solid transparent; cursor: pointer; font-size: 0.9375rem; font-weight: 600; color: var(--ink-a65); transition: all 150ms; font-family: inherit; }
+        .notifications-tab { min-height: 48px; min-width: 48px; padding: 10px 0; border: none; background: none; border-bottom: 2px solid transparent; cursor: pointer; font-size: 0.9375rem; font-weight: 600; color: var(--ink-a65); transition: all 150ms; font-family: inherit; }
         .notifications-tab.active { color: var(--ink); border-color: var(--accent); }
         .notifications-item { display: flex; gap: 16px; align-items: flex-start; padding: 18px 0; border-bottom: 1px solid var(--line); cursor: pointer; transition: opacity 150ms; }
         .notifications-item:hover { opacity: .85; }
         .notifications-item.unread { background: rgba(var(--accent-rgb),.03); }
         .notifications-icon { width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
         .notifications-body { flex: 1; min-width: 0; }
-        .notifications-text { font-size: 0.9375rem; line-height: 1.5; color: var(--ink-a90, var(--ink)); margin-bottom: 4px; }
+        .notifications-text { overflow-wrap: anywhere; font-size: 0.9375rem; line-height: 1.5; color: var(--ink-a90, var(--ink)); margin-bottom: 4px; }
         .notifications-time { font-family: var(--font-mono); font-size: 0.9375rem; text-transform: uppercase; letter-spacing: .12em; color: var(--ink-a65); }
         .notifications-unread-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex-shrink: 0; margin-top: 6px; }
         .notifications-empty { text-align: center; padding: 60px 24px; color: var(--ink-a65); }

@@ -30,14 +30,9 @@ crons = [
   "0 3 * * *",    # session-cleanup, push-cleanup, identity-detach (30-day IP scrub), ad-audio-sweep
   "0 4 * * 1",    # audit-log-rotate (Monday)
   "0 6 * * *",    # feature-shows
-  "0 8 * * *",    # digest
-  "0 9 * * 1",    # weekly-picks, artist-digest, admin-report, follow-digest (Monday)
-  "0 10 * * *",   # new-to-scene
-  "0 11 * * *",   # artist-onboarding
-  "0 12 * * *",   # show-reminders, workbench-digest, held-track-notice
+  "0 9 * * 1",    # admin-report (Monday)
+  "0 12 * * *",   # workbench-digest, held-track-notice
   "0 13 * * *",   # show-payouts, ad-settlement, split-settlement
-  "0 14 * * *",   # onboarding
-  "0 15 * * *",   # welcome-sequence
   "0 5 * * *",    # backup-verify, stripe-reconcile
   "0 7 * * *",    # daily-ops
   "0 * * * *",    # anomaly-check (every hour)
@@ -47,7 +42,6 @@ crons = [
   "0 16 * * *",   # post-show-recap (morning-after recap for attendees)
   # This slot used to be a NOTE reading 'nearby-show-notify runs at "0 9 * * *"
   # (already covered by daily 9am slot)'. There was no daily 9am slot: the two
-  # nine-o'clock entries are "0 9 * * 1" (Monday) and "0 9 1 * *" (the 1st).
   # The dispatcher matches `job.schedule === event.cron` EXACTLY, so the job
   # never once fired — fans were never told about a show near them. A test now
   # asserts every dispatcher schedule appears here, because the thing that hid
@@ -55,6 +49,4 @@ crons = [
   "0 9 * * *",    # nearby-show-notify
   # NOTE: rsvp-reminders runs at "0 * * * *" (already covered by hourly slot)
   # NOTE: capacity-alerts runs at "0 * * * *" (already covered by hourly slot)
-  # NOTE: weekly-digest runs at "0 9 * * 1" (already covered by Monday 9am slot)
-  "0 9 1 * *",  # artist-earnings-summary (1st of month)
 ]
