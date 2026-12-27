@@ -22,6 +22,7 @@ export const TurnstileWidget = forwardRef<TurnstileWidgetHandle, {
   onExpire?: () => void;
 }>(function TurnstileWidget({ onToken, onExpire }, ref) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const generationRef = useRef(0);
   const widgetIdRef = useRef<string | null>(null);
   const onTokenRef = useRef(onToken);
   const onExpireRef = useRef(onExpire);
@@ -40,10 +41,15 @@ export const TurnstileWidget = forwardRef<TurnstileWidgetHandle, {
 
   const renderWidget = useCallback(() => {
     if (!containerRef.current || !window.turnstile || !siteKey || widgetIdRef.current) return;
+    const generation = ++generationRef.current;
     widgetIdRef.current = window.turnstile.render(containerRef.current, {
       sitekey: siteKey,
-      callback: (token: string) => onTokenRef.current(token),
-      'expired-callback': () => onExpireRef.current?.(),
+      callback: (token: string) => {
+        if (generationRef.current === generation) onTokenRef.current(token);
+      },
+      'expired-callback': () => {
+        if (generationRef.current === generation) onExpireRef.current?.();
+      },
     });
   }, [siteKey]);
 
@@ -77,6 +83,7 @@ export const TurnstileWidget = forwardRef<TurnstileWidgetHandle, {
 
   useEffect(() => {
     return () => {
+      generationRef.current++;
       if (widgetIdRef.current && window.turnstile) {
         window.turnstile.remove(widgetIdRef.current);
         widgetIdRef.current = null;

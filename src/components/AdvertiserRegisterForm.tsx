@@ -55,8 +55,9 @@ export function AdvertiserRegisterForm() {
           <div className="aar-check">✓</div>
           <h1 className="aar-title">{t('advertiserRegisterForm.checkInboxTitle', 'Check your inbox.')}</h1>
           <p className="aar-sub">
-            {t('advertiserRegisterForm.checkInboxSubPrefix', 'We sent a one-tap sign-in link to')} <b>{email.trim()}</b>. {t('advertiserRegisterForm.checkInboxSubSuffix', 'Open it to finish setting up your advertiser account and land straight in your campaign dashboard.')}
+            {t('advertiserRegisterForm.checkInboxSubPrefix', 'If your new registration could be completed, a sign-in link was requested for')} <b>{email.trim()}</b>. {t('advertiserRegisterForm.checkInboxSubSuffix', 'Open the link if it arrives. If it does not arrive or you already have an account, sign in to request a new link. You do not need to register again.')}
           </p>
+          <Link className="aar-btn" href="/login?callbackUrl=/app/me/advertising">{t('advertiserRegisterForm.signIn', 'Sign in')}</Link>
           <Link className="aar-link" href="/advertise">{t('advertiserRegisterForm.backToAdvertise', '← Back to Advertise')}</Link>
         </div>
         <style>{styles}</style>
@@ -124,6 +125,7 @@ export function AdvertiserRegisterForm() {
         <div className="aar-cat-row" id="category">
           {CATEGORIES.map((c) => (
             <button
+              aria-pressed={c.id === category}
               className={c.id === category ? 'aar-cat active' : 'aar-cat'}
               key={c.id}
               onClick={() => setCategory((cur) => (cur === c.id ? null : c.id))}
@@ -144,7 +146,7 @@ export function AdvertiserRegisterForm() {
           value={pitch}
         />
 
-        {error && <p className="aar-error">{error}</p>}
+        {error && <p className="aar-error" role="alert">{error}</p>}
 
         <button className="aar-btn" disabled={submitting} type="submit">
           {submitting ? t('advertiserRegisterForm.creating', 'Creating account…') : t('advertiserRegisterForm.submit', 'Create advertiser account →')}

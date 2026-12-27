@@ -262,8 +262,8 @@
   "advertiserRegisterForm.categoryTicketing": "チケッティング",
   "advertiserRegisterForm.categoryTour": "ツアーサポート",
   "advertiserRegisterForm.categoryVenuePromoter": "会場/プロモーター",
-  "advertiserRegisterForm.checkInboxSubPrefix": "ワンタップでサインインできるリンクを次の宛先に送りました：",
-  "advertiserRegisterForm.checkInboxSubSuffix": "開くと広告主アカウントの設定が完了し、そのままキャンペーン管理画面に入れます。",
+  "advertiserRegisterForm.checkInboxSubPrefix": "新規登録を完了できた場合、次のアドレスへのログインリンクがリクエストされました：",
+  "advertiserRegisterForm.checkInboxSubSuffix": "リンクが届いたら開いてください。届かない場合や、すでにアカウントがある場合は、ログインから新しいリンクをリクエストしてください。再登録は不要です。",
   "advertiserRegisterForm.checkInboxTitle": "メールをご確認ください。",
   "advertiserRegisterForm.companyNameLabel": "会社名",
   "advertiserRegisterForm.companyNamePlaceholder": "NorthBeat Pedals",
@@ -3162,5 +3162,16 @@
   "unifiedSearch.filter": "絞り込み",
   "unifiedSearch.events": "イベント",
   "unifiedSearch.retry": "再試行",
-  "unifiedSearch.publicLabel": "曲・アーティスト・会場・イベントを検索"
+  "unifiedSearch.publicLabel": "曲・アーティスト・会場・イベントを検索",
+  "eventsNewPage.venueClock": "会場のタイムゾーン",
+  "eventsNewPage.confirmVenueClock": "これが会場のタイムゾーンであることを確認します。",
+  "eventsNewPage.invalidVenueClock": "America/New_York など、有効なタイムゾーンを入力してください。",
+  "eventsNewPage.nonexistentClock": "この現地時刻は存在しません。別の時刻を選んでください。",
+  "eventsNewPage.ambiguousClock": "この現地時刻は2回発生します。どちらかを選んでください。",
+  "mmmMap.datepick.limit": "最大31日を選択できます。",
+  "mmmMap.datepick.done": "完了",
+  "eventsNewPage.removeSelectedProfile": "{name} を削除",
+  "eventsNewPage.profileSearching": "検索中…",
+  "eventsNewPage.profileNoMatches": "一致するプロフィールはありません。",
+  "showEdit.unknownStoredZone": "このイベントの保存済みタイムゾーンが不明です。ここでは時刻を編集できません。"
 }

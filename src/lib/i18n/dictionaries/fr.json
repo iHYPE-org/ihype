@@ -262,8 +262,8 @@
   "advertiserRegisterForm.categoryTicketing": "Billetterie",
   "advertiserRegisterForm.categoryTour": "Soutien de tournée",
   "advertiserRegisterForm.categoryVenuePromoter": "Salle/promoteur",
-  "advertiserRegisterForm.checkInboxSubPrefix": "Nous avons envoyé un lien de connexion en un clic à",
-  "advertiserRegisterForm.checkInboxSubSuffix": "Ouvrez-le pour finaliser votre compte annonceur et arriver directement dans votre tableau de bord de campagnes.",
+  "advertiserRegisterForm.checkInboxSubPrefix": "Si ta nouvelle inscription a pu aboutir, un lien de connexion a été demandé pour",
+  "advertiserRegisterForm.checkInboxSubSuffix": "Ouvre le lien s’il arrive. S’il n’arrive pas ou si tu as déjà un compte, connecte-toi pour demander un nouveau lien. Inutile de te réinscrire.",
   "advertiserRegisterForm.checkInboxTitle": "Consultez votre boîte mail.",
   "advertiserRegisterForm.companyNameLabel": "Nom de l'entreprise",
   "advertiserRegisterForm.companyNamePlaceholder": "NorthBeat Pedals",
@@ -3163,5 +3163,16 @@
   "unifiedSearch.filter": "Filtrer les résultats",
   "unifiedSearch.events": "Événements",
   "unifiedSearch.retry": "Réessayer",
-  "unifiedSearch.publicLabel": "Rechercher des titres, artistes, salles et événements"
+  "unifiedSearch.publicLabel": "Rechercher des titres, artistes, salles et événements",
+  "eventsNewPage.venueClock": "Fuseau horaire du lieu",
+  "eventsNewPage.confirmVenueClock": "Je confirme que c’est le fuseau horaire du lieu.",
+  "eventsNewPage.invalidVenueClock": "Saisissez un fuseau horaire valide, comme America/New_York.",
+  "eventsNewPage.nonexistentClock": "Cette heure locale n’existe pas. Choisissez une autre heure.",
+  "eventsNewPage.ambiguousClock": "Cette heure locale se produit deux fois. Choisissez laquelle.",
+  "mmmMap.datepick.limit": "Sélectionnez jusqu’à 31 jours.",
+  "mmmMap.datepick.done": "Terminé",
+  "eventsNewPage.removeSelectedProfile": "Retirer {name}",
+  "eventsNewPage.profileSearching": "Recherche…",
+  "eventsNewPage.profileNoMatches": "Aucun profil correspondant.",
+  "showEdit.unknownStoredZone": "Le fuseau horaire enregistré de cet événement est inconnu. Son heure ne peut pas être modifiée ici."
 }

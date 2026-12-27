@@ -2,9 +2,10 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useI18n } from '@/components/I18nProvider';
-import { instantFromWallClock, wallClockInZone } from '@/lib/zoned-time';
+import { wallClockCandidates, wallClockInZone } from '@/lib/zoned-time';
+import { formatDoorTime, isValidTimeZone } from '@/lib/format-locale';
 
 /**
  * The one place an organiser can correct a show after it exists.
@@ -44,20 +45,8 @@ export type EditableShow = {
   ticketsSoldCount: number;
 };
 
-/**
- * The first-paint value for a show with no stored zone: the instant read in
- * whatever zone this runtime is set to. It exists only so the server and the
- * client agree on the HTML; the effect below replaces it with the browser's own
- * reading as soon as one is available.
- */
-function toServerWallClock(iso: string): string {
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
 export function ShowEditForm({ show }: { show: EditableShow }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const router = useRouter();
   const [title, setTitle] = useState(show.title);
   const [description, setDescription] = useState(show.description);
@@ -66,38 +55,48 @@ export function ShowEditForm({ show }: { show: EditableShow }) {
      The browser's is read in an EFFECT, never during render: this form is
      server-rendered, the server's zone is UTC, and a zone read in render puts
      one wall clock in the HTML and a different one in the hydrated input. */
-  const [browserZone, setBrowserZone] = useState<string | null>(null);
-  const zone = show.timeZone || browserZone;
-  const [startsAt, setStartsAt] = useState(() => (
-    show.timeZone ? wallClockInZone(new Date(show.startsAt), show.timeZone) : toServerWallClock(show.startsAt)
-  ));
-  const edited = useRef(false);
+  const storedZone = isValidTimeZone(show.timeZone) ? show.timeZone : null;
+  const invalidStoredZone = Boolean(show.timeZone && !storedZone);
+  const [legacyZone, setLegacyZone] = useState('');
+  const [confirmed, setConfirmed] = useState(false);
+  const zone = storedZone || legacyZone;
+  const original = useMemo(() => new Date(show.startsAt), [show.startsAt]);
+  const [startsAt, setStartsAt] = useState(() => storedZone ? wallClockInZone(original,storedZone) : wallClockInZone(original,'UTC'));
+  const [timeEdited, setTimeEdited] = useState(false);
+  const [overlap, setOverlap] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (show.timeZone) return;
-    const here = Intl.DateTimeFormat().resolvedOptions().timeZone || null;
-    setBrowserZone(here);
-    /* Re-render the untouched field on the zone we just learned. A field the
-       organiser has already typed into is theirs and is left alone. */
-    if (here && !edited.current) setStartsAt(wallClockInZone(new Date(show.startsAt), here));
-  }, [show.timeZone, show.startsAt]);
+    if (storedZone || invalidStoredZone) return;
+    const here = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    setLegacyZone(here);
+    setStartsAt(wallClockInZone(original,here));
+  }, [storedZone,invalidStoredZone,original]);
 
-  const enteredInstant = (zone ? instantFromWallClock(startsAt, zone) : null) ?? new Date(startsAt);
-  const dateChanged = enteredInstant.getTime() !== new Date(show.startsAt).getTime();
+  const validZone = isValidTimeZone(zone);
+  const originalWall = validZone ? wallClockInZone(original,zone) : '';
+  const candidates = useMemo(() => validZone && timeEdited ? wallClockCandidates(startsAt,zone) : [], [startsAt,zone,validZone,timeEdited]);
+  const timeChanged = timeEdited && (startsAt !== originalWall || Boolean(overlap && overlap !== original.toISOString()));
+  // Do not truncate seconds or reinterpret an untouched existing instant,
+  // including one that falls in an overlap. Only a deliberate time edit
+  // requires a strict civil-time candidate and legacy-zone confirmation.
+  const enteredInstant = candidates.length === 1 ? candidates[0] : candidates.find(candidate => candidate.toISOString()===overlap);
+  const invalidEdit = timeChanged && (!enteredInstant || (!storedZone && !confirmed) || invalidStoredZone);
+  const dateChanged = timeChanged && !invalidEdit && enteredInstant?.getTime() !== original.getTime();
   const changed = title.trim() !== show.title || description.trim() !== show.description || dateChanged;
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (!changed || saving) return;
+    if (!changed || saving || invalidEdit) return;
     setSaving(true);
     setError(null);
     const body: Record<string, string> = {};
     if (title.trim() !== show.title) body.title = title.trim();
     if (description.trim() !== show.description) body.description = description.trim();
     if (dateChanged) {
-      body.startsAt = enteredInstant.toISOString();
+      body.startsAt = enteredInstant!.toISOString();
+      body.wallClock = startsAt;
       /* Only where the show had no clock of its own: an edit records the zone
          it was typed on, it never REASSIGNS a zone the venue already stated. */
       if (!show.timeZone && zone) body.timeZone = zone;
@@ -132,12 +131,25 @@ export function ShowEditForm({ show }: { show: EditableShow }) {
         <label htmlFor="show-edit-starts">{t('showEdit.startsLabel', 'Starts')}</label>
         <input
           id="show-edit-starts"
-          onChange={(e) => { edited.current = true; setStartsAt(e.target.value); }}
+          disabled={invalidStoredZone}
+          onChange={(e) => { setTimeEdited(true); setStartsAt(e.target.value); setOverlap(''); }}
           required
           type="datetime-local"
           value={startsAt}
         />
-        {zone ? <p className="show-edit-note">{t('showEdit.zoneNote', "Times are on the venue's clock:")} {zone}</p> : null}
+        {storedZone ? <p className="show-edit-note">{t('showEdit.zoneNote', "Times are on the venue's clock:")} {storedZone}</p> : null}
+        {invalidStoredZone && <p role="status">{t('showEdit.unknownStoredZone', 'This event has an unknown stored time zone. Its time cannot be edited here.')}</p>}
+        {!show.timeZone && <div className="field">
+          <label htmlFor="show-edit-zone">{t('eventsNewPage.venueClock', 'Venue time zone')}</label>
+          <input id="show-edit-zone" dir="ltr" value={legacyZone} onChange={event=>{
+            const next=event.target.value; setLegacyZone(next); setConfirmed(false); setOverlap('');
+            if (!timeEdited && isValidTimeZone(next)) setStartsAt(wallClockInZone(original,next));
+          }} />
+          <label className="event-clock-choice"><input type="checkbox" checked={confirmed} disabled={!validZone} onChange={event=>setConfirmed(event.target.checked)} /> {t('eventsNewPage.confirmVenueClock', 'I confirm this is the venue’s time zone.')}</label>
+          {!validZone && legacyZone && <p role="status">{t('eventsNewPage.invalidVenueClock', 'Enter a valid time zone, such as America/New_York.')}</p>}
+        </div>}
+        {timeChanged && validZone && candidates.length===0 && <p role="status">{t('eventsNewPage.nonexistentClock', 'This local time does not exist. Choose a different time.')}</p>}
+        {timeEdited && candidates.length>1 && <fieldset><legend>{t('eventsNewPage.ambiguousClock', 'This local time occurs twice. Choose which one.')}</legend>{candidates.map(candidate=><label className="event-clock-choice" key={candidate.toISOString()}><input name="show-edit-overlap" type="radio" checked={overlap===candidate.toISOString()} onChange={()=>setOverlap(candidate.toISOString())} /> {formatDoorTime(locale,candidate,zone,{hour:'numeric',minute:'2-digit'})} ({candidate.toISOString().slice(11,16)} UTC)</label>)}</fieldset>}
         {dateChanged && show.ticketsSoldCount > 0 ? (
           <p className="show-edit-note" role="status">
             {t('showEdit.holdersToldNote', 'Everyone holding a ticket will be told the new time when you save.')}
@@ -151,7 +163,7 @@ export function ShowEditForm({ show }: { show: EditableShow }) {
       {error ? <p className="show-edit-error" role="alert">{error}</p> : null}
       <div className="show-edit-actions">
         <Link className="mmm-btn-ghost" href={`/app/shows/${show.slug}`}>{t('showEdit.cancelLink', 'Back without saving')}</Link>
-        <button className="mmm-btn-primary" disabled={!changed || saving} type="submit">
+        <button className="mmm-btn-primary" disabled={!changed || saving || invalidEdit} type="submit">
           {saving ? t('showEdit.saving', 'Saving…') : t('showEdit.save', 'Save changes')}
         </button>
       </div>

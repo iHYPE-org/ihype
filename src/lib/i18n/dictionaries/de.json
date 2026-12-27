@@ -262,8 +262,8 @@
   "advertiserRegisterForm.categoryTicketing": "Ticketing",
   "advertiserRegisterForm.categoryTour": "Tour-Support",
   "advertiserRegisterForm.categoryVenuePromoter": "Location/Promoter",
-  "advertiserRegisterForm.checkInboxSubPrefix": "Wir haben einen Ein-Klick-Anmeldelink geschickt an",
-  "advertiserRegisterForm.checkInboxSubSuffix": "Öffne ihn, um dein Werbekonto fertig einzurichten und direkt in deinem Kampagnen-Dashboard zu landen.",
+  "advertiserRegisterForm.checkInboxSubPrefix": "Wenn deine Neuregistrierung abgeschlossen werden konnte, wurde ein Anmeldelink angefordert für",
+  "advertiserRegisterForm.checkInboxSubSuffix": "Öffne den Link, wenn er ankommt. Falls er nicht ankommt oder du bereits ein Konto hast, fordere beim Anmelden einen neuen Link an. Du musst dich nicht erneut registrieren.",
   "advertiserRegisterForm.checkInboxTitle": "Schau in dein Postfach.",
   "advertiserRegisterForm.companyNameLabel": "Firmenname",
   "advertiserRegisterForm.companyNamePlaceholder": "NorthBeat Pedals",
@@ -3163,5 +3163,16 @@
   "unifiedSearch.filter": "Ergebnisse filtern",
   "unifiedSearch.events": "Veranstaltungen",
   "unifiedSearch.retry": "Erneut versuchen",
-  "unifiedSearch.publicLabel": "Tracks, Acts, Spielstätten und Veranstaltungen suchen"
+  "unifiedSearch.publicLabel": "Tracks, Acts, Spielstätten und Veranstaltungen suchen",
+  "eventsNewPage.venueClock": "Zeitzone des Veranstaltungsorts",
+  "eventsNewPage.confirmVenueClock": "Ich bestätige die Zeitzone des Veranstaltungsorts.",
+  "eventsNewPage.invalidVenueClock": "Gib eine gültige Zeitzone ein, z. B. America/New_York.",
+  "eventsNewPage.nonexistentClock": "Diese Ortszeit existiert nicht. Wähle eine andere Uhrzeit.",
+  "eventsNewPage.ambiguousClock": "Diese Ortszeit kommt zweimal vor. Wähle eine aus.",
+  "mmmMap.datepick.limit": "Wähle bis zu 31 Tage.",
+  "mmmMap.datepick.done": "Fertig",
+  "eventsNewPage.removeSelectedProfile": "{name} entfernen",
+  "eventsNewPage.profileSearching": "Suche läuft…",
+  "eventsNewPage.profileNoMatches": "Keine passenden Profile.",
+  "showEdit.unknownStoredZone": "Die gespeicherte Zeitzone dieses Events ist unbekannt. Seine Uhrzeit kann hier nicht bearbeitet werden."
 }

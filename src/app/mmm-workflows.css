@@ -724,3 +724,15 @@ html.a11y-reduce-motion .mmm-settings-pill { transition: none !important; }
 .event-draft-choice { display: grid; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
 .event-draft-choice > button, .event-draft-choice > a { min-height: 48px; white-space: normal; overflow-wrap: anywhere; }
 .event-draft-choice > a { display: flex; align-items: center; color: var(--accent-text); }
+
+/* The full label, rather than the small native check indicator, is the
+   venue-clock confirmation target. */
+.field .event-clock-choice { display: flex; align-items: center; gap: 8px; min-height: 48px; cursor: pointer; }
+.field .event-clock-choice input { width: 20px; height: 20px; flex: 0 0 20px; padding: 0; }
+
+.event-profile-selection { display:flex; align-items:center; gap:8px; padding:8px 12px; border:1px solid var(--line); border-radius:12px; }
+.event-profile-selection-name { flex:1; min-width:0; overflow-wrap:anywhere; }
+.event-profile-remove.mmm-btn-ghost { flex:0 0 48px; min-width:48px; min-height:48px; padding:0; }
+.event-profile-results { border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+.event-profile-option { display:block; width:100%; min-height:48px; padding:8px 12px; text-align:start; background:var(--bg-surface); color:var(--ink); border:0; border-block-end:1px solid var(--line); overflow-wrap:anywhere; cursor:pointer; }
+.event-profile-option[aria-selected="true"] { background:var(--accent); color:var(--ink-on-accent); }

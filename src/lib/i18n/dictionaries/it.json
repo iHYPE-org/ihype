@@ -262,8 +262,8 @@
   "advertiserRegisterForm.categoryTicketing": "Biglietteria",
   "advertiserRegisterForm.categoryTour": "Supporto tour",
   "advertiserRegisterForm.categoryVenuePromoter": "Locale/promoter",
-  "advertiserRegisterForm.checkInboxSubPrefix": "Abbiamo inviato un link di accesso immediato a",
-  "advertiserRegisterForm.checkInboxSubSuffix": "Aprilo per completare la configurazione del tuo account inserzionista e arrivare dritto nella dashboard delle campagne.",
+  "advertiserRegisterForm.checkInboxSubPrefix": "Se è stato possibile completare la nuova registrazione, è stato richiesto un link di accesso per",
+  "advertiserRegisterForm.checkInboxSubSuffix": "Apri il link se arriva. Se non arriva o hai già un account, accedi per richiederne uno nuovo. Non serve registrarsi di nuovo.",
   "advertiserRegisterForm.checkInboxTitle": "Controlla la posta.",
   "advertiserRegisterForm.companyNameLabel": "Nome dell'azienda",
   "advertiserRegisterForm.companyNamePlaceholder": "NorthBeat Pedals",
@@ -3163,5 +3163,16 @@
   "unifiedSearch.filter": "Filtra risultati",
   "unifiedSearch.events": "Eventi",
   "unifiedSearch.retry": "Riprova",
-  "unifiedSearch.publicLabel": "Cerca brani, artisti, locali ed eventi"
+  "unifiedSearch.publicLabel": "Cerca brani, artisti, locali ed eventi",
+  "eventsNewPage.venueClock": "Fuso orario del locale",
+  "eventsNewPage.confirmVenueClock": "Confermo che questo è il fuso orario del locale.",
+  "eventsNewPage.invalidVenueClock": "Inserisci un fuso orario valido, ad esempio America/New_York.",
+  "eventsNewPage.nonexistentClock": "Questo orario locale non esiste. Scegline un altro.",
+  "eventsNewPage.ambiguousClock": "Questo orario locale si verifica due volte. Scegli quale.",
+  "mmmMap.datepick.limit": "Seleziona fino a 31 giorni.",
+  "mmmMap.datepick.done": "Fine",
+  "eventsNewPage.removeSelectedProfile": "Rimuovi {name}",
+  "eventsNewPage.profileSearching": "Ricerca in corso…",
+  "eventsNewPage.profileNoMatches": "Nessun profilo corrispondente.",
+  "showEdit.unknownStoredZone": "Il fuso orario salvato di questo evento è sconosciuto. Non è possibile modificarne l’orario qui."
 }

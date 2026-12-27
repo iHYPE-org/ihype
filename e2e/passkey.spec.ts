@@ -209,7 +209,7 @@ test('a fresh passkey member can discover, play, HYPE, find a show and sign back
     await entry.getByRole('button', { name: 'Account', exact: true }).click();
     await entry.getByRole('link', { name: 'Sign Up to Join', exact: true }).click();
     await expect(page).toHaveURL(/\/register(?:[?#]|$)/);
-    await page.getByRole('tab', { name: /^Passkey/ }).click();
+    await page.getByRole('button', { name: /^Passkey/ }).click();
     await page.getByRole('checkbox', { name: /13 years/ }).check();
     // Wait for the real test widget's form token, without writing one or
     // intercepting a verification response. No repeated registration.
@@ -317,5 +317,109 @@ test('a fresh passkey member can discover, play, HYPE, find a show and sign back
   } finally {
     await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId });
     await cdp.detach();
+  }
+});
+
+test('signup fallback waits for a fresh bot challenge after the passkey prompt fails', async ({ page, context }) => {
+  test.skip(!canSeedSession(), 'Needs isolated Workerd scratch database and auth secret.');
+  const base = new URL(process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3000');
+  const email = `fallback-${Date.now()}@example.test`;
+  await context.route('**/*', route => {
+    const origin = new URL(route.request().url()).origin;
+    return origin === base.origin || origin === 'https://challenges.cloudflare.com' ? route.continue() : route.abort();
+  });
+  // Interrupt only the device-prompt setup, not either registration request
+  // or the server bot check. The real configured test widget supplies both
+  // challenge callbacks.
+  await page.route('**/api/auth/passkey/register-first?*', route => route.fulfill({ status: 503, body: '{}' }));
+  await page.goto('/register');
+  const passkey = page.getByRole('button', { name: /^Passkey/ });
+  await passkey.focus();
+  await page.keyboard.press('Enter');
+  await expect(passkey).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('checkbox', { name: /13 years/ }).check();
+  await expect(page.locator('input[name="cf-turnstile-response"]')).toHaveValue(/.+/, { timeout: 25_000 });
+  // Hold the next widget's *real* callback until the fallback tap. The old
+  // token is consumed, and the test deliberately does not fake a fresh one.
+  await page.evaluate(() => {
+    const widget = window.turnstile!;
+    const original = widget.render.bind(widget);
+    const state = window as Window & { releaseFallbackChallenge?: () => void };
+    widget.render = (container, options) => original(container, {
+      ...options,
+      callback: (token: string) => {
+        state.releaseFallbackChallenge = () => (options.callback as (token: string) => void)(token);
+      },
+    });
+  });
+  const registrations: Array<{ passkeyFlow?: boolean, email?: string, turnstileToken?: string }> = [];
+  page.on('request', req => {
+    if (new URL(req.url()).pathname === '/api/register' && req.method() === 'POST') registrations.push(req.postDataJSON());
+  });
+  const first = page.waitForResponse(r => new URL(r.url()).pathname === '/api/register' && r.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Create account with passkey' }).click();
+  expect((await first).ok()).toBe(true);
+  await expect(page.locator('.authcard-status-error[role=alert]')).toContainText('Could not start passkey setup');
+  await page.getByLabel('Finish with a magic link').fill(email);
+  await expect.poll(() => page.evaluate(() => Boolean((window as Window & { releaseFallbackChallenge?: () => void }).releaseFallbackChallenge)), { timeout: 25_000 }).toBe(true);
+  const retry = page.getByRole('button', { name: 'Email me a link instead' });
+  await retry.click();
+  await expect(page.locator('.authcard-status-error[role=alert]')).toContainText('Still verifying');
+  expect(registrations).toHaveLength(1);
+  await page.evaluate(() => (window as Window & { releaseFallbackChallenge?: () => void }).releaseFallbackChallenge!());
+  const second = page.waitForResponse(r => new URL(r.url()).pathname === '/api/register' && r.request().method() === 'POST');
+  const mail = page.waitForResponse(r => new URL(r.url()).pathname === '/api/auth/magic-link' && r.request().method() === 'POST');
+  await retry.click();
+  expect((await second).ok()).toBe(true);
+  expect(registrations).toHaveLength(2);
+  expect(registrations[0]).toMatchObject({ passkeyFlow: true, turnstileToken: expect.any(String) });
+  expect(registrations[0].email).toBeUndefined();
+  expect(registrations[1]).toMatchObject({ passkeyFlow: false, email, turnstileToken: expect.any(String) });
+  const result = await mail;
+  expect([200, 500]).toContain(result.status()); // scratch does not normally configure delivery
+  if (!result.ok()) {
+    await expect(page.locator('.authcard-status-error[role=alert]')).toBeVisible();
+    await expect(retry).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Try passkey again' })).toHaveCount(0);
+    const retried = page.waitForResponse(r => new URL(r.url()).pathname === '/api/auth/magic-link' && r.request().method() === 'POST');
+    await retry.click();
+    await retried;
+    expect(registrations).toHaveLength(2);
+  }
+});
+
+test('advertiser registration is recoverable and same-company accounts remain distinct', async ({ page }) => {
+  test.skip(!canSeedSession(), 'Needs isolated Workerd scratch database and auth secret.');
+  const stamp = Date.now();
+  const company = `Scratch Music ${stamp}`;
+  const firstEmail = `advertiser-first-${stamp}@example.test`;
+  const secondEmail = `advertiser-second-${stamp}@example.test`;
+  async function register(email: string) {
+    await page.goto('/advertise/register');
+    await page.getByLabel('Company name').fill(company);
+    await page.getByLabel('Email', { exact: true }).fill(email);
+    const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/advertise/register' && r.request().method() === 'POST');
+    await page.getByRole('button', { name: /Create advertiser account/ }).click();
+    expect((await response).status()).toBe(200);
+    await expect(page.getByText(/You do not need to register again/)).toBeVisible();
+    await expect(page.locator('.aar-done').getByRole('link', { name: 'Sign in', exact: true })).toHaveAttribute('href', '/login?callbackUrl=/app/me/advertising');
+  }
+  await register(firstEmail);
+  await register(secondEmail);
+  await register(firstEmail);
+  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+  try {
+    const members = await db.user.findMany({
+      where: { email: { in: [firstEmail, secondEmail] } },
+      select: { id: true, username: true, role: true, advertiserAccount: { select: { companyName: true } } },
+    });
+    expect(members).toHaveLength(2);
+    expect(new Set(members.map(member => member.username)).size).toBe(2);
+    for (const member of members) {
+      expect(member.role).toBe('ADVERTISER');
+      expect(member.advertiserAccount?.companyName).toBe(company);
+    }
+  } finally {
+    await db.$disconnect();
   }
 });

@@ -1,12 +1,10 @@
 import { test, expect } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { parseRangeHeader } from '../src/lib/http-range';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { applySessionCookie, canSeedSession, databaseUrl, seedPlayableStation } from './fixtures/session';
 
 // No new audio or video. The existing authorized signal-chime fixture is used
-// for both queue entries; distinct query tags distinguish actual network loads.
+// for both queue entries; distinct canonical catalog IDs distinguish actual network loads.
 // Video metadata and the external frame are intercepted synthetic fixtures.
 test.skip(!canSeedSession(), 'Needs the isolated Workerd database and session fixture.');
 test.use({ serviceWorkers: 'block' });
@@ -19,40 +17,29 @@ test('data-saving playback is optional, prevents speculative requests and keeps 
   const items = await prisma.fanPlaylistItem.findMany({ where: { playlistId: seeded.playlistId }, orderBy: { position: 'asc' } });
   const artwork = '/icons/icon-512.png?playback-data-saver=cover';
   let settingsTab: Awaited<ReturnType<typeof context.newPage>> | undefined;
+  let originalArtwork: string | null | undefined;
   const mediaRequests: string[] = [];
   const artworkRequests: string[] = [];
   const metadataRequests: string[] = [];
   const videoRequests: string[] = [];
   try {
     expect(items).toHaveLength(2);
-    for (const [index, item] of items.entries()) {
-      const url = new URL(item.url);
-      url.searchParams.set('playback-data-saver', index === 0 ? 'current' : 'next');
-      await prisma.fanPlaylistItem.update({ where: { id: item.id }, data: { url: url.toString(), artworkUrl: index === 0 ? artwork : null } });
-    }
+    const currentPath = `/api/media/${items[0].mediaId}`;
+    const nextPath = `/api/media/${items[1].mediaId}`;
+    const catalogTrack = await prisma.artistMediaAsset.findUniqueOrThrow({ where: { hexId: items[0].mediaId }, select: { artworkUrl: true } });
+    originalArtwork = catalogTrack.artworkUrl;
+    await prisma.artistMediaAsset.update({ where: { hexId: items[0].mediaId }, data: { artworkUrl: artwork } });
     await context.addInitScript((accountId) => {
       localStorage.setItem('ihype_cookie_consent', 'accepted');
       if (!localStorage.getItem(`ihype-global-media-player:${accountId}`)) localStorage.setItem(`ihype-global-media-player:${accountId}`, JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
     }, member.user.id);
     await page.setViewportSize({ width: 393, height: 720 });
-    // The Workerd static fixture answers a Range request with plain 200 and
-    // no Accept-Ranges, unlike the real /cdn media endpoint. As in the
-    // retained-player browser regression, serve the exact checked-in fixture
-    // bytes with production's single-range parser and real 200/206/416 semantics.
-    // No media element, setter, clock, or transport is mocked.
-    const chime = readFileSync('public/audio/samples/signal-chime.wav');
-    await page.route(/\/audio\/samples\/signal-chime\.wav\?.*playback-data-saver=/, async route => {
-      mediaRequests.push(new URL(route.request().url()).searchParams.get('playback-data-saver') ?? '');
-      const requested = parseRangeHeader(route.request().headers().range ?? null, chime.length);
-      const headers = { 'content-type': 'audio/wav', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
-      if (requested.kind === 'unsatisfiable') {
-        await route.fulfill({ status: 416, headers: { ...headers, 'content-range': `bytes */${chime.length}` } });
-      } else if (requested.kind === 'partial') {
-        const { start, end } = requested;
-        await route.fulfill({ status: 206, headers: { ...headers, 'content-range': `bytes ${start}-${end}/${chime.length}`, 'content-length': String(end - start + 1) }, body: chime.subarray(start, end + 1) });
-      } else {
-        await route.fulfill({ status: 200, headers: { ...headers, 'content-length': String(chime.length) }, body: chime });
-      }
+    // Observe the two exact canonical media routes, forwarding the native
+    // request to the actual scratch Worker, which serves the authorized
+    // inline chime with its real byte-range response. No fake transport.
+    await page.route(url => url.pathname === currentPath || url.pathname === nextPath, async route => {
+      mediaRequests.push(new URL(route.request().url()).pathname === currentPath ? 'current' : 'next');
+      await route.continue();
     });
     await page.route(/\/icons\/icon-512\.png\?playback-data-saver=cover/, async route => {
       artworkRequests.push(route.request().url());
@@ -109,7 +96,7 @@ test('data-saving playback is optional, prevents speculative requests and keeps 
     expect(duration).toBeGreaterThan(0);
     expect(Number.isFinite(duration)).toBe(true);
     const currentUrl = await audio.getAttribute('src');
-    expect(currentUrl).toMatch(/playback-data-saver=current/);
+    expect(currentUrl).toBe(currentPath);
     const seek = full.getByRole('slider', { name: 'Seek', exact: true });
     // Drive two distinct real seeks while paused so a naturally paused
     // midpoint cannot accidentally satisfy the check. The native decoder
@@ -161,7 +148,7 @@ test('data-saving playback is optional, prevents speculative requests and keeps 
     await otherToggle.click();
     await expect(otherToggle).toHaveAttribute('aria-checked', 'false');
     await page.bringToFront();
-    await expect(preload).toHaveAttribute('src', /playback-data-saver=next/);
+    await expect(preload).toHaveAttribute('src', nextPath);
     await expect.poll(() => mediaRequests.includes('next')).toBe(true);
     await settingsTab.bringToFront();
     await otherToggle.click();
@@ -175,11 +162,11 @@ test('data-saving playback is optional, prevents speculative requests and keeps 
     settingsTab = undefined;
     await pill.getByRole('button', { name: 'Next', exact: true }).click();
     await expect(pill).toContainText(seeded.neighbourTitle);
-    await expect(audio).toHaveAttribute('src', /playback-data-saver=next/);
+    await expect(audio).toHaveAttribute('src', nextPath);
     await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => !el.paused)).toBe(true);
   } finally {
     await settingsTab?.close();
-    for (const item of items) await prisma.fanPlaylistItem.update({ where: { id: item.id }, data: { url: item.url, artworkUrl: item.artworkUrl } });
+    if (originalArtwork !== undefined) await prisma.artistMediaAsset.update({ where: { hexId: items[0].mediaId }, data: { artworkUrl: originalArtwork } });
     await prisma.$disconnect();
   }
 });
@@ -193,30 +180,22 @@ test('an interrupted audio request advances to available music and explicit repl
   const seeded = await seedPlayableStation({ fanUserId: member.user.id, key: `network-walk-${stamp}`, includeNeighbour: true });
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
   const items = await prisma.fanPlaylistItem.findMany({ where: { playlistId: seeded.playlistId }, orderBy: { position: 'asc' } });
-  const chime = readFileSync('public/audio/samples/signal-chime.wav');
   let interrupted = true;
   const attempted: string[] = [];
   try {
     expect(items).toHaveLength(2);
-    for (const [index, item] of items.entries()) {
-      const url = new URL(item.url);
-      url.searchParams.set('qa-network-walk', index === 0 ? 'first' : 'next');
-      await prisma.fanPlaylistItem.update({ where: { id: item.id }, data: { url: url.toString() } });
-    }
+    const firstPath = `/api/media/${items[0].mediaId}`;
+    const nextPath = `/api/media/${items[1].mediaId}`;
     await context.addInitScript((accountId) => {
       localStorage.setItem('ihype_cookie_consent', 'accepted');
       localStorage.setItem('ihype-data-saving-playback', '1');
       if (!localStorage.getItem(`ihype-global-media-player:${accountId}`)) localStorage.setItem(`ihype-global-media-player:${accountId}`, JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
     }, member.user.id);
-    await page.route(/\/audio\/samples\/signal-chime\.wav\?.*qa-network-walk=/, async route => {
-      const tag = new URL(route.request().url()).searchParams.get('qa-network-walk') ?? '';
+    await page.route(url => url.pathname === firstPath || url.pathname === nextPath, async route => {
+      const tag = new URL(route.request().url()).pathname === firstPath ? 'first' : 'next';
       attempted.push(tag);
       if (tag === 'first' && interrupted) return route.abort('internetdisconnected');
-      const range = parseRangeHeader(route.request().headers().range ?? null, chime.length);
-      const headers = { 'content-type': 'audio/wav', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
-      if (range.kind === 'unsatisfiable') return route.fulfill({ status: 416, headers: { ...headers, 'content-range': `bytes */${chime.length}` } });
-      if (range.kind === 'partial') return route.fulfill({ status: 206, headers: { ...headers, 'content-range': `bytes ${range.start}-${range.end}/${chime.length}`, 'content-length': String(range.end - range.start + 1) }, body: chime.subarray(range.start, range.end + 1) });
-      return route.fulfill({ status: 200, headers: { ...headers, 'content-length': String(chime.length) }, body: chime });
+      return route.continue();
     });
     await page.setViewportSize({ width: 393, height: 720 });
     await page.goto(`/app/playlists/${seeded.playlistId}`);
@@ -240,13 +219,12 @@ test('an interrupted audio request advances to available music and explicit repl
     await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => !el.paused && el.readyState >= 2 && el.currentTime > 0.05)).toBe(true);
     expect(attempted.filter(tag => tag === 'first').length).toBeGreaterThan(firstRequests);
     await expect(audio).toHaveAttribute('data-network-walk-probe', 'same');
-    await expect(audio).toHaveAttribute('src', /qa-network-walk=first/);
+    await expect(audio).toHaveAttribute('src', firstPath);
     await mini.getByRole('button', { name: 'Pause', exact: true }).click();
     await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => el.paused)).toBe(true);
     await mini.getByRole('button', { name: 'Play', exact: true }).click();
     await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => !el.paused)).toBe(true);
   } finally {
-    for (const item of items) await prisma.fanPlaylistItem.update({ where: { id: item.id }, data: { url: item.url } });
     await prisma.$disconnect();
   }
 });
@@ -260,15 +238,11 @@ test('keyboard transport and Media Session actions operate on the same real queu
   const seeded = await seedPlayableStation({ fanUserId: member.user.id, key: `media-session-${stamp}`, includeNeighbour: true });
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
   const items = await prisma.fanPlaylistItem.findMany({ where: { playlistId: seeded.playlistId }, orderBy: { position: 'asc' } });
-  const chime = readFileSync('public/audio/samples/signal-chime.wav');
   const requests: string[] = [];
   try {
     expect(items).toHaveLength(2);
-    for (const [index, item] of items.entries()) {
-      const url = new URL(item.url);
-      url.searchParams.set('qa-session', index === 0 ? 'first' : 'next');
-      await prisma.fanPlaylistItem.update({ where: { id: item.id }, data: { url: url.toString() } });
-    }
+    const firstPath = `/api/media/${items[0].mediaId}`;
+    const nextPath = `/api/media/${items[1].mediaId}`;
     await context.addInitScript((accountId) => {
       localStorage.setItem('ihype_cookie_consent', 'accepted');
       localStorage.setItem('ihype-data-saving-playback', '1');
@@ -290,13 +264,9 @@ test('keyboard transport and Media Session actions operate on the same real queu
         },
       });
     }, member.user.id);
-    await page.route(/\/audio\/samples\/signal-chime\.wav\?.*qa-session=/, async route => {
-      requests.push(new URL(route.request().url()).searchParams.get('qa-session') ?? '');
-      const range = parseRangeHeader(route.request().headers().range ?? null, chime.length);
-      const headers = { 'content-type': 'audio/wav', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
-      if (range.kind === 'unsatisfiable') return route.fulfill({ status: 416, headers: { ...headers, 'content-range': `bytes */${chime.length}` } });
-      if (range.kind === 'partial') return route.fulfill({ status: 206, headers: { ...headers, 'content-range': `bytes ${range.start}-${range.end}/${chime.length}`, 'content-length': String(range.end - range.start + 1) }, body: chime.subarray(range.start, range.end + 1) });
-      return route.fulfill({ status: 200, headers: { ...headers, 'content-length': String(chime.length) }, body: chime });
+    await page.route(url => url.pathname === firstPath || url.pathname === nextPath, async route => {
+      requests.push(new URL(route.request().url()).pathname === firstPath ? 'first' : 'next');
+      return route.continue();
     });
     await page.setViewportSize({ width: 393, height: 600 });
     await page.goto(`/app/playlists/${seeded.playlistId}`);
@@ -313,6 +283,7 @@ test('keyboard transport and Media Session actions operate on the same real queu
     await expect(mini).toContainText(seeded.title);
     await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => !el.paused && el.readyState >= 2)).toBe(true);
     await expect.poll(() => page.evaluate(() => ({ title: navigator.mediaSession.metadata?.title, state: navigator.mediaSession.playbackState }))).toEqual({ title: seeded.title, state: 'playing' });
+    await expect.poll(() => requests.includes('first')).toBe(true);
     expect(requests).not.toContain('next');
     await audio.evaluate(el => { (el as HTMLElement).dataset.mediaSessionProbe = 'same'; });
     const invoke = (details: MediaSessionActionDetails) => page.evaluate(d => {
@@ -331,12 +302,13 @@ test('keyboard transport and Media Session actions operate on the same real queu
     await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => !el.paused)).toBe(true);
     await invoke({ action: 'nexttrack' });
     await expect(mini).toContainText(seeded.neighbourTitle);
-    await expect(audio).toHaveAttribute('src', /qa-session=next/);
+    await expect(audio).toHaveAttribute('src', nextPath);
+    await expect.poll(() => requests.includes('next')).toBe(true);
     await expect.poll(() => page.evaluate(() => navigator.mediaSession.metadata?.title)).toBe(seeded.neighbourTitle);
     await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => !el.paused && el.readyState >= 2)).toBe(true);
     await invoke({ action: 'previoustrack' });
     await expect(mini).toContainText(seeded.title);
-    await expect(audio).toHaveAttribute('src', /qa-session=first/);
+    await expect(audio).toHaveAttribute('src', firstPath);
     await expect.poll(() => page.evaluate(() => navigator.mediaSession.metadata?.title)).toBe(seeded.title);
     await expect(audio).toHaveAttribute('data-media-session-probe', 'same');
     await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => !el.paused && el.readyState >= 2)).toBe(true);
@@ -348,7 +320,6 @@ test('keyboard transport and Media Session actions operate on the same real queu
     await expect.poll(() => page.evaluate(() => navigator.mediaSession.playbackState)).toBe('paused');
     await expect(mini.getByRole('button', { name: 'Play', exact: true })).toBeFocused();
   } finally {
-    for (const item of items) await prisma.fanPlaylistItem.update({ where: { id: item.id }, data: { url: item.url } });
     await prisma.$disconnect();
   }
 });

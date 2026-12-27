@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultStationSlug, firstFilterStationSlug, firstPlayableRows, localStationQueue, resolveDefaultStation, toQueue } from '@/lib/mmm-play';
+import { canonicalArtistAudioUrl, defaultStationSlug, firstFilterStationSlug, firstPlayableRows, localStationQueue, resolveDefaultStation, toQueue } from '@/lib/mmm-play';
 
 describe('toQueue', () => {
   it('drops a row with no stored audio rather than queueing a dead entry', () => {
@@ -244,5 +244,16 @@ describe('localStationQueue', () => {
     expect(() => localStationQueue({ tracks: [{ hexId: 'a', mediaUrl: '/signal.wav', title: 123 }] })).toThrow();
     expect(() => localStationQueue({ tracks: [{ hexId: 'a', mediaUrl: '/signal.wav', loudnessLufs: 'loud' }] })).toThrow();
     expect(() => localStationQueue({ tracks: [{ hexId: 'ad', mediaUrl: '/spot.wav', adClipId: 'mkt_fixture' }] })).toThrow();
+  });
+});
+
+describe('revocable artist storage URL', () => {
+  it('uses the canonical member endpoint for current and persisted old raw artist URLs', () => {
+    const raw = 'https://ihype.org/cdn/artist-media/p/0xabc/track.wav';
+    expect(canonicalArtistAudioUrl(raw, '0xabc')).toBe('/api/media/0xabc');
+    expect(canonicalArtistAudioUrl('https://pub-123.r2.dev/artist-media/p/0xabc/track.wav', '0xabc')).toBe('/api/media/0xabc');
+    expect(toQueue([{ hexId: '0xabc', mediaUrl: raw }])[0].url).toBe('/api/media/0xabc');
+    expect(canonicalArtistAudioUrl('/api/public-media/0xabc', '0xabc')).toBe('/api/public-media/0xabc');
+    expect(toQueue([{ hexId: 'mkt_123', adClipId: 'mkt_123', adPlayToken: 'receipt', mediaUrl: '/cdn/ads/spot.wav' }])[0]).toMatchObject({ url: '/cdn/ads/spot.wav', mediaId: null, adPlayToken: 'receipt' });
   });
 });

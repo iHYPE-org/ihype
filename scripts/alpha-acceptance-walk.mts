@@ -944,6 +944,36 @@ async function main() {
       pending_webhooks: 1,
       request: { id: null, idempotency_key: null },
     };
+    // Negative envelopes exercise the actual Worker signature verification
+    // against the same reserved scratch order. These are fabricated identifiers
+    // only: no additional Stripe request, payment, or provider side effect.
+    if (deliveries.size === 0) {
+      const reserved = await prisma.ticketOrder.findUniqueOrThrow({ where: { confirmationCode: code }, include: { tickets: true } });
+      assert(reserved.status === 'RESERVED' && reserved.stripePaymentIntentId === null, 'negative webhook rehearsal needs an unbound reserved order');
+      const notificationCount = await prisma.notificationJob.count({ where: { dedupeKey: `ticket-issued:${reserved.id}` } });
+      for (const [label, account, amountReceived, currency] of [
+        ['wrong-account', 'acct_synthetic_wrong', reserved.totalChargeCents, 'usd'],
+        ['short-amount', merchant, reserved.totalChargeCents - 1, 'usd'],
+        ['wrong-currency', merchant, reserved.totalChargeCents, 'eur'],
+      ] as const) {
+        const rejectedPayload = JSON.stringify({
+          ...event, id: `evt_alpha_rejected_${label}_${code}`, type: 'payment_intent.succeeded', account,
+          data: { object: { id: `pi_synthetic_rejected_${label}_${code}`, amount_received: amountReceived, currency, metadata: { confirmationCode: code } } },
+        });
+        const rejected = await fetch(`${BASE}/api/stripe/webhook`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'stripe-signature': stripe.webhooks.generateTestHeaderString({ payload: rejectedPayload, secret: WEBHOOK_SECRET }) },
+          body: rejectedPayload,
+        });
+        assert(rejected.ok, `negative signed webhook ${label} answered ${rejected.status}`);
+        const unchanged = await prisma.ticketOrder.findUniqueOrThrow({ where: { id: reserved.id }, include: { tickets: true } });
+        assert(unchanged.status === 'RESERVED' && unchanged.stripePaymentIntentId === null && unchanged.tickets.length === reserved.tickets.length,
+          `rejected ${label} event mutated order or ticket identity`);
+        assert(await prisma.notificationJob.count({ where: { dedupeKey: `ticket-issued:${reserved.id}` } }) === notificationCount,
+          `rejected ${label} event queued a ticket delivery`);
+      }
+      console.log('    signed wrong-account, short-amount and wrong-currency events refused without binding, finalizing or enqueueing');
+    }
     const payload = JSON.stringify(event);
     const signature = stripe.webhooks.generateTestHeaderString({ payload, secret: WEBHOOK_SECRET });
     // Kept so the replay item can re-deliver the IDENTICAL envelope — which is

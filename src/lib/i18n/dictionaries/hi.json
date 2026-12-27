@@ -262,8 +262,8 @@
   "advertiserRegisterForm.categoryTicketing": "टिकटिंग",
   "advertiserRegisterForm.categoryTour": "टूर सपोर्ट",
   "advertiserRegisterForm.categoryVenuePromoter": "वेन्यू/प्रमोटर",
-  "advertiserRegisterForm.checkInboxSubPrefix": "हमने एक-टैप साइन-इन लिंक भेजा है",
-  "advertiserRegisterForm.checkInboxSubSuffix": "इसे खोलिए और विज्ञापनदाता खाता पूरा करके सीधे अपने कैंपेन डैशबोर्ड में पहुँचिए।",
+  "advertiserRegisterForm.checkInboxSubPrefix": "यदि आपका नया पंजीकरण पूरा हो सका, तो साइन-इन लिंक का अनुरोध किया गया है",
+  "advertiserRegisterForm.checkInboxSubSuffix": "लिंक मिलने पर उसे खोलें। यदि लिंक न मिले या आपका पहले से खाता है, तो नया लिंक माँगने के लिए साइन इन करें। दोबारा पंजीकरण करने की ज़रूरत नहीं है।",
   "advertiserRegisterForm.checkInboxTitle": "अपना इनबॉक्स देखें।",
   "advertiserRegisterForm.companyNameLabel": "कंपनी का नाम",
   "advertiserRegisterForm.companyNamePlaceholder": "NorthBeat Pedals",
@@ -3163,5 +3163,16 @@
   "unifiedSearch.filter": "परिणाम फ़िल्टर करें",
   "unifiedSearch.events": "इवेंट",
   "unifiedSearch.retry": "फिर कोशिश करें",
-  "unifiedSearch.publicLabel": "ट्रैक, कलाकार, स्थल और इवेंट खोजें"
+  "unifiedSearch.publicLabel": "ट्रैक, कलाकार, स्थल और इवेंट खोजें",
+  "eventsNewPage.venueClock": "स्थल का समय क्षेत्र",
+  "eventsNewPage.confirmVenueClock": "मैं पुष्टि करता/करती हूँ कि यह स्थल का समय क्षेत्र है।",
+  "eventsNewPage.invalidVenueClock": "मान्य समय क्षेत्र दर्ज करें, जैसे America/New_York।",
+  "eventsNewPage.nonexistentClock": "यह स्थानीय समय मौजूद नहीं है। कोई दूसरा समय चुनें।",
+  "eventsNewPage.ambiguousClock": "यह स्थानीय समय दो बार आता है। एक चुनें।",
+  "mmmMap.datepick.limit": "31 दिन तक चुनें।",
+  "mmmMap.datepick.done": "हो गया",
+  "eventsNewPage.removeSelectedProfile": "{name} हटाएँ",
+  "eventsNewPage.profileSearching": "खोज जारी है…",
+  "eventsNewPage.profileNoMatches": "कोई मेल खाता प्रोफ़ाइल नहीं।",
+  "showEdit.unknownStoredZone": "इस कार्यक्रम का सहेजा गया समय क्षेत्र अज्ञात है। इसका समय यहाँ बदला नहीं जा सकता।"
 }

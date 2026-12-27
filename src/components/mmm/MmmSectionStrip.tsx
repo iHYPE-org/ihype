@@ -193,7 +193,7 @@ export function MmmSectionStrip({
   if (profileRoute || (variant === 'pane' && (pathname === '/app/me' || pathname === '/app/me/profiles'))) {
     if (registered?.profilePath !== pathname || registered.stations.length < 2) return null;
     return <div className="mmm-profile-loop">
-      <PublicNavigation key={`${pathname}:${registered.stations.map(station => station.id).join(",")}`} label={registered.label} items={registered.stations.map(station => ({ href: station.id, text: translateStationLabel(t, station.label) }))}
+      <PublicNavigation key={`${pathname}:${registered.profileContextKey ?? ''}:${registered.stations.map(station => station.id).join(",")}`} label={registered.label} items={registered.stations.map(station => ({ href: station.id, text: translateStationLabel(t, station.label) }))}
         selection={{ value: registered.active, onChange: registered.onChange, routeDriven: true }} />
     </div>;
   }

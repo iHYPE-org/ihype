@@ -262,8 +262,8 @@
   "advertiserRegisterForm.categoryTicketing": "Venda de ingressos",
   "advertiserRegisterForm.categoryTour": "Apoio a turnês",
   "advertiserRegisterForm.categoryVenuePromoter": "Local/promotor",
-  "advertiserRegisterForm.checkInboxSubPrefix": "Enviámos um link de acesso rápido para",
-  "advertiserRegisterForm.checkInboxSubSuffix": "Abra-o para terminar a configuração da sua conta de anunciante e entrar diretamente no painel de campanhas.",
+  "advertiserRegisterForm.checkInboxSubPrefix": "Se foi possível concluir o novo cadastro, foi solicitado um link de acesso para",
+  "advertiserRegisterForm.checkInboxSubSuffix": "Abra o link se ele chegar. Se não chegar ou se você já tiver uma conta, entre para solicitar um novo link. Não é necessário se cadastrar novamente.",
   "advertiserRegisterForm.checkInboxTitle": "Verifique a sua caixa de entrada.",
   "advertiserRegisterForm.companyNameLabel": "Nome da empresa",
   "advertiserRegisterForm.companyNamePlaceholder": "NorthBeat Pedals",
@@ -3163,5 +3163,16 @@
   "unifiedSearch.filter": "Filtrar resultados",
   "unifiedSearch.events": "Eventos",
   "unifiedSearch.retry": "Tentar novamente",
-  "unifiedSearch.publicLabel": "Procurar faixas, artistas, salas e eventos"
+  "unifiedSearch.publicLabel": "Procurar faixas, artistas, salas e eventos",
+  "eventsNewPage.venueClock": "Fuso horário do local",
+  "eventsNewPage.confirmVenueClock": "Confirmo que este é o fuso horário do local.",
+  "eventsNewPage.invalidVenueClock": "Informe um fuso horário válido, como America/New_York.",
+  "eventsNewPage.nonexistentClock": "Este horário local não existe. Escolha outro.",
+  "eventsNewPage.ambiguousClock": "Este horário local ocorre duas vezes. Escolha um.",
+  "mmmMap.datepick.limit": "Selecione até 31 dias.",
+  "mmmMap.datepick.done": "Concluído",
+  "eventsNewPage.removeSelectedProfile": "Remover {name}",
+  "eventsNewPage.profileSearching": "Pesquisando…",
+  "eventsNewPage.profileNoMatches": "Nenhum perfil correspondente.",
+  "showEdit.unknownStoredZone": "O fuso horário salvo deste evento é desconhecido. O horário não pode ser editado aqui."
 }

@@ -388,7 +388,9 @@ jobs:
         # e2e/auth.spec.ts and scripts/e2e-workerd.mjs for the full story —
         # verified working end to end (real Postgres, real WebAuthn ceremony
         # via Chromium's CDP virtual authenticator) before this was wired in.
-        timeout-minutes: 15
+        # #1272 exhausted the old 15-minute budget after 23 zero-failure
+        # shards; keep the entire mandatory suite within a bounded 25 minutes.
+        timeout-minutes: 25
         run: |
           # The public smoke above ran `next dev`, which writes its own route
           # typegen to .next/dev/types — and tsconfig includes that directory,

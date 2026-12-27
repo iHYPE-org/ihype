@@ -71,7 +71,7 @@ function isAllowedStorageUrl(value: string) {
   if (R2_STORAGE_HOST_RE.test(url.hostname)) return true;
 
   const origin = configuredStorageOrigin();
-  return Boolean(origin) && url.origin === origin && url.pathname.startsWith('/cdn/');
+  return Boolean(origin) && url.origin === origin && Boolean(ownCdnKey(value));
 }
 
 function parseRange(rangeHeader: string, totalBytes: number) {
@@ -160,7 +160,7 @@ export async function serveMediaAsset(
   }
 
   if (!asset.storageUrl || !isAllowedStorageUrl(asset.storageUrl)) {
-    return Response.json({ error: 'Media storage is not available for this asset.' }, { status: 410 });
+    return Response.json({ error: 'Media storage is not available for this asset.' }, { status: 410, headers: { 'Cache-Control': cacheControl } });
   }
 
   const disposition = `inline; filename*=UTF-8''${encodeURIComponent(fileName)}`;
@@ -173,6 +173,9 @@ export async function serveMediaAsset(
      the deck paid two invocations and an extra public round trip. */
   const ownKey = ownCdnKey(asset.storageUrl);
   const bucket = ownKey ? readMediaBucket() : null;
+  if (ownKey && !bucket) {
+    return Response.json({ error: 'Media storage is temporarily unavailable.' }, { status: 503, headers: { 'Cache-Control': cacheControl } });
+  }
   if (ownKey && bucket) {
     const served = await serveR2Object(bucket, ownKey, rangeHeader, (object) => ({
       'Accept-Ranges': 'bytes',
@@ -183,7 +186,7 @@ export async function serveMediaAsset(
     }));
     if (served.status !== 404) return served;
     log.error('[media]', new Error(`R2 has no object at ${ownKey}`), 'Stored media is missing from the bucket');
-    return Response.json({ error: 'Media storage is temporarily unavailable.' }, { status: 502 });
+    return Response.json({ error: 'Media storage is temporarily unavailable.' }, { status: 502, headers: { 'Cache-Control': cacheControl } });
   }
 
   const controller = new AbortController();
@@ -201,7 +204,7 @@ export async function serveMediaAsset(
     if (upstream) {
       log.error('[media]', new Error(`storage answered HTTP ${upstream.status}`), 'Media storage refused the read');
     }
-    return Response.json({ error: 'Media storage is temporarily unavailable.' }, { status: 502 });
+    return Response.json({ error: 'Media storage is temporarily unavailable.' }, { status: 502, headers: { 'Cache-Control': cacheControl } });
   }
 
   const headers = new Headers({

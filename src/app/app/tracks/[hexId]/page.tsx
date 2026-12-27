@@ -12,6 +12,7 @@ import { ArtistRadioButton } from '@/components/profile/ArtistRadioButton';
 import { PublicShareButton } from '@/components/PublicShareButton';
 import { publicTrackSharePaths } from '@/lib/public-share-targets';
 import { releasedMediaWhere } from '@/lib/media-release';
+import { canReadPublicArtistMedia } from '@/lib/public-media-access';
 import { copyrightTone, resolveCopyrightState } from '@/lib/track-detail';
 import { getServerI18n, getServerT } from '@/lib/i18n/server';
 
@@ -62,7 +63,7 @@ export default async function MmmTrackPage({ params }: { params: Promise<{ hexId
       truePeakDbtp: true,
       artworkUrl: true,
       profile: { select: {
-        id: true, slug: true, name: true, genre: true, genres: true, hypeCount: true,
+        id: true, ownerId: true, slug: true, name: true, genre: true, genres: true, hypeCount: true,
         type: true, verificationStatus: true, discoverable: true, siteConfig: true,
         owner: { select: { email: true, username: true } },
       } },
@@ -70,7 +71,8 @@ export default async function MmmTrackPage({ params }: { params: Promise<{ hexId
   });
 
   // Returned, not thrown — see `MmmMissing`.
-  if (!asset) return <MmmMissing kind="track" />;
+  if (!asset || (asset.profile.ownerId !== session.user.id && !canReadPublicArtistMedia(asset.profile))) return <MmmMissing kind="track" />;
+  const hasAudio = Boolean(asset.storageUrl?.trim()) || Boolean(await db.artistMediaAsset.findFirst({ where: { hexId, fileDataBase64: { not: null, notIn: [''] } }, select: { id: true } }));
 
   const [playCount, latestReport, hypedByMe, trackSharePaths] = await Promise.all([
     db.mediaListen.count({ where: { mediaId: hexId } }).catch(() => null),
@@ -118,7 +120,7 @@ export default async function MmmTrackPage({ params }: { params: Promise<{ hexId
     title: asset.title,
     artistName: asset.profile.name,
     artistSlug: asset.profile.slug,
-    mediaUrl: asset.storageUrl,
+    mediaUrl: hasAudio ? `/api/media/${encodeURIComponent(asset.hexId)}` : null,
     loudnessLufs: asset.loudnessLufs,
     truePeakDbtp: asset.truePeakDbtp,
     artworkUrl: asset.artworkUrl,

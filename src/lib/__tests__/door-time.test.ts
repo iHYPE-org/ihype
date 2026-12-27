@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { formatDoorTime, isValidTimeZone } from '@/lib/format-locale';
-import { instantFromWallClock, wallClockInZone } from '@/lib/zoned-time';
+import { instantFromWallClock, wallClockCandidates, wallClockInZone } from '@/lib/zoned-time';
 
 /**
  * A show's door time is the venue's wall clock (DESIGN_SYNC row 464).
@@ -78,5 +78,16 @@ describe('zoned-time', () => {
     expect(instantFromWallClock('2026-03-14T21:00:00Z', PORTLAND)).toBeNull();
     expect(instantFromWallClock('not a date', PORTLAND)).toBeNull();
     expect(instantFromWallClock('2026-03-14T21:00', 'Mars/Olympus')).toBeNull();
+  });
+});
+
+describe('strict venue scheduling', () => {
+  it('does not normalize a nonexistent local minute', () => {
+    expect(wallClockCandidates('2027-03-14T02:30','America/New_York')).toEqual([]);
+    expect(wallClockCandidates('2027-02-29T12:00','America/New_York')).toEqual([]);
+  });
+  it('requires an explicit choice when a local minute occurs twice', () => {
+    expect(wallClockCandidates('2027-11-07T01:30','America/New_York').map(d=>d.toISOString())).toEqual(['2027-11-07T05:30:00.000Z','2027-11-07T06:30:00.000Z']);
+    expect(wallClockCandidates('2027-01-08T20:00','America/New_York').map(d=>d.toISOString())).toEqual(['2027-01-09T01:00:00.000Z']);
   });
 });

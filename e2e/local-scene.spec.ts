@@ -256,9 +256,17 @@ test('charts and recommendations omit metadata-only tracks while saved membershi
     await expect(liked).not.toHaveRole('button');
     await expect(page.locator('.mmm-mini:visible')).toHaveCount(0);
     await page.goto(`/app/playlists/${seeded.playlistId}`);
-    await expect(page.getByText('Audio unavailable', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: new RegExp('Play ' + blankTitle) })).toHaveCount(0);
-    await page.getByRole('button', { name: new RegExp('Play ' + seeded.title) }).click();
+    // Wait for the real committed pane, not Next's hidden S:0 stream staging
+    // copy (the failed trace showed one visible row and one staged duplicate).
+    const pane = page.locator('.mmm-show:visible');
+    await expect(pane).toHaveCount(1);
+    const savedRows = pane.locator('.profile-release-entry:visible');
+    await expect(savedRows).toHaveCount(2);
+    const unavailable = savedRows.filter({ hasText: blankTitle });
+    await expect(unavailable).toHaveCount(1);
+    await expect(unavailable.getByText('Audio unavailable', { exact: true })).toBeVisible();
+    await expect(unavailable.getByRole('button', { name: new RegExp('Play ' + blankTitle) })).toHaveCount(0);
+    await pane.getByRole('button', { name: new RegExp('Play ' + seeded.title) }).click();
     await expect(page.locator('.mmm-mini:visible .mmm-mini-title')).toHaveText(seeded.title);
     await expect(page.locator('.mmm-playlist-items li')).toHaveCount(2);
   } finally {

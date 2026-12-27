@@ -746,5 +746,16 @@
   "unifiedSearch.retry": "Try again",
   "unifiedSearch.publicLabel": "Search tracks, artists, venues and events",
   "unifiedSearch.filter": "Filter results",
-  "mmmSearch.placeholder": "Search artists, tracks, venues, events"
+  "mmmSearch.placeholder": "Search artists, tracks, venues, events",
+  "eventsNewPage.venueClock": "Venue time zone",
+  "eventsNewPage.confirmVenueClock": "I confirm this is the venue’s time zone.",
+  "eventsNewPage.invalidVenueClock": "Enter a valid time zone, such as America/New_York.",
+  "eventsNewPage.nonexistentClock": "This local time does not exist. Choose a different time.",
+  "eventsNewPage.ambiguousClock": "This local time occurs twice. Choose which one.",
+  "mmmMap.datepick.limit": "Select up to 31 days.",
+  "mmmMap.datepick.done": "Done",
+  "eventsNewPage.removeSelectedProfile": "Remove {name}",
+  "eventsNewPage.profileSearching": "Searching…",
+  "eventsNewPage.profileNoMatches": "No matching profiles.",
+  "showEdit.unknownStoredZone": "This event has an unknown stored time zone. Its time cannot be edited here."
 }

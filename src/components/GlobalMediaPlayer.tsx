@@ -22,7 +22,7 @@ import { resolvePlaybackFailure } from '@/lib/player-recovery';
 import { TrackLyrics } from '@/components/TrackLyrics';
 import { resolvePlaybackGain } from '@/lib/track-gain';
 import { appendRadioPage, continuationUrl, readRadioSource, type RadioSource } from '@/lib/radio-source';
-import { toQueue, localStationQueue, type PlayableRow } from '@/lib/mmm-play';
+import { toQueue, localStationQueue, canonicalArtistAudioUrl, type PlayableRow } from '@/lib/mmm-play';
 import { PLAYER_NAVIGATION_RESCUE_EVENT, PLAYER_NAVIGATION_RESCUE_KEY, PLAYER_NAVIGATION_RECOVERY_MAX_AGE_MS, matchesPlayerNavigationRecovery, recoverySeek, type PlayerNavigationRecovery } from '@/lib/player-navigation-recovery';
 
 /* Loaded only when the public pages' player sheet opens (2026-09-24, DESIGN_SYNC
@@ -146,7 +146,7 @@ const STORAGE_KEY = 'ihype-global-media-player';
 const DEFAULT_PLAYBACK_GAIN = 0.85;
 
 function persistableTrack({ id, title, artistName, url, mediaId, artistProfileSlug, loudnessLufs, truePeakDbtp, radioSource }: MediaTrack): MediaTrack {
-  return { id, title, artistName, url, mediaId, artistProfileSlug, loudnessLufs, truePeakDbtp, radioSource: readRadioSource(radioSource) };
+  return { id, title, artistName, url: canonicalArtistAudioUrl(url, mediaId ?? id), mediaId, artistProfileSlug, loudnessLufs, truePeakDbtp, radioSource: readRadioSource(radioSource) };
 }
 
 function persistableQueue(queue: MediaTrack[], track: MediaTrack | null) {

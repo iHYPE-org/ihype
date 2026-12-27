@@ -2,7 +2,7 @@
 
 import type { Locale } from '@/lib/i18n/locales';
 import { formatDoorTime } from '@/lib/format-locale';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MmmMeTicket } from '@/lib/mmm-me';
 import { TicketClaimForm } from '@/components/TicketTransferPanel';
 import { OfflineTicketWarmer } from '@/components/OfflineTicketWarmer';
@@ -65,6 +65,12 @@ function WalletUnavailable() {
 function WalletList({ tickets }: { tickets: MmmMeTicket[] }) {
   const { locale, t } = useI18n();
   const [open, setOpen] = useState<MmmMeTicket | null>(null);
+  const opener = useRef<HTMLButtonElement|null>(null);
+  const restorePending = useRef(false);
+  const closeTicket = useCallback(() => { restorePending.current=true; setOpen(null); }, []);
+  useLayoutEffect(() => {
+    if (!open && restorePending.current) { restorePending.current=false; if (opener.current?.isConnected) opener.current.focus({preventScroll:true}); opener.current=null; }
+  }, [open]);
   const demo = tickets.length === 0;
   const visibleTickets = demo ? DEMO_TICKETS : tickets;
 
@@ -126,7 +132,7 @@ function WalletList({ tickets }: { tickets: MmmMeTicket[] }) {
                 ) : (
                   <>
                     <span className="mmm-ticket-checkin">{t('mmmTickets.doors', 'Doors {time}').replace('{time}', when.time)}</span>
-                    <button className="mmm-ticket-view" onClick={() => setOpen(ticket)} type="button">
+                    <button className="mmm-ticket-view" onClick={event => { opener.current=event.currentTarget; setOpen(ticket); }} type="button">
                       {t('mmmTickets.viewTicket', 'View ticket')}
                     </button>
                   </>
@@ -150,7 +156,7 @@ function WalletList({ tickets }: { tickets: MmmMeTicket[] }) {
           and a utility above the content reads as a banner. */}
       <OfflineTicketWarmer paths={ticketPaths} />
 
-      {open && <TicketSheet demo={demo} onClose={() => setOpen(null)} ticket={open} />}
+      {open && <TicketSheet demo={demo} onClose={closeTicket} ticket={open} />}
     </>
   );
 }
@@ -159,15 +165,8 @@ function TicketSheet({ demo, onClose, ticket }: { demo?: boolean; onClose: () =>
   const { locale, t } = useI18n();
   const when = dayParts(ticket.startsAt, locale, ticket.timeZone);
   const closeRef = useRef<HTMLButtonElement | null>(null);
-  const returnTo = useRef<HTMLElement | null>(null);
-
-  // Focus in, and back where it came from on close — the same contract the
-  // shell's drawer and the permission primer keep.
-  useEffect(() => {
-    returnTo.current = document.activeElement as HTMLElement | null;
-    closeRef.current?.focus();
-    return () => returnTo.current?.focus?.();
-  }, []);
+  // Focus before the next paint, using the actual captured opener on close.
+  useLayoutEffect(() => { closeRef.current?.focus({preventScroll:true}); }, []);
 
   const onKey = useCallback((event: KeyboardEvent) => {
     if (event.key === 'Escape') onClose();

@@ -13,13 +13,27 @@ import {
   declaredLivemode,
   holdCoversBudget,
   livemodeMatchesKey,
+  isUsdCurrency,
   ticketOrderMatchesEvent,
 } from '@/lib/stripe-webhook-guards';
 
-/* Every ticket-order branch below reads the same three columns so the
-   `stripe-webhook-guards` checks can run: which account the order settles on
-   and what it charges. See that module for why a signature alone is not proof. */
-const ORDER_GUARD_SELECT = { id: true, settlementMode: true, settlementAccountId: true, totalChargeCents: true } as const;
+/* Every ticket-order branch reads the settlement account, charge and current
+   payment identity. See stripe-webhook-guards for why a signature alone is not proof. */
+const ORDER_GUARD_SELECT = { id: true, settlementMode: true, settlementAccountId: true, totalChargeCents: true, stripePaymentIntentId: true } as const;
+
+// Compare-and-set AFTER the verified event's account/currency/amount checks.
+// A second valid webhook can race the first, but must never replace its
+// intent or finalize an order whose settlement facts changed after the read.
+async function bindTicketIntent(tx: Pick<typeof db, 'ticketOrder'>, order: Prisma.TicketOrderGetPayload<{ select: typeof ORDER_GUARD_SELECT }>, intentId: string) {
+  if (order.stripePaymentIntentId && order.stripePaymentIntentId !== intentId) return false;
+  const result = await tx.ticketOrder.updateMany({
+    where: { id: order.id, settlementMode: order.settlementMode, settlementAccountId: order.settlementAccountId,
+      totalChargeCents: order.totalChargeCents,
+      OR: [{ stripePaymentIntentId: null }, { stripePaymentIntentId: intentId }] },
+    data: { stripePaymentIntentId: intentId },
+  });
+  return result.count === 1;
+}
 
 export const runtime = 'nodejs';
 
@@ -191,13 +205,11 @@ export async function POST(request: NextRequest) {
               });
               if (order && !ticketOrderMatchesEvent(order, eventAccount)) {
                 log.error('[stripe/webhook]', null, `Refused ${event.type} for order ${order.id}: event account does not match the order's settlement account`);
+              } else if (order && !isUsdCurrency(checkoutSession.currency)) {
+                log.error('[stripe/webhook]', null, `Refused ${event.type} for order ${order.id}: currency does not match USD`);
               } else if (order && !amountCoversOrder(checkoutSession.amount_total, order.totalChargeCents)) {
                 log.error('[stripe/webhook]', null, `Refused ${event.type} for order ${order.id}: session total ${checkoutSession.amount_total ?? 'unknown'} is under the order's ${order.totalChargeCents}`);
-              } else if (order) {
-                await tx.ticketOrder.update({
-                  where: { id: order.id },
-                  data: { stripePaymentIntentId: paymentIntentId },
-                });
+              } else if (order && await bindTicketIntent(tx, order, paymentIntentId)) {
                 /* Safe to receive twice. A card sale sends `completed` already
                    paid and no async event; a bank debit sends `completed`
                    unpaid and then `async_payment_succeeded` paid. Should both
@@ -205,6 +217,8 @@ export async function POST(request: NextRequest) {
                    `changed: false` on the second and no tickets are reissued. */
                 const finalized = await finalizeCapturedTicketOrder(tx, order.id, new Date(event.created * 1000));
                 if (finalized.changed) capturedOrderId = order.id;
+              } else if (order) {
+                log.error('[stripe/webhook]', null, `Refused ${event.type} for order ${order.id}: payment intent or settlement no longer matches`);
               }
             }
           }
@@ -274,7 +288,9 @@ export async function POST(request: NextRequest) {
                 select: { id: true, status: true, runDays: true, budgetCents: true },
               })
             : null);
-          if (ad && ad.status === 'AWAITING_PAYMENT' && !holdCoversBudget(paymentIntent.amount_capturable, ad.budgetCents)) {
+          if (ad && ad.status === 'AWAITING_PAYMENT' && !isUsdCurrency(paymentIntent.currency)) {
+            log.error('[stripe/webhook]', null, `Refused authorization for ad ${ad.id}: currency does not match USD`);
+          } else if (ad && ad.status === 'AWAITING_PAYMENT' && !holdCoversBudget(paymentIntent.amount_capturable, ad.budgetCents)) {
             log.error('[stripe/webhook]', null, `Refused authorization for ad ${ad.id}: hold ${paymentIntent.amount_capturable} is under the budget ${ad.budgetCents}`);
           } else if (ad && ad.status === 'AWAITING_PAYMENT') {
             const startsAt = new Date(event.created * 1000);
@@ -344,29 +360,23 @@ export async function POST(request: NextRequest) {
           if (!order) {
             const confirmationCode = paymentIntent.metadata?.confirmationCode;
             if (confirmationCode) {
-              const byCode = await tx.ticketOrder.findUnique({
+              order = await tx.ticketOrder.findUnique({
                 where: { confirmationCode },
-                select: { ...ORDER_GUARD_SELECT, stripePaymentIntentId: true },
+                select: ORDER_GUARD_SELECT,
               });
-              // An order already bound to a different intent is not this payment's.
-              if (byCode && (!byCode.stripePaymentIntentId || byCode.stripePaymentIntentId === paymentIntent.id)) {
-                order = byCode;
-                if (byCode.stripePaymentIntentId !== paymentIntent.id) {
-                  await tx.ticketOrder.update({
-                    where: { id: byCode.id },
-                    data: { stripePaymentIntentId: paymentIntent.id },
-                  });
-                }
-              }
             }
           }
           if (order && !ticketOrderMatchesEvent(order, eventAccount)) {
             log.error('[stripe/webhook]', null, `Refused ${event.type} for order ${order.id}: event account does not match the order's settlement account`);
+          } else if (order && !isUsdCurrency(paymentIntent.currency)) {
+            log.error('[stripe/webhook]', null, `Refused ${event.type} for order ${order.id}: currency does not match USD`);
           } else if (order && !amountCoversOrder(paymentIntent.amount_received, order.totalChargeCents)) {
             log.error('[stripe/webhook]', null, `Refused ${event.type} for order ${order.id}: received ${paymentIntent.amount_received} is under the order's ${order.totalChargeCents}`);
-          } else if (order) {
+          } else if (order && await bindTicketIntent(tx, order, paymentIntent.id)) {
             const finalized = await finalizeCapturedTicketOrder(tx, order.id, new Date(event.created * 1000));
             if (finalized.changed) capturedOrderId = order.id;
+          } else if (order) {
+            log.error('[stripe/webhook]', null, `Refused ${event.type} for order ${order.id}: payment intent or settlement no longer matches`);
           }
 
           /* AD CAMPAIGNS GO LIVE HERE (charged up front, 2026-09-02). The
@@ -381,7 +391,9 @@ export async function POST(request: NextRequest) {
               where: { id: paymentIntent.metadata.adId },
               select: { id: true, status: true, runDays: true, budgetCents: true },
             });
-            if (ad && ad.status === 'AWAITING_PAYMENT' && !holdCoversBudget(paymentIntent.amount_received, ad.budgetCents)) {
+            if (ad && ad.status === 'AWAITING_PAYMENT' && !isUsdCurrency(paymentIntent.currency)) {
+              log.error('[stripe/webhook]', null, `Refused payment for ad ${ad.id}: currency does not match USD`);
+            } else if (ad && ad.status === 'AWAITING_PAYMENT' && !holdCoversBudget(paymentIntent.amount_received, ad.budgetCents)) {
               log.error('[stripe/webhook]', null, `Refused payment for ad ${ad.id}: received ${paymentIntent.amount_received} is under the budget ${ad.budgetCents}`);
             } else if (ad && ad.status === 'AWAITING_PAYMENT') {
               const startsAt = new Date(event.created * 1000);

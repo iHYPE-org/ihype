@@ -195,6 +195,7 @@ export function PagesHome({
     if (tab === 'mypage' && id !== 'mypage' && editorDirty && !window.confirm(t('pagesHome.discardEdits', 'You have unsaved changes. Switch pages and discard them?'))) return;
     if (id !== 'mypage') setEditorDirty(false);
     if (!TABS.some(item => item.id === id) || id === tab) return;
+    clearProfileSwitch(); // an explicit non-rail action supersedes a pending switch
     const params = new URLSearchParams(searchParams?.toString() ?? '');
     params.set('tab', id);
     params.delete('create');
@@ -202,11 +203,31 @@ export function PagesHome({
     params.delete('tool');
     router.push(`/app/me/profiles?${params.toString()}`, { scroll: false });
   };
-  const onStationChange = useCallback((id: string) => selectStation.current(id), []);
+  const onStationChange = useCallback((id: string) => { if (!pendingProfileSwitch.current) selectStation.current(id); }, []);
 
   const [netFilter, setNetFilter] = useState<(typeof NET_FILTERS)[number]['id']>('all');
   const [selectedPageId, setSelectedPageId] = useState<string | null>(initialProfileId ?? null);
   const [editorDirty, setEditorDirty] = useState(false);
+  // The looping rail paints its new center before scroll settlement commits
+  // a URL. An explicit picker selection is newer than that unfinished gesture.
+  const pendingProfileSwitch = useRef<{ id: string; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const clearProfileSwitch = useCallback(() => {
+    if (pendingProfileSwitch.current) clearTimeout(pendingProfileSwitch.current.timer);
+    pendingProfileSwitch.current = null;
+  }, []);
+  useEffect(() => {
+    window.addEventListener('popstate', clearProfileSwitch);
+    return () => { window.removeEventListener('popstate', clearProfileSwitch); clearProfileSwitch(); };
+  }, [clearProfileSwitch]);
+  useEffect(() => {
+    const target = pendingProfileSwitch.current?.id;
+    // The requested URL *and* its actual editor context must both arrive.
+    if (target && initialProfileId === target && selectedPageId === target && requestedWorkspace === 'dashboard' && workspace === 'dashboard') {
+      clearProfileSwitch();
+      setEditorDirty(false);
+    }
+  }, [initialProfileId, selectedPageId, requestedWorkspace, workspace, clearProfileSwitch]);
+
   const editorRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!editorDirty) return;
@@ -219,9 +240,12 @@ export function PagesHome({
   }
 
   function selectPage(id: string) {
-    if (id === (selectedPageId ?? data?.myProfiles[0]?.id)) return;
+    if (!data?.myProfiles.some(profile => profile.id === id) || pendingProfileSwitch.current?.id === id || (!pendingProfileSwitch.current && id === (selectedPageId ?? data?.myProfiles[0]?.id))) return;
     if (editorDirty && !window.confirm(t('pagesHome.discardEdits', 'You have unsaved changes. Switch pages and discard them?'))) return;
-    setEditorDirty(false);
+    clearProfileSwitch();
+    // Bounded release on failed navigation; old callbacks cannot clear a new
+    // target. History/unmount and successful route commit clear immediately.
+    pendingProfileSwitch.current = { id, timer: setTimeout(() => { if (pendingProfileSwitch.current?.id === id) clearProfileSwitch(); }, 4000) };
     router.push(`/app/me/profiles?profile=${encodeURIComponent(id)}&workspace=dashboard`, { scroll: false });
   }
   const [data, setData] = useState<PagesData | null>(null);
@@ -385,7 +409,7 @@ export function PagesHome({
   const activeWorkspace = workspaceItems.some(item => item.href === workspace) ? workspace : 'dashboard';
   const explicitEntry = Boolean(initialProfileId || initialWorkspace || initialEditorSection || initialTool || initialCreate || initialTab);
   useEffect(() => {
-    if (!resumeKey || !data || explicitEntry || tab !== 'mypage') return;
+    if (pendingProfileSwitch.current || !resumeKey || !data || explicitEntry || tab !== 'mypage') return;
     try {
       const saved = JSON.parse(window.localStorage.getItem(resumeKey) ?? 'null');
       const owned = data.myProfiles.find(profile => profile.id === saved?.profileId && ['ARTIST', 'VENUE'].includes(profile.type));
@@ -398,7 +422,7 @@ export function PagesHome({
     try { window.localStorage.setItem(resumeKey, JSON.stringify({ profileId: selectedProfile.id, workspace: activeWorkspace })); } catch { /* optional resume */ }
   }, [activeWorkspace, creatorWorkspace, initialProfileId, resumeKey, selectedProfile, tab]);
   function chooseWorkspace(value: string) {
-    if (!selectedProfile || !workspaceItems.some(item => item.href === value)) return;
+    if (pendingProfileSwitch.current || !selectedProfile || !workspaceItems.some(item => item.href === value)) return;
     router.push(`/app/me/profiles?profile=${encodeURIComponent(selectedProfile.id)}&workspace=${value}`, { scroll: false });
   }
   const workspaceDigest = workspaceItems.map(item => `${item.href}${item.text}`).join('');
@@ -407,10 +431,16 @@ export function PagesHome({
     [workspaceDigest]);
   const workspaceChoice = useRef(chooseWorkspace);
   workspaceChoice.current = chooseWorkspace;
-  const onWorkspaceChoice = useCallback((id: string) => workspaceChoice.current(id), []);
+  const profileContext = selectedProfile?.id ?? '';
+  const liveProfileContext = useRef(profileContext);
+  liveProfileContext.current = profileContext;
+  const onWorkspaceChoice = useCallback((id: string) => {
+    if (profileContext !== liveProfileContext.current || pendingProfileSwitch.current) return;
+    workspaceChoice.current(id);
+  }, [profileContext]);
   useRegisterStations(tab === 'mypage' && creatorWorkspace ? {
     stations: workspaceStations, active: activeWorkspace, label: t('creatorWorkspace.sections', 'Profile options'),
-    onChange: onWorkspaceChoice, profilePath: '/app/me/profiles',
+    onChange: onWorkspaceChoice, profilePath: '/app/me/profiles', profileContextKey: profileContext,
   } : { stations, active: tab, onChange: onStationChange, label: t('pagesHome.tabstripAriaLabel', 'Pages sections'), profilePath: '/app/me/profiles' });
 
 
