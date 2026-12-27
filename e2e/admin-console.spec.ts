@@ -166,6 +166,33 @@ test.describe('admin console', () => {
     });
     expect(oldAdmission.status()).toBe(410);
 
+    // Deliberate synthetic returning-listener record: old creation, new completion.
+    // Query only scratch aggregate counts; no media fetch or user playback.
+    const returning = await seedSessionCookie('admin-insights-returning@example.test');
+    const insightPrisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+    const fixtureMediaId = 'admin-insights-returning-qualifying';
+    try {
+      const now = new Date();
+      await insightPrisma.mediaListen.upsert({
+        where: { userId_mediaId: { userId: returning.user.id, mediaId: fixtureMediaId } },
+        create: { userId: returning.user.id, mediaId: fixtureMediaId, title: 'Scratch qualified record', mediaUrl: '/scratch-only', artistName: 'Synthetic fixture', createdAt: new Date(now.getTime() - 21 * 86400000), completedAt: now },
+        update: { completedAt: now },
+      });
+      const { demoUserEmails } = await import('../src/lib/runtime-flags');
+      const excluded = await insightPrisma.user.findMany({ where: { email: { in: demoUserEmails } }, select: { id: true } });
+      const expected = await insightPrisma.mediaListen.count({ where: { completedAt: { gte: new Date(now.getTime() - 7 * 86400000) }, userId: { notIn: excluded.map((u) => u.id) } } });
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      const insights = page.getByTestId('admin-oversight');
+      await expect(insights.getByText('Qualified member-track / member-show records (7 days)')).toBeVisible();
+      const trackCount = insights.locator('.admin-list-row').filter({ hasText: 'Qualified member-track / member-show records' }).locator('strong');
+      await expect(trackCount).toHaveText(new RegExp('^' + expected + ' / '));
+      await expect(insights.getByText('Unknown — no attempt/start/failure totals')).toBeVisible();
+      await expect(insights.getByText('Unknown until verified closed-month actual costs', { exact: false })).toBeVisible();
+    } finally {
+      await insightPrisma.mediaListen.deleteMany({ where: { userId: returning.user.id, mediaId: fixtureMediaId } });
+      await insightPrisma.$disconnect();
+    }
+
     const desktop = page.viewportSize();
     await page.setViewportSize({ width: 393, height: 852 });
     try {

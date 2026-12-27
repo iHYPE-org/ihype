@@ -21,6 +21,7 @@ const DAY = 24 * 60 * 60 * 1000;
 // full-table "ever active" scan) into Node just to dedupe in JS.
 export async function countDistinctActiveUsers(since: Date | null, excludeUserIds: string[]): Promise<number> {
   const sinceSql = since ? Prisma.sql`AND "createdAt" >= ${since}` : Prisma.empty;
+  const listenSinceSql = since ? Prisma.sql`AND "completedAt" >= ${since}` : Prisma.empty;
   const excludeSql = excludeUserIds.length
     ? Prisma.sql`AND "userId" NOT IN (${Prisma.join(excludeUserIds)})`
     : Prisma.empty;
@@ -31,7 +32,7 @@ export async function countDistinctActiveUsers(since: Date | null, excludeUserId
       UNION
       SELECT "userId" FROM "ShowRsvp" WHERE true ${sinceSql} ${excludeSql}
       UNION
-      SELECT "userId" FROM "MediaListen" WHERE true ${sinceSql} ${excludeSql}
+      SELECT "userId" FROM "MediaListen" WHERE true ${listenSinceSql} ${excludeSql}
     ) AS active_users
   `);
   return Number(rows[0]?.count ?? 0);
