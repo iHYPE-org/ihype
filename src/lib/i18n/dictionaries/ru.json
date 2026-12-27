@@ -110,6 +110,7 @@
   "localScene.shows": "Ближайшие концерты",
   "localScene.tonight": "Концерты сегодня вечером",
   "localScene.releases": "Новые релизы",
+  "localScene.releaseScope": "Новые релизы артистов поблизости или тех, на кого вы подписаны.",
   "localScene.artists": "Местные исполнители",
   "localScene.venues": "Местные площадки",
   "localScene.title": "Ваша местная музыкальная сцена",

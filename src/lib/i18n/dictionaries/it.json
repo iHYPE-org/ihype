@@ -110,6 +110,7 @@
   "localScene.shows": "Prossimi concerti",
   "localScene.tonight": "Concerti di stasera",
   "localScene.releases": "Nuove uscite",
+  "localScene.releaseScope": "Nuove uscite di artisti vicini o che segui.",
   "localScene.artists": "Artisti locali",
   "localScene.venues": "Locali della zona",
   "localScene.title": "La tua scena locale",

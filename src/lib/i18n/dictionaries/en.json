@@ -124,6 +124,7 @@
   "localScene.shows": "Upcoming shows",
   "localScene.tonight": "Tonight’s shows",
   "localScene.releases": "New releases",
+  "localScene.releaseScope": "Recent releases from nearby or followed artists.",
   "localScene.artists": "Local artists",
   "localScene.venues": "Local venues",
   "localScene.title": "Your local scene",

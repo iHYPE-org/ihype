@@ -110,6 +110,7 @@
   "localScene.shows": "예정된 공연",
   "localScene.tonight": "오늘 밤 공연",
   "localScene.releases": "새로운 발매",
+  "localScene.releaseScope": "가까운 아티스트 또는 팔로우 중인 아티스트의 최신 음원.",
   "localScene.artists": "지역 아티스트",
   "localScene.venues": "지역 공연장",
   "localScene.title": "나의 지역 음악 씬",
