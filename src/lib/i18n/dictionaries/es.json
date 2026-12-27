@@ -3163,5 +3163,12 @@
   "unifiedSearch.filter": "Filtrar resultados",
   "unifiedSearch.events": "Eventos",
   "unifiedSearch.retry": "Intentar de nuevo",
-  "unifiedSearch.publicLabel": "Buscar temas, artistas, salas y eventos"
+  "unifiedSearch.publicLabel": "Buscar temas, artistas, salas y eventos",
+  "eventsNewPage.venueClock": "Zona horaria del local",
+  "eventsNewPage.confirmVenueClock": "Confirmo que esta es la zona horaria del local.",
+  "eventsNewPage.invalidVenueClock": "Introduce una zona horaria válida, como America/New_York.",
+  "eventsNewPage.nonexistentClock": "Esta hora local no existe. Elige otra hora.",
+  "eventsNewPage.ambiguousClock": "Esta hora local ocurre dos veces. Elige una.",
+  "mmmMap.datepick.limit": "Selecciona hasta 31 días.",
+  "mmmMap.datepick.done": "Listo"
 }

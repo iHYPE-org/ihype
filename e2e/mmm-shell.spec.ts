@@ -1826,6 +1826,12 @@ test.describe('Music · Map · Me shell', () => {
 
     // Six rows of seven, always, so the popover cannot change height as it pages.
     await expect(pop.locator('.mmm-datepick-day')).toHaveCount(42);
+    await page.setViewportSize({width:320,height:600});
+    for (const cell of await pop.locator('.mmm-datepick-day').all()) {
+      const rect = await cell.boundingBox();
+      expect(rect!.width).toBeGreaterThanOrEqual(44); expect(rect!.height).toBeGreaterThanOrEqual(44);
+      expect(await cell.getAttribute('aria-label')).toMatch(/\w.*\d/);
+    }
 
     // Two selectable days, deliberately not adjacent.
     const selectable = pop.locator('.mmm-datepick-day:not([disabled])');
@@ -2551,6 +2557,53 @@ test.describe('bounded map queries', () => {
     const payload = await response.json();
     expect(payload.layer).toBe('events');
     expect(typeof payload.total).toBe('number');
+  });
+
+  test('venue calendar dates filter real events before result caps and clustering', async ({ request, context }) => {
+    const member = await applySessionCookie(context, 'e2e-local-map-days-'+Date.now()+'@ihype.test');
+    // Use the same UTC instant on neighboring clocks, near local midnight.
+    const day = new Date(Date.now()+14*86400000).toISOString().slice(0,10);
+    const next = new Date(Date.parse(day+'T12:00Z')+86400000).toISOString().slice(0,10);
+    const at = new Date(next+'T01:00Z');
+    const east = await seedShowWithTicket({buyerUserId:member.user.id,buyerEmail:member.user.email,key:'east-day',startsAt:at});
+    const london = await seedShowWithTicket({buyerUserId:member.user.id,buyerEmail:member.user.email,key:'london-day',startsAt:at});
+    const prisma = new PrismaClient({adapter:new PrismaPg({connectionString:databaseUrl()})});
+    try {
+      await prisma.profile.updateMany({where:{slug:{in:[east.venueSlug,london.venueSlug]}},data:{latitude:43.6565,longitude:-70.2568,discoverable:true}});
+      await prisma.show.update({where:{id:london.showId},data:{timeZone:'Europe/London'}});
+      const tag='scratch-local-date-'+member.user.id.slice(-8);
+      const original=await prisma.show.findUniqueOrThrow({where:{id:london.showId},select:{creatorId:true,venueProfileId:true}});
+      await prisma.show.updateMany({where:{id:{in:[east.showId,london.showId]}},data:{tags:[tag]}});
+      const endpoint = '/api/map/events?bbox=-70.4,43.5,-70.1,43.8&zoom=13&dates=';
+      const ids = async (dates:string) => {
+        const res=await request.get(endpoint+dates);
+        expect(res.ok()).toBe(true);
+        return (await res.json()).pins.map((pin:{id:string})=>pin.id);
+      };
+      expect(await ids(day)).toContain(east.showId);
+      expect(await ids(day)).not.toContain(london.showId);
+      expect(await ids(next)).toContain(london.showId);
+      expect(await ids(next)).not.toContain(east.showId);
+      expect(await ids(day+','+next)).toEqual(expect.arrayContaining([east.showId,london.showId]));
+      // Fill more than the map cap with high-HYPE shows inside the broad UTC
+      // candidate window but on the wrong civil day. The actual matching
+      // lower-HYPE event must survive, not get filtered after the cap.
+      await prisma.show.createMany({data:Array.from({length:241},(_,index)=>({
+        slug:`${tag}-cap-${index}`,title:'Wrong-day cap fixture',status:'SCHEDULED' as const,
+        creatorId:original.creatorId,venueProfileId:original.venueProfileId,startsAt:at,
+        timeZone:'Europe/London',tags:[tag],hypeCount:10000,moderationStatus:'APPROVED',
+      }))});
+      try { expect(await ids(day)).toContain(east.showId); }
+      finally { await prisma.show.deleteMany({where:{slug:{startsWith:tag+'-cap-'}}}); }
+      const clustered = await request.get('/api/map/events?bbox=-180,-80,180,80&zoom=2&genre='+tag+'&dates='+day);
+      expect(clustered.ok()).toBe(true);
+      expect(await clustered.json()).toMatchObject({clustered:true,total:1});
+      await prisma.profile.update({where:{slug:east.venueSlug},data:{discoverable:false}});
+      expect(await ids(day)).not.toContain(east.showId);
+      expect((await request.get(endpoint+'2027-02-30')).status()).toBe(400);
+      const tooMany=Array.from({length:32},(_,i)=>new Date(Date.parse(day+'T12:00Z')+i*86400000).toISOString().slice(0,10)).join(',');
+      expect((await request.get(endpoint+tooMany)).status()).toBe(400);
+    } finally { await prisma.$disconnect(); }
   });
 
   // A global-zoom request must come back aggregated, not as 10,000 rows.

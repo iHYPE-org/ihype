@@ -3161,5 +3161,12 @@
   "unifiedSearch.filter": "筛选结果",
   "unifiedSearch.events": "活动",
   "unifiedSearch.retry": "重试",
-  "unifiedSearch.publicLabel": "搜索曲目、艺人、场地和活动"
+  "unifiedSearch.publicLabel": "搜索曲目、艺人、场地和活动",
+  "eventsNewPage.venueClock": "场地时区",
+  "eventsNewPage.confirmVenueClock": "我确认这是场地的时区。",
+  "eventsNewPage.invalidVenueClock": "请输入有效的时区，例如 America/New_York。",
+  "eventsNewPage.nonexistentClock": "此当地时间不存在。请选择其他时间。",
+  "eventsNewPage.ambiguousClock": "此当地时间出现两次。请选择其中一次。",
+  "mmmMap.datepick.limit": "最多选择31天。",
+  "mmmMap.datepick.done": "完成"
 }

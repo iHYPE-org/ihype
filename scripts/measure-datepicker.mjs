@@ -257,7 +257,7 @@ for (const r of rows) {
   /* Below MOBILE.md's 375px design width the popover tracks the viewport and the
      floor gives way rather than the popover running off the pane — the same
      exception the station name takes in measure:dock. */
-  if (r.cell < TOUCH_FLOOR && r.width >= 375) {
+  if (r.cell < TOUCH_FLOOR) {
     problems.push(`${r.width}px: a day cell measures ${r.cell}px against MOBILE.md's ${TOUCH_FLOOR}px floor. A grid track cannot be grown by padding — widen the popover.`);
   }
 }
@@ -269,4 +269,4 @@ if (problems.length) {
   process.exit(1);
 }
 const narrow = rows.find((r) => r.width === 320);
-console.log(`\n  Date picker holds from 375px up.${narrow && narrow.cell < TOUCH_FLOOR ? ` At 320px a cell is ${narrow.cell}px, below the ${TOUCH_FLOOR}px floor and below MOBILE.md's design width.` : ''}\n`);
+console.log(`\n  Date picker holds the touch floor at all measured widths, including ${narrow?.width ?? 320}px.\n`);

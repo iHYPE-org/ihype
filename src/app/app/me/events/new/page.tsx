@@ -1,7 +1,8 @@
 'use client';
 
 import type { Locale } from '@/lib/i18n/locales';
-import { formatUsd } from '@/lib/format-locale';
+import { wallClockCandidates } from '@/lib/zoned-time';
+import { formatDoorTime, isValidTimeZone, formatUsd } from '@/lib/format-locale';
 import type { CSSProperties } from 'react';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -191,6 +192,10 @@ function EventForm({ draftKey, myProfiles, ownedVenue, ownedArtist }: { draftKey
   const [title, setTitle] = useState('');
   const [date, setDate] = useState('');
   const [time, setTime] = useState('');
+  const [zone, setZone] = useState('');
+  const [zoneConfirmed, setZoneConfirmed] = useState(false);
+  const [overlap, setOverlap] = useState('');
+  useEffect(() => { setZone(prev => prev || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'); }, []);
   const [venueProfile, setVenueProfile] = useState<ProfileHit | null>(null);
   const [headliner, setHeadliner] = useState<ProfileHit | null>(null);
 
@@ -210,18 +215,21 @@ function EventForm({ draftKey, myProfiles, ownedVenue, ownedArtist }: { draftKey
   const [savedAsDraft, setSavedAsDraft] = useState(false);
 
   const draft = useMemo(() => ({
-    step, title, date, time, venueProfile, headliner, price, capacity,
+    step, title, date, time, zone, zoneConfirmed, overlap, venueProfile, headliner, price, capacity,
     ticketType, description, ageRequirement, notes,
-  }), [ageRequirement, capacity, date, description, headliner, notes, price, step, ticketType, time, title, venueProfile]);
+  }), [ageRequirement, capacity, date, description, headliner, notes, price, step, ticketType, time, title, venueProfile, zone, zoneConfirmed, overlap]);
   const draftDirty = Boolean(title.trim() || date || venueProfile || headliner || description.trim() || notes.trim() || step > 0);
   const clearDraft = useFormDraft({
     dirty: draftDirty && !publishedSlug,
     key: draftKey,
     onRestore: (saved: typeof draft) => {
-      setStep(saved.step >= 0 && saved.step <= 3 ? saved.step : 0);
+      setStep(saved.zoneConfirmed && saved.step >= 0 && saved.step <= 3 ? saved.step : 0);
       setTitle(saved.title ?? '');
       setDate(saved.date ?? '');
       setTime(saved.time ?? '');
+      if (saved.zone) setZone(saved.zone);
+      setZoneConfirmed(saved.zoneConfirmed ?? false);
+      setOverlap(saved.overlap ?? '');
       setVenueProfile(saved.venueProfile ?? null);
       setHeadliner(saved.headliner ?? null);
       setPrice(saved.price ?? '18');
@@ -247,7 +255,10 @@ function EventForm({ draftKey, myProfiles, ownedVenue, ownedArtist }: { draftKey
   const feePerTicketCents = priceCents > 0 ? stripeCutOf(priceCents) : 0;
   const feeGross = (feePerTicketCents * cap) / 100;
 
-  const s0Valid = Boolean(title.trim() && date && venueProfile);
+  const validZone = isValidTimeZone(zone);
+  const candidates = useMemo(() => date && time && validZone ? wallClockCandidates(`${date}T${time}`, zone) : [], [date,time,zone,validZone]);
+  const selectedTime = candidates.length === 1 ? candidates[0] : candidates.find(candidate => candidate.toISOString() === overlap);
+  const s0Valid = Boolean(title.trim() && date && venueProfile && zoneConfirmed && selectedTime);
 
   useEffect(() => {
     if (ownedVenue) setVenueProfile(current => current ?? ownedVenue);
@@ -281,7 +292,7 @@ function EventForm({ draftKey, myProfiles, ownedVenue, ownedArtist }: { draftKey
     setSubmitting(true);
     setError(null);
     try {
-      const datetime = date ? `${date}T${time || '21:00'}` : undefined;
+      if (!selectedTime || !zoneConfirmed) { setStep(0); return; }
       const publishing = mode === 'publish';
       // A request to someone else's venue is a private, unticketed draft — the
       // only shape the route accepts from anyone but the venue's owner.
@@ -293,13 +304,9 @@ function EventForm({ draftKey, myProfiles, ownedVenue, ownedArtist }: { draftKey
           title: title.trim() || 'Untitled Event',
           description: description.trim() || undefined,
           status: publishing ? 'SCHEDULED' : 'DRAFT',
-          startsAt: datetime ? new Date(datetime).toISOString() : new Date(Date.now() + 7 * 86400000).toISOString(),
-          /* The organiser typed a wall-clock time, and this browser is the only
-             place in the product that knows which clock it was. Without it the
-             instant above renders in whatever zone the reader's runtime is set
-             to — UTC on the Worker — so the page that sells the ticket named
-             the wrong night. See `formatDoorTime()`. */
-          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || undefined,
+          startsAt: selectedTime.toISOString(),
+          timeZone: zone,
+          wallClock: `${date}T${time}`,
           isTicketed: ticketed,
           ticketPriceCents: Math.round(priceDollars * 100),
           ticketCapacity: cap || undefined,
@@ -369,15 +376,24 @@ function EventForm({ draftKey, myProfiles, ownedVenue, ownedArtist }: { draftKey
             <div className="grid2">
               <div className="field">
                 <label htmlFor="event-date">{t('eventsNewPage.dateLabel', 'Date')}</label>
-                <input id="event-date" onChange={(e) => setDate(e.target.value)} type="date" value={date} />
+                <input id="event-date" onChange={(e) => { setDate(e.target.value); setOverlap(''); }} type="date" value={date} />
               </div>
               <div className="field">
                 <label htmlFor="event-time">{t('eventsNewPage.doorsTimeLabel', 'Doors time')}</label>
-                <input id="event-time" onChange={(e) => setTime(e.target.value)} type="time" value={time} />
+                <input id="event-time" onChange={(e) => { setTime(e.target.value); setOverlap(''); }} type="time" value={time} />
               </div>
             </div>
-            <ProfilePicker label={t('eventsNewPage.venueLabel', 'Venue')} onChange={setVenueProfile} types={['VENUE']} value={venueProfile} />
+            <ProfilePicker label={t('eventsNewPage.venueLabel', 'Venue')} onChange={value => { setVenueProfile(value); setZoneConfirmed(false); }} types={['VENUE']} value={venueProfile} />
             <ProfilePicker label={t('eventsNewPage.artistsLabel', 'Artist(s)')} onChange={setHeadliner} types={['ARTIST']} value={headliner} />
+            <div className="field">
+              <label htmlFor="event-zone">{t('eventsNewPage.venueClock', 'Venue time zone')}</label>
+              <input id="event-zone" value={zone} list="event-zones" onChange={e => { setZone(e.target.value); setZoneConfirmed(false); setOverlap(''); }} dir="ltr" autoComplete="off" />
+              <datalist id="event-zones">{(Intl.supportedValuesOf?.('timeZone') ?? ['America/New_York','America/Chicago','America/Denver','America/Los_Angeles','Europe/London','UTC']).map(value => <option key={value} value={value} />)}</datalist>
+              <label className="event-clock-choice"><input id="event-zone-confirmed" type="checkbox" checked={zoneConfirmed} disabled={!validZone} onChange={e => setZoneConfirmed(e.target.checked)} /> {t('eventsNewPage.confirmVenueClock', 'I confirm this is the venue’s time zone.')}</label>
+              {!validZone && zone && <p role="status">{t('eventsNewPage.invalidVenueClock', 'Enter a valid time zone, such as America/New_York.')}</p>}
+              {date && time && validZone && !candidates.length && <p role="status">{t('eventsNewPage.nonexistentClock', 'This local time does not exist. Choose a different time.')}</p>}
+              {candidates.length > 1 && <fieldset><legend>{t('eventsNewPage.ambiguousClock', 'This local time occurs twice. Choose which one.')}</legend>{candidates.map(candidate => <label className="event-clock-choice" key={candidate.toISOString()}><input type="radio" name="event-overlap" value={candidate.toISOString()} checked={overlap===candidate.toISOString()} onChange={e=>setOverlap(e.target.value)} /> {formatDoorTime(locale,candidate,zone,{hour:'numeric',minute:'2-digit'})} ({candidate.toISOString().slice(11,16)} UTC)</label>)}</fieldset>}
+            </div>
             <button className="btn-primary" disabled={!s0Valid} onClick={() => setStep(1)} type="button">{t('eventsNewPage.continueCta', 'Continue →')}</button>
           </>
         )}
@@ -506,7 +522,7 @@ function EventForm({ draftKey, myProfiles, ownedVenue, ownedArtist }: { draftKey
             <div className="card">
               <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: '1.1rem', marginBottom: 4 }}>{title || t('eventsNewPage.untitledEvent', 'Untitled Event')}</div>
               <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.9375rem', color: 'var(--ink-3)', marginBottom: 14 }}>
-                {date || t('eventsNewPage.tbd', 'TBD')} · {venueProfile?.name ?? t('eventsNewPage.tbd', 'TBD')} · ${priceDollars || 0} · {cap || 0} {t('eventsNewPage.capAbbrev', 'cap')}
+                {selectedTime ? formatDoorTime(locale, selectedTime, zone) : t('eventsNewPage.tbd', 'TBD')} · {venueProfile?.name ?? t('eventsNewPage.tbd', 'TBD')} · ${priceDollars || 0} · {cap || 0} {t('eventsNewPage.capAbbrev', 'cap')}
               </div>
               <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.9375rem', color: 'var(--ink-3)' }}>
                 {fmt$(gross, locale)} {t('eventsNewPage.sellOutToVenue', 'sell-out to the venue')} · {fmt$(feeGross, locale)} {t('eventsNewPage.stripeFeeWord', 'Stripe fee')} · $0 iHYPE

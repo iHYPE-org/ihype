@@ -3163,5 +3163,12 @@
   "unifiedSearch.filter": "Фильтр результатов",
   "unifiedSearch.events": "События",
   "unifiedSearch.retry": "Повторить",
-  "unifiedSearch.publicLabel": "Поиск треков, артистов, площадок и событий"
+  "unifiedSearch.publicLabel": "Поиск треков, артистов, площадок и событий",
+  "eventsNewPage.venueClock": "Часовой пояс площадки",
+  "eventsNewPage.confirmVenueClock": "Подтверждаю часовой пояс площадки.",
+  "eventsNewPage.invalidVenueClock": "Введите допустимый часовой пояс, например America/New_York.",
+  "eventsNewPage.nonexistentClock": "Это местное время не существует. Выберите другое.",
+  "eventsNewPage.ambiguousClock": "Это местное время наступает дважды. Выберите один вариант.",
+  "mmmMap.datepick.limit": "Выберите до 31 дня.",
+  "mmmMap.datepick.done": "Готово"
 }

@@ -3163,5 +3163,12 @@
   "unifiedSearch.filter": "Ergebnisse filtern",
   "unifiedSearch.events": "Veranstaltungen",
   "unifiedSearch.retry": "Erneut versuchen",
-  "unifiedSearch.publicLabel": "Tracks, Acts, Spielstätten und Veranstaltungen suchen"
+  "unifiedSearch.publicLabel": "Tracks, Acts, Spielstätten und Veranstaltungen suchen",
+  "eventsNewPage.venueClock": "Zeitzone des Veranstaltungsorts",
+  "eventsNewPage.confirmVenueClock": "Ich bestätige die Zeitzone des Veranstaltungsorts.",
+  "eventsNewPage.invalidVenueClock": "Gib eine gültige Zeitzone ein, z. B. America/New_York.",
+  "eventsNewPage.nonexistentClock": "Diese Ortszeit existiert nicht. Wähle eine andere Uhrzeit.",
+  "eventsNewPage.ambiguousClock": "Diese Ortszeit kommt zweimal vor. Wähle eine aus.",
+  "mmmMap.datepick.limit": "Wähle bis zu 31 Tage.",
+  "mmmMap.datepick.done": "Fertig"
 }

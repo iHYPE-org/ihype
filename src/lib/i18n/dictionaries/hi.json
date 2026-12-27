@@ -3163,5 +3163,12 @@
   "unifiedSearch.filter": "परिणाम फ़िल्टर करें",
   "unifiedSearch.events": "इवेंट",
   "unifiedSearch.retry": "फिर कोशिश करें",
-  "unifiedSearch.publicLabel": "ट्रैक, कलाकार, स्थल और इवेंट खोजें"
+  "unifiedSearch.publicLabel": "ट्रैक, कलाकार, स्थल और इवेंट खोजें",
+  "eventsNewPage.venueClock": "स्थल का समय क्षेत्र",
+  "eventsNewPage.confirmVenueClock": "मैं पुष्टि करता/करती हूँ कि यह स्थल का समय क्षेत्र है।",
+  "eventsNewPage.invalidVenueClock": "मान्य समय क्षेत्र दर्ज करें, जैसे America/New_York।",
+  "eventsNewPage.nonexistentClock": "यह स्थानीय समय मौजूद नहीं है। कोई दूसरा समय चुनें।",
+  "eventsNewPage.ambiguousClock": "यह स्थानीय समय दो बार आता है। एक चुनें।",
+  "mmmMap.datepick.limit": "31 दिन तक चुनें।",
+  "mmmMap.datepick.done": "हो गया"
 }

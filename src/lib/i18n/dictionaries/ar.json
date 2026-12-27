@@ -3163,5 +3163,12 @@
   "unifiedSearch.filter": "تصفية النتائج",
   "unifiedSearch.events": "الفعاليات",
   "unifiedSearch.retry": "حاول مجددًا",
-  "unifiedSearch.publicLabel": "ابحث عن المقاطع والفنانين والأماكن والفعاليات"
+  "unifiedSearch.publicLabel": "ابحث عن المقاطع والفنانين والأماكن والفعاليات",
+  "eventsNewPage.venueClock": "المنطقة الزمنية للمكان",
+  "eventsNewPage.confirmVenueClock": "أؤكد أن هذه هي المنطقة الزمنية للمكان.",
+  "eventsNewPage.invalidVenueClock": "أدخل منطقة زمنية صالحة مثل America/New_York.",
+  "eventsNewPage.nonexistentClock": "هذا الوقت المحلي غير موجود. اختر وقتًا آخر.",
+  "eventsNewPage.ambiguousClock": "هذا الوقت المحلي يحدث مرتين. اختر أحدهما.",
+  "mmmMap.datepick.limit": "اختر ما يصل إلى 31 يومًا.",
+  "mmmMap.datepick.done": "تم"
 }

@@ -3162,5 +3162,12 @@
   "unifiedSearch.filter": "絞り込み",
   "unifiedSearch.events": "イベント",
   "unifiedSearch.retry": "再試行",
-  "unifiedSearch.publicLabel": "曲・アーティスト・会場・イベントを検索"
+  "unifiedSearch.publicLabel": "曲・アーティスト・会場・イベントを検索",
+  "eventsNewPage.venueClock": "会場のタイムゾーン",
+  "eventsNewPage.confirmVenueClock": "これが会場のタイムゾーンであることを確認します。",
+  "eventsNewPage.invalidVenueClock": "America/New_York など、有効なタイムゾーンを入力してください。",
+  "eventsNewPage.nonexistentClock": "この現地時刻は存在しません。別の時刻を選んでください。",
+  "eventsNewPage.ambiguousClock": "この現地時刻は2回発生します。どちらかを選んでください。",
+  "mmmMap.datepick.limit": "最大31日を選択できます。",
+  "mmmMap.datepick.done": "完了"
 }

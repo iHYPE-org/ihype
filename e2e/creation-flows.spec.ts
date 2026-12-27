@@ -320,8 +320,16 @@ test.describe('creating an event', () => {
        step is Continue × the steps between. The loop stops when Publish
        appears rather than assuming the step count, so an added step moves the
        walk instead of breaking it. */
-    await page.locator('#event-date:visible').fill(new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10));
+    const localDate = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+    await page.locator('#event-date:visible').fill(localDate);
     await page.locator('#event-time:visible').fill('19:00');
+    await page.locator('#event-zone:visible').fill('America/New_York');
+    await expect(page.getByRole('button',{name:/Continue/}).first()).toBeDisabled();
+    await page.locator('#event-zone-confirmed:visible').check();
+    const invalidClock = await page.request.post('/api/shows', {data:{title:'Invalid clock scratch',startsAt:`${localDate}T19:00:00Z`,timeZone:'America/New_York',wallClock:`${localDate}T19:00`}});
+    expect(invalidClock.status()).toBe(400);
+    expect((await invalidClock.json()).code).toBe('INVALID_WALL_CLOCK');
+
     const publish = page.getByRole('button', { name: /Create event & send the lineup offer/i });
     for (let hop = 0; hop < 5 && !(await publish.count()); hop += 1) {
       const next = page.getByRole('button', { name: /Continue/ }).first();
@@ -364,7 +372,10 @@ test.describe('creating an event', () => {
     await expect(page.getByText('E2E Independent Agreement Act', { exact: true }).first()).toBeVisible();
     const lineupUrl = page.url();
     const slug = new URL(lineupUrl).pathname.split('/').at(-2)!;
-    const show = await db.show.findUniqueOrThrow({ where: { slug }, select: { id: true, status: true } });
+    const show = await db.show.findUniqueOrThrow({ where: { slug }, select: { id: true, status: true, timeZone:true, startsAt:true } });
+    expect(show.timeZone).toBe('America/New_York');
+    expect(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(show.startsAt)).toBe(localDate);
+    expect(new Intl.DateTimeFormat('en-GB',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(show.startsAt)).toBe('19:00');
     await expect.poll(async () => Boolean((await db.showLineupSlot.findFirst({ where: { showId: show.id } }))?.venueConsentAt)).toBe(true);
     expect(show.status).toBe('DRAFT');
     const actPage = await artistContext.newPage();

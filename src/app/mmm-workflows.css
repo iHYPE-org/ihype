@@ -724,3 +724,8 @@ html.a11y-reduce-motion .mmm-settings-pill { transition: none !important; }
 .event-draft-choice { display: grid; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
 .event-draft-choice > button, .event-draft-choice > a { min-height: 48px; white-space: normal; overflow-wrap: anywhere; }
 .event-draft-choice > a { display: flex; align-items: center; color: var(--accent-text); }
+
+/* The full label, rather than the small native check indicator, is the
+   venue-clock confirmation target. */
+.field .event-clock-choice { display: flex; align-items: center; gap: 8px; min-height: 48px; cursor: pointer; }
+.field .event-clock-choice input { width: 20px; height: 20px; flex: 0 0 20px; padding: 0; }
