@@ -69,6 +69,9 @@ test('legacy R2 audio is revocable and saved media uses current catalog identity
     expect(favorite.status()).toBe(201);
     expect(await favorite.json()).toMatchObject({ mediaId: asset.hexId, title: asset.title, url: proxy, artworkUrl: null });
     expect((await fanContext.request.post(items, { data: { ...payload, mediaId: 'missing' } })).status()).toBe(404);
+    expect((await fanContext.request.post('/api/fan-favorites', { data: { ...payload, mediaId: 'missing' } })).status()).toBe(404);
+    expect(await prisma.fanPlaylistItem.count({ where: { playlistId } })).toBe(1);
+    expect(await prisma.fanFavoriteMedia.count({ where: { userId: fanId } })).toBe(1);
 
     // Historical denormalized copies cannot reintroduce arbitrary URLs.
     await prisma.fanPlaylistItem.updateMany({ where: { playlistId }, data: { mediaId: asset.id, url: '/api/health', title: 'Stale title', artworkUrl: 'https://example.invalid/pixel.png' } });
