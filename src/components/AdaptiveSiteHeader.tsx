@@ -270,7 +270,7 @@ export function AdaptiveSiteHeader({
                 );
               })}
               {hasUnread && (
-                <Link className="member-notification-star" href="/app/me/notifications"
+                <Link className="member-notification-star" href="/app/me/notifications" prefetch={false}
                   aria-label={`${t('notificationsList.title', 'Notifications')} · ${t('notificationsList.tabUnread', 'Unread')}`}
                   onClick={(event) => armCommitGuard(event, '/app/me/notifications')}>
                   <svg aria-hidden="true" viewBox="0 0 24 24" width="23" height="23" fill="currentColor"><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.9-6.2-3.3-6.2 3.3 1.2-6.9-5-4.9 6.9-1z"/></svg>

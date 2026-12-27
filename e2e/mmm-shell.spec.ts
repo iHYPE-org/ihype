@@ -2073,9 +2073,15 @@ test.describe('Music · Map · Me shell', () => {
       // A real community vote crosses the actual proposal's quorum.
       const vote = await outsider.request.post('/api/feedback', { data: { action: 'vote', id: proposal.id } });
       expect(vote.ok()).toBe(true);
+      const newFeed = await page.request.get('/api/me/notifications');
+      expect(newFeed.ok()).toBe(true);
+      const quorumNotices = (await newFeed.json()).notifications.filter((row: { type: string; body: string }) =>
+        row.type === 'COMMUNITY_VOTE' && /Scratch community change.*reached its voting quorum/.test(row.body));
+      expect(quorumNotices).toHaveLength(1);
       await page.getByRole('link', { name: 'Me', exact: true }).click();
       await expect(page.getByRole('link', { name: 'Notifications · Unread' })).toBeVisible();
       await page.getByRole('link', { name: 'Notifications · Unread' }).click();
+      await expect(page).toHaveURL(/\/app\/me\/notifications$/);
       await expect(page.getByText(/Scratch community change.*reached its voting quorum/)).toBeVisible();
       // Wrong session-bound read-all cannot touch the other account.
       expect((await outsider.request.post('/api/me/notifications', { data: { all: true, expectedUserId: member.user.id } })).status()).toBe(409);

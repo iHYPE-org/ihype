@@ -395,7 +395,7 @@ export function MmmMe({ data }: { data: MmmMeData }) {
 
 
       {data.role === 'fan' && (
-        <Link className="mmm-card mmm-btn-ghost" href="/app/me/notifications"
+        <Link className="mmm-card mmm-btn-ghost" href="/app/me/notifications" prefetch={false}
           style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 48, marginBottom: 16, gap: 8, whiteSpace: 'normal' }}>
           <span>{t('notificationsList.title', 'Notifications')}</span>
           <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.9-6.2-3.3-6.2 3.3 1.2-6.9-5-4.9 6.9-1z"/></svg>

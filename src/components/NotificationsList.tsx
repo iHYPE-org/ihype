@@ -1,8 +1,8 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSession } from 'next-auth/react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { formatNumber, formatRelativeAge } from '@/lib/format-locale';
 import { isTruncatedList, visibleUnreadCount } from '@/lib/list-counts';
 import { useI18n } from '@/components/I18nProvider';
@@ -88,11 +88,14 @@ export function NotificationsList({
   const [notifications, setNotifications] = useState(initialNotifications);
   const [tab, setTab] = useState<'all' | 'unread'>('all');
   const router = useRouter();
+  const pathname = usePathname();
 
   /* What the member has marked read HERE, so the server's count stays true
      as they work down the list without re-reading it. */
   const [readHere, setReadHere] = useState(0);
   const [currentUnread, setCurrentUnread] = useState<number | null>(serverUnread);
+  const [currentTotal, setCurrentTotal] = useState<number | null>(serverTotal);
+  const [feedFailed, setFeedFailed] = useState(loadFailed);
   const pageUnread = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
   /* The server counted every row; this page holds at most fifty of them. Fall
      back to the page only when no count came (an older caller, or a failed
@@ -103,10 +106,50 @@ export function NotificationsList({
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
   const [saveFailed, setSaveFailed] = useState(false);
+  const refreshRequest = useRef<AbortController | null>(null);
+
+  // A previously visited App Router payload can be restored after a new vote
+  // arrived. Keep the SSR first paint, then refresh the actual account's
+  // feed on route entry/foreground. No periodic polling, and no stale
+  // response may overwrite a subsequent read or another member's state.
+  useEffect(() => {
+    if (!ownSession || pathname !== '/app/me/notifications') return;
+    let active = true;
+    const refresh = () => {
+      if (busy.current) return;
+      refreshRequest.current?.abort();
+      const controller = new AbortController();
+      refreshRequest.current = controller;
+      void fetch('/api/me/notifications', { cache: 'no-store', signal: controller.signal })
+        .then(async response => {
+          if (!response.ok) throw new Error('Notification refresh failed');
+          const result = await response.json();
+          if (!active || controller.signal.aborted || busy.current) return;
+          if (result.userId !== viewerId || !Array.isArray(result.notifications)) throw new Error('Session changed');
+          setNotifications(result.notifications);
+          setCurrentUnread(typeof result.unreadCount === 'number' ? result.unreadCount : null);
+          setCurrentTotal(typeof result.totalCount === 'number' ? result.totalCount : null);
+          setReadHere(0);
+          setFeedFailed(false);
+        })
+        .catch(() => {
+          if (active && !controller.signal.aborted) setFeedFailed(true);
+        });
+    };
+    const foreground = () => { if (document.visibilityState === 'visible') refresh(); };
+    refresh();
+    document.addEventListener('visibilitychange', foreground);
+    return () => {
+      active = false;
+      refreshRequest.current?.abort();
+      document.removeEventListener('visibilitychange', foreground);
+    };
+  }, [viewerId, ownSession, pathname]);
 
   async function markRead(ids: string[], all = false) {
     if (busy.current || !ownSession) return false;
     busy.current = true;
+    refreshRequest.current?.abort();
     setSaving(true);
     setSaveFailed(false);
     try {
@@ -144,6 +187,7 @@ export function NotificationsList({
   async function loadMore() {
     if (busy.current || !ownSession || !notifications.length) return;
     busy.current = true;
+    refreshRequest.current?.abort();
     setSaving(true);
     setSaveFailed(false);
     try {
@@ -156,6 +200,7 @@ export function NotificationsList({
         setCurrentUnread(result.unreadCount);
         setReadHere(0);
       }
+      if (typeof result.totalCount === 'number') setCurrentTotal(result.totalCount);
       setNotifications((rows) => [...rows, ...result.notifications.filter((n: Notification) => !rows.some((row) => row.id === n.id))]);
     } catch {
       setSaveFailed(true);
@@ -203,8 +248,8 @@ export function NotificationsList({
             <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
             <path d="M13.73 21a2 2 0 0 1-3.46 0" />
           </svg>
-          <p role={loadFailed ? 'status' : undefined}>
-            {loadFailed
+          <p role={feedFailed ? 'status' : undefined}>
+            {feedFailed
               ? t('notificationsList.unavailable', 'Your notifications could not be loaded just now. Refresh to try again.')
               : tab === 'unread'
                 ? t('notificationsList.caughtUp', "You're all caught up.")
@@ -236,14 +281,14 @@ export function NotificationsList({
 
       {/* A capped list that reads as the whole history is the same claim as an
           empty one over a failed read (DESIGN_SYNC row 459). */}
-      {serverTotal !== null && isTruncatedList(notifications.length, serverTotal) ? (
+      {currentTotal !== null && isTruncatedList(notifications.length, currentTotal) ? (
         <p className="notifications-time" style={{ marginTop: 16 }}>
           {t('notificationsList.showingRecent', 'Showing the {shown} most recent of {total}.')
             .replace('{shown}', formatNumber(locale, notifications.length))
-            .replace('{total}', formatNumber(locale, serverTotal))}
+            .replace('{total}', formatNumber(locale, currentTotal))}
         </p>
       ) : null}
-      {serverTotal !== null && isTruncatedList(notifications.length, serverTotal) && (
+      {currentTotal !== null && isTruncatedList(notifications.length, currentTotal) && (
         <button className="button secondary" disabled={saving} onClick={() => void loadMore()} type="button">
           {t('notificationsList.loadMore', 'Load more notifications')}
         </button>

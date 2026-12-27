@@ -29,7 +29,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Invalid cursor.' }, { status: 404 });
   }
 
-  const [notifications, unreadCount] = await Promise.all([
+  const [notifications, unreadCount, totalCount] = await Promise.all([
     db.notification.findMany({
       where: { userId: session.user.id, ...(unreadOnly ? { read: false } : {}) },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -37,10 +37,11 @@ export async function GET(request: Request) {
       take,
       select: { id: true, type: true, body: true, read: true, link: true, createdAt: true }
     }),
-    db.notification.count({ where: { userId: session.user.id, read: false } })
+    db.notification.count({ where: { userId: session.user.id, read: false } }),
+    db.notification.count({ where: { userId: session.user.id } }),
   ]);
 
-  return NextResponse.json({ userId: session.user.id, notifications, unreadCount }, { headers: { 'Cache-Control': 'private, no-store' } });
+  return NextResponse.json({ userId: session.user.id, notifications, unreadCount, totalCount }, { headers: { 'Cache-Control': 'private, no-store' } });
 }
 
 // POST /api/me/notifications — mark notifications read.

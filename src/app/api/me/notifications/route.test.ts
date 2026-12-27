@@ -40,6 +40,17 @@ describe('authenticated notification inbox', () => {
     expect(await (await GET(request('?summary=1'))).json()).toEqual({ userId: member, hasUnread: false });
   });
 
+  it('returns a fresh private page and account-local total on each inbox entry', async () => {
+    vi.mocked(db.notification.findMany).mockResolvedValue([{ id: 'new' }] as never);
+    vi.mocked(db.notification.count).mockResolvedValueOnce(1).mockResolvedValueOnce(3);
+    const response = await GET(request());
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(await response.json()).toEqual({ userId: member, notifications: [{ id: 'new' }], unreadCount: 1, totalCount: 3 });
+    expect(db.notification.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: member }, take: 50 }));
+    expect(db.notification.count).toHaveBeenNthCalledWith(1, { where: { userId: member, read: false } });
+    expect(db.notification.count).toHaveBeenNthCalledWith(2, { where: { userId: member } });
+  });
+
   it('rejects foreign pagination cursors without returning rows', async () => {
     vi.mocked(db.notification.findFirst).mockResolvedValue(null);
     expect((await GET(request('?cursor=other'))).status).toBe(404);
