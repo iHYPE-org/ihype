@@ -368,7 +368,7 @@ test('instant local listening plays the actual queue and leaves existing playbac
     expect(artists).toHaveLength(2);
     for (const artist of artists) {
       const first = artist.slug === seeded.artistSlug;
-      await prisma.profile.update({ where: { id: artist.id }, data: { city, hypeCount: first ? 20 : 10 } });
+      await prisma.profile.update({ where: { id: artist.id }, data: { city, hypeCount: first ? 20 : 10, verificationStatus: 'VERIFIED' } });
       await prisma.artistMediaAsset.updateMany({ where: { profileId: artist.id }, data: { title: titles[first ? 0 : 1] } });
     }
     await prisma.profile.updateMany({ where: { ownerId: viewer.user.id, type: 'LISTENER' }, data: { city } });
