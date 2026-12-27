@@ -90,3 +90,19 @@ html:has(.adaptive-site-header.is-app[data-nav-collapsed='true']) {
   .adaptive-site-header.is-microsite.has-nav .member-nav-icon { display: block; width: 22px; height: 22px; flex: 0 0 auto; }
   .adaptive-site-header.is-microsite.has-nav .member-nav-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
+
+/* A red unread-only destination beside Me, with its own full touch target. */
+.member-notification-star {
+  color: var(--accent-text);
+  display: grid;
+  place-items: center;
+  flex: 0 0 48px;
+  width: 48px;
+  min-height: 48px;
+  border-radius: 12px;
+}
+.member-notification-star:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+@media (max-width: 360px) {
+  .adaptive-site-header.is-app:has(.member-notification-star) .adaptive-site-header-inner { gap: 4px; }
+  .adaptive-site-header.is-app:has(.member-notification-star) .site-nav-links { gap: 0; }
+}

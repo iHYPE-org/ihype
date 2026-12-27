@@ -4,14 +4,12 @@ import { recordAuditEvent } from '@/lib/audit';
 import { db, withDbRetry } from '@/lib/db';
 import { z } from 'zod';
 import { consumeRateLimit, rateLimitHeaders, rateLimitKey } from '@/lib/rate-limit';
-import { sendGenericEmail } from '@/lib/mailer';
 import { checkAndAwardBadges } from '@/lib/badges';
 import { getBaseUrl } from '@/lib/utils';
 import { notifyUser, sendPushToAllDevices } from '@/lib/notify';
 import { log } from '@/lib/logger';
 import { applyHypeEntry, InsufficientHypeError } from '@/lib/hype-ledger';
 import { formatHypeWait, hypeWaitMs, nextHypeAt } from '@/lib/hype-window';
-import { escapeHtml } from '@/lib/html-escape';
 import { deferWork } from '@/lib/defer-work';
 
 const HYPE_MILESTONES = [10, 50, 100, 500, 1000];
@@ -30,7 +28,7 @@ async function checkAndRecordShowMilestone(showId: string, newCount: number) {
 
     const show = await db.show.findUnique({
       where: { id: showId },
-      select: { id: true, title: true, creator: { select: { email: true, name: true } } }
+      select: { id: true, title: true, slug: true, creatorId: true }
     });
     if (!show) return;
     await recordAuditEvent({
@@ -39,31 +37,13 @@ async function checkAndRecordShowMilestone(showId: string, newCount: number) {
       entityId: showId,
       metadata: { milestone: crossed, showTitle: show.title }
     });
-    const ownerEmail = show.creator?.email;
-    if (ownerEmail) {
-      const ownerName = show.creator?.name?.trim() || show.title;
-      const text = [
-        `Congrats ${ownerName}!`,
-        '',
-        `Your show '${show.title}' just hit ${crossed} hypes on iHYPE.`,
-        'Keep the momentum — share your show to invite more fans.',
-        '',
-        '— iHYPE'
-      ].join('\n');
-      const html = `
-        <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#10182a;">
-          <h2 style="margin:0 0 12px;">🎉 ${crossed} hypes!</h2>
-          <p>Congrats ${escapeHtml(ownerName)} — <strong>${escapeHtml(show.title)}</strong> just hit <strong>${crossed} hypes</strong> on iHYPE.</p>
-          <p>Keep the momentum — share your show to invite more fans.</p>
-          <p style="color:#5b657a;font-size:12px;">— iHYPE</p>
-        </div>
-      `;
-      await sendGenericEmail({
-        to: ownerEmail,
-        subject: `Your show '${show.title}' just hit ${crossed} hypes`,
-        text,
-        html
-      }).catch(() => {});
+    if (show.creatorId) {
+      const id = `show-hype-milestone:${show.id}:${crossed}`;
+      await db.notification.upsert({
+        where: { id },
+        create: { id, userId: show.creatorId, type: 'HYPE_MILESTONE', body: `Your show '${show.title}' reached ${crossed} HYPE.`, link: `/app/shows/${show.slug}` },
+        update: {},
+      });
     }
   } catch {
     // Milestones are best-effort; never fail the hype call.
@@ -83,7 +63,7 @@ async function checkAndRecordMilestone(profileId: string, newCount: number) {
 
     const profile = await db.profile.findUnique({
       where: { id: profileId },
-      select: { id: true, name: true, slug: true, type: true, owner: { select: { email: true, name: true } } }
+      select: { id: true, name: true, slug: true, type: true, ownerId: true }
     });
     if (!profile) return;
     const base = getBaseUrl();
@@ -94,31 +74,14 @@ async function checkAndRecordMilestone(profileId: string, newCount: number) {
       entityId: profileId,
       metadata: { milestone: crossed, profileName: profile.name, cardUrl }
     });
-    const ownerEmail = profile.owner?.email;
-    if (ownerEmail) {
-      const ownerName = profile.owner?.name?.trim() || profile.name;
-      const text = [
-        `Congrats ${ownerName}!`,
-        '',
-        `${profile.name} just crossed ${crossed} hypes on iHYPE.`,
-        'Keep the momentum — share your profile to invite more fans.',
-        '',
-        '— iHYPE'
-      ].join('\n');
-      const html = `
-        <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#10182a;">
-          <h2 style="margin:0 0 12px;">🎉 ${crossed} hypes!</h2>
-          <p>Congrats ${escapeHtml(ownerName)} — <strong>${escapeHtml(profile.name)}</strong> just crossed <strong>${crossed} hypes</strong> on iHYPE.</p>
-          <p>Keep the momentum — share your profile to invite more fans.</p>
-          <p style="color:#5b657a;font-size:12px;">— iHYPE</p>
-        </div>
-      `;
-      await sendGenericEmail({
-        to: ownerEmail,
-        subject: `${profile.name} just hit ${crossed} hypes`,
-        text,
-        html
-      }).catch(() => {});
+    const section = profile.type === 'ARTIST' ? 'artists' : profile.type === 'VENUE' ? 'venues' : null;
+    if (profile.ownerId) {
+      const id = `profile-hype-milestone:${profile.id}:${crossed}`;
+      await db.notification.upsert({
+        where: { id },
+        create: { id, userId: profile.ownerId, type: 'HYPE_MILESTONE', body: `${profile.name} reached ${crossed} HYPE.`, link: section ? `/app/${section}/${profile.slug}` : '/app/me' },
+        update: {},
+      });
     }
   } catch {
     // Milestones are best-effort; never fail the hype call.
@@ -328,7 +291,7 @@ export async function POST(request: NextRequest) {
 
       /* Through deferWork, not a bare floating promise (row 513): on a
          Worker a promise nobody awaits or hands to waitUntil can be cancelled
-         the moment the response returns, so the milestone email, the badge
+         the moment the response returns, so the milestone notification, the badge
          and the creator's push could silently never happen. */
       deferWork(checkAndRecordShowMilestone(payload.targetId, updatedShow.hypeCount), 'hype-show-milestone');
       deferWork(checkAndAwardBadges(session.user.id), 'hype-badges');
