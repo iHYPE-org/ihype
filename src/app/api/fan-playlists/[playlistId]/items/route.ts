@@ -2,20 +2,11 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
-import { playableHref } from '@/lib/playable-href';
+import { readSavedMedia, rehydrateSavedMedia, resolveSavedMedia, savedMediaFields } from '@/lib/saved-media';
 
 const addItemSchema = z.object({
-  mediaId: z.string().trim().min(1),
-  title: z.string().trim().min(1).max(160),
-  artistName: z.string().trim().min(1).max(160),
-  /* Absolute OR root-relative — the deck plays `/api/media/<hexId>`, so
-     "Add to playlist" on a deck card was a 400 under `.url()` (row 437).
-     `playableHref` keeps the javascript: refusal and adds the scheme-relative
-     one. */
-  url: playableHref,
-  artistProfileSlug: z.string().trim().optional().nullable(),
+  mediaId: z.string().trim().min(1).max(128),
   notes: z.string().trim().max(240).optional().nullable(),
-  artworkUrl: playableHref.optional().nullable()
 });
 
 const reorderSchema = z.object({
@@ -69,7 +60,9 @@ export async function POST(
 
   try {
     const body = addItemSchema.parse(await request.json());
-    const existingItem = playlist.items.find((item) => item.mediaId === body.mediaId);
+    const canonical = await resolveSavedMedia(body.mediaId);
+    if (!canonical) return NextResponse.json({ error: 'Media unavailable' }, { status: 404 });
+    const existingItem = playlist.items.find(item => item.mediaId === canonical.mediaId || item.mediaId === canonical.assetId);
 
     if (existingItem) {
       return NextResponse.json({ error: 'That media is already in this playlist' }, { status: 409 });
@@ -78,13 +71,8 @@ export async function POST(
     const item = await db.fanPlaylistItem.create({
       data: {
         playlistId,
-        mediaId: body.mediaId,
-        title: body.title,
-        artistName: body.artistName,
-        url: body.url,
-        artistProfileSlug: body.artistProfileSlug ?? null,
+        ...savedMediaFields(canonical),
         notes: body.notes ?? null,
-        artworkUrl: body.artworkUrl ?? null,
         position: playlist.items.length
       }
     });
@@ -118,11 +106,13 @@ export async function PATCH(
 
   try {
     const body = reorderSchema.parse(await request.json());
-    if (body.itemIds.length !== playlist.items.length) {
+    const catalog = await readSavedMedia(playlist.items.map(item => item.mediaId));
+    const visible = rehydrateSavedMedia(playlist.items, catalog);
+    if (body.itemIds.length !== visible.length || new Set(body.itemIds).size !== visible.length) {
       return NextResponse.json({ error: 'Playlist reorder payload is incomplete' }, { status: 400 });
     }
 
-    const validIds = new Set(playlist.items.map((item) => item.id));
+    const validIds = new Set(visible.map((item) => item.id));
     const hasForeignItem = body.itemIds.some((itemId) => !validIds.has(itemId));
 
     if (hasForeignItem) {
@@ -133,7 +123,7 @@ export async function PATCH(
       body.itemIds.map((itemId, index) =>
         db.fanPlaylistItem.update({
           where: { id: itemId },
-          data: { position: index }
+          data: { position: visible[index].position }
         })
       )
     );
@@ -143,7 +133,7 @@ export async function PATCH(
       orderBy: [{ position: 'asc' }, { createdAt: 'asc' }]
     });
 
-    return NextResponse.json({ items });
+    return NextResponse.json({ items: rehydrateSavedMedia(items, catalog) });
   } catch {
     return NextResponse.json({ error: 'Invalid reorder payload' }, { status: 400 });
   }

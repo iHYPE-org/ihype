@@ -942,7 +942,7 @@ test.describe('Music · Map · Me shell', () => {
     try {
       // Reuse the exact existing track-lyrics unit-test string, not a song
       // transcription or generated music. The app icon is fixture artwork.
-      await prisma.artistMediaAsset.update({ where: { id: track.id }, data: { lyrics: 'First verse\n\nSecond verse' } });
+      await prisma.artistMediaAsset.update({ where: { id: track.id }, data: { lyrics: 'First verse\n\nSecond verse', artworkUrl: '/icons/icon-512.png' } });
       await prisma.fanPlaylistItem.update({ where: { id: playlist.id }, data: { artworkUrl: '/icons/icon-512.png' } });
       await prisma.profile.update({ where: { id: profile.id }, data: {
         verificationStatus: 'VERIFIED', discoverable: true,
@@ -1111,7 +1111,7 @@ test.describe('Music · Map · Me shell', () => {
     } finally {
       await prisma.profileVideo.deleteMany({ where: { id: { in: clipIds } } });
       await prisma.profile.update({ where: { id: profile.id }, data: { verificationStatus: profile.verificationStatus, siteConfig: profile.siteConfig === null ? Prisma.DbNull : JSON.parse(JSON.stringify(profile.siteConfig)), discoverable: profile.discoverable } });
-      await prisma.artistMediaAsset.update({ where: { id: track.id }, data: { lyrics: track.lyrics } });
+      await prisma.artistMediaAsset.update({ where: { id: track.id }, data: { lyrics: track.lyrics, artworkUrl: track.artworkUrl } });
       await prisma.fanPlaylistItem.update({ where: { id: playlist.id }, data: { artworkUrl: playlist.artworkUrl } });
       await prisma.$disconnect();
     }

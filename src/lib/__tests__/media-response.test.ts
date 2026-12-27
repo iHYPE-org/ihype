@@ -75,6 +75,15 @@ describe('serveMediaAsset', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it('fails closed rather than fetching its own CDN when the binding is unavailable', async () => {
+    bindings.R2 = undefined;
+    const { serveMediaAsset } = await import('@/lib/media-response');
+    const response = await serveMediaAsset(new Request('https://ihype.org/api/media/0xabc'), asset(`https://ihype.org/cdn/${KEY}`), { cacheControl: 'private, no-store' });
+    expect(response.status).toBe(503);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(response.headers.get('cache-control')).toContain('no-store');
+  });
+
   it('never reads a key outside the public prefixes from the bucket', async () => {
     const { serveMediaAsset } = await import('@/lib/media-response');
     await serveMediaAsset(
@@ -82,7 +91,6 @@ describe('serveMediaAsset', () => {
       asset('https://ihype.org/cdn/verification/doc.pdf'),
       { cacheControl: 'private, no-store' },
     );
-    // Not an own-bucket key, so it goes the old way (and /cdn refuses it there).
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

@@ -12,6 +12,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  */
 
 const bindings: Record<string, unknown> = {};
+const { findFirst, auth } = vi.hoisted(() => ({ findFirst: vi.fn(), auth: vi.fn() }));
+vi.mock('@/lib/db', () => ({ db: { artistMediaAsset: { findFirst } } }));
+vi.mock('@/lib/auth', () => ({ auth }));
+vi.mock('@/lib/runtime-flags', () => ({ demoUserEmails: [], shouldHideDemoContent: () => false, isDemoUser: () => false }));
+const eligible = { isPublished: true, publishAt: null, profile: { ownerId: 'owner', type: 'ARTIST', verificationStatus: 'VERIFIED', discoverable: true, owner: { email: null, username: null } } };
 vi.mock('@/lib/runtime-env', () => ({
   readRuntimeBinding: (name: string) => bindings[name],
 }));
@@ -41,7 +46,7 @@ function fakeBucket() {
   };
 }
 
-const KEY = 'artist-media/abc/track.mp3';
+const KEY = 'artist-media/abc/0x123/track.mp3';
 
 async function call(range?: string) {
   const { GET } = await import('@/app/cdn/[...key]/route');
@@ -56,12 +61,16 @@ describe('/cdn byte ranges', () => {
   beforeEach(() => {
     bucket = fakeBucket();
     bindings.R2 = bucket;
+    findFirst.mockReset().mockResolvedValue(eligible);
+    auth.mockReset().mockResolvedValue(null);
   });
 
   it('advertises Accept-Ranges on the whole object, or no player will ever ask', async () => {
     const response = await call();
     expect(response.status).toBe(200);
     expect(response.headers.get('accept-ranges')).toBe('bytes');
+    expect(response.headers.get('cache-control')).toBe('private, no-store, no-transform');
+    expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { profileId: 'abc', storageKey: KEY, mimeType: { startsWith: 'audio/' } } }));
     expect(bucket.calls).toEqual([`get:${KEY}`]);
   });
 
@@ -99,6 +108,43 @@ describe('/cdn byte ranges', () => {
     bindings.R2 = { get: bucket.get };
     const response = await call('bytes=0-3');
     expect(response.status).toBe(200);
+  });
+
+
+  it.each([
+    ['held', { ...eligible, isPublished: false }],
+    ['scheduled', { ...eligible, publishAt: new Date(Date.now() + 60000) }],
+    ['private', { ...eligible, profile: { ...eligible.profile, discoverable: false } }],
+    ['unverified', { ...eligible, profile: { ...eligible.profile, verificationStatus: 'PENDING' } }],
+    ['deleted', null],
+  ])('denies the same legacy key after %s without touching stored bytes', async (_reason, asset) => {
+    findFirst.mockResolvedValue(asset);
+    const response = await call('bytes=0-3');
+    expect(response.status).toBe(404);
+    expect(response.headers.get('cache-control')).toContain('no-store');
+    expect(bucket.calls).toEqual([]);
+  });
+
+  it('preserves owner preview of a held track, never caches it', async () => {
+    findFirst.mockResolvedValue({ ...eligible, isPublished: false });
+    auth.mockResolvedValue({ user: { id: 'owner' } });
+    const response = await call('bytes=0-3');
+    expect(response.status).toBe(206);
+    expect(response.headers.get('cache-control')).toContain('no-store');
+    auth.mockResolvedValue({ user: { id: 'stranger' } });
+    expect((await call()).status).toBe(404);
+  });
+
+  it('authorizes HEAD and reads only metadata, not audio bytes', async () => {
+    const { HEAD } = await import('@/app/cdn/[...key]/route');
+    const req = new Request('https://ihype.org/cdn/' + KEY, { method: 'HEAD' });
+    const ctx = { params: Promise.resolve({ key: KEY.split('/') }) };
+    const response = await HEAD(req, ctx);
+    expect(response.status).toBe(200);
+    expect(response.body).toBeNull();
+    expect(bucket.calls).toEqual(['head:' + KEY]);
+    findFirst.mockResolvedValue(null);
+    expect((await HEAD(req, ctx)).status).toBe(404);
   });
 
   it('404s a key outside the public prefixes', async () => {
