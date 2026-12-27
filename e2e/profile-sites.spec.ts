@@ -1049,10 +1049,18 @@ test('visitor deliberately plays a cleared public track, then joins to choose HY
     const manual = track.getByRole('textbox', { name: 'Copy this link' });
     await expect(manual).toHaveValue(sharedUrl);
     await expect(manual).toBeFocused();
+    const mediaRequestsBeforeShareOpen = mediaRequests.length;
     await page.goto(sharedUrl);
+    await expect(page).toHaveURL(sharedUrl);
     await expect(page.getByRole('link', { name: 'Join free', exact: true })).toHaveAttribute('href', '/register?callbackUrl=' + encodeURIComponent('/app/tracks/' + liveHex));
     await expect(page.locator('.public-listen-tracks li').first()).toHaveAttribute('data-shared-track', 'true');
-    await expect(page.locator('.public-listen-player audio')).not.toHaveAttribute('src', /.+/);
+    // The streaming RSC document briefly contains the hidden staging tree
+    // as well as the target. Wait for one real player, not a first() shortcut.
+    const recipientAudio = page.locator('.public-listen-player audio');
+    await expect(recipientAudio).toHaveCount(1);
+    await expect(recipientAudio).not.toHaveAttribute('src', /.+/);
+    expect(await recipientAudio.evaluate(el => (el as HTMLAudioElement).paused)).toBe(true);
+    expect(mediaRequests).toHaveLength(mediaRequestsBeforeShareOpen);
     await page.setViewportSize({ width: 320, height: 600 });
     await page.evaluate(() => document.documentElement.style.fontSize = '140%');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
