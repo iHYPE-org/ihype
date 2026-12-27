@@ -1039,7 +1039,7 @@ test('visitor deliberately plays a cleared public track, then joins to choose HY
       // Next Link starts a client transition; clicking is not proof that the
       // URL has committed. Wait for the exact actual read-only destination.
       await expect(page).toHaveURL(url => url.pathname === '/register' && url.searchParams.get('callbackUrl') === artistDestination);
-      await page.getByRole('tab', { name: /^Passkey/ }).click();
+      await page.getByRole('button', { name: /^Passkey/ }).click();
       await page.getByRole('checkbox', { name: /13 years/ }).check();
       await expect(page.locator('input[name="cf-turnstile-response"]')).toHaveValue(/.+/, { timeout: 25_000 });
       const registered = page.waitForResponse(r => new URL(r.url()).pathname === '/api/register' && r.request().method() === 'POST');
