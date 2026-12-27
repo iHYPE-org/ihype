@@ -1,5 +1,6 @@
 import { test, expect, type APIRequestContext, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { createHmac } from 'node:crypto';
 import { PrismaClient, Prisma } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { newProfileSite } from '../src/lib/profile-site';
@@ -2082,6 +2083,87 @@ test.describe('Music · Map · Me shell', () => {
       await prisma.featureRequest.delete({ where: { id: proposal.id } });
     } finally {
       await outsider.close();
+      await prisma.$disconnect();
+    }
+  });
+
+  test('legacy global email opt-outs survive migration and duplicate newsletter addresses stay suppressed', async ({ context, browser }) => {
+    const stamp = Date.now().toString(36);
+    const creator = await applySessionCookie(context, `e2e-email-owner-${stamp}@ihype.test`, {
+      profiles: [{ type: 'ARTIST', name: 'Scratch follower mail', verified: true }],
+    });
+    const anonymous = await browser.newContext({ baseURL: process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3000' });
+    const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+    const profileId = creator.profiles[0].id;
+    const ids: string[] = [];
+    try {
+      // Apply the actual migration's statements to a transaction-confined
+      // temporary copy of the old column shape, not the real scratch table.
+      const migration = readFileSync('prisma/migrations/20261227110000_follower_email_preference/migration.sql', 'utf8')
+        .replace(/^--.*$/gm, '').split(';').map(statement => statement.trim()).filter(Boolean);
+      expect(migration).toHaveLength(2);
+      await prisma.$transaction(async tx => {
+        await tx.$executeRawUnsafe('CREATE TEMP TABLE "NotificationPreference" ("id" text PRIMARY KEY, "newShows" boolean NOT NULL, "milestones" boolean NOT NULL, "weeklyDigest" boolean NOT NULL) ON COMMIT DROP');
+        await tx.$executeRawUnsafe(`INSERT INTO pg_temp."NotificationPreference" VALUES ('muted', false, false, false), ('partial', false, true, false), ('enabled', true, true, true)`);
+        // Because a temporary relation shadows the persistent relation, the
+        // unchanged unqualified migration targets only this temp table.
+        expect(await tx.$queryRawUnsafe(`SELECT to_regclass('pg_temp."NotificationPreference"') IS NOT NULL AS ready`)).toEqual([{ ready: true }]);
+        for (const statement of migration) await tx.$executeRawUnsafe(statement);
+        const rows = await tx.$queryRawUnsafe<Array<{ id: string; newShows: boolean; milestones: boolean; weeklyDigest: boolean; followerEmail: boolean }>>('SELECT * FROM pg_temp."NotificationPreference" ORDER BY id');
+        expect(rows).toEqual([
+          { id: 'enabled', newShows: true, milestones: true, weeklyDigest: true, followerEmail: true },
+          { id: 'muted', newShows: false, milestones: false, weeklyDigest: false, followerEmail: false },
+          { id: 'partial', newShows: false, milestones: true, weeklyDigest: false, followerEmail: true },
+        ]);
+      });
+
+      const optedOut = await prisma.user.create({
+        data: { username: `e2e-old-uns-${stamp}`, name: 'Scratch one-click unsubscribe', email: `e2e-old-uns-${stamp}@ihype.test`, emailVerified: new Date() },
+      });
+      ids.push(optedOut.id);
+      const bounced = await prisma.user.create({
+        data: { username: `e2e-old-bounce-${stamp}`, name: 'Scratch suppressed address', email: `e2e-old-bounce-${stamp}@ihype.test`, emailBounced: true },
+      });
+      ids.push(bounced.id);
+      await prisma.notificationPreference.create({
+        data: { userId: optedOut.id, newShows: true, milestones: true, weeklyDigest: true, followerEmail: true },
+      });
+      const secret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET;
+      if (!secret) throw new Error('Scratch authentication secret missing');
+      // Same HMAC contract as links in emails issued before this release.
+      const token = `${optedOut.id}.${createHmac('sha256', secret).update(`${optedOut.id}:email-unsubscribe`).digest('hex')}`;
+      const unsub = await anonymous.request.post(`/api/email/unsubscribe?token=${encodeURIComponent(token)}`);
+      expect(unsub.status()).toBe(200);
+      const preference = await prisma.notificationPreference.findUnique({ where: { userId: optedOut.id } });
+      expect(preference).toMatchObject({ followerEmail: false, newShows: true, milestones: true, weeklyDigest: true });
+      await prisma.follow.create({ data: { followerId: optedOut.id, followeeProfileId: profileId, notifyShows: true } });
+      // These confirmed public subscriptions may predate the account. The
+      // bounced account intentionally does NOT follow the creator, exercising
+      // the real case-insensitive SQL query across independently stored emails.
+      await prisma.newsletterSubscription.createMany({ data: [
+        { email: optedOut.email!.toUpperCase(), profileId, confirmedAt: new Date() },
+        { email: bounced.email!.toUpperCase(), profileId, confirmedAt: new Date() },
+        { email: `unconfirmed-${stamp}@ihype.test`, profileId },
+      ] });
+      const before = await prisma.profile.findUnique({ where: { id: profileId }, select: { fanMailLastSentAt: true } });
+      const send = await context.request.post(`/api/profile/${profileId}/fan-mail`, {
+        data: { subject: 'Synthetic suppression test', content: 'No recipient may receive this message.' },
+      });
+      expect(send.status()).toBe(200);
+      expect(await send.json()).toEqual({ ok: true, sent: 0, recipients: 0 });
+      expect(await prisma.profile.findUnique({ where: { id: profileId }, select: { fanMailLastSentAt: true } })).toEqual(before);
+      // Retired direct cron/admin endpoints cannot deliver even with a stale request.
+      for (const path of ['/api/cron/weekly-digest', '/api/cron/welcome-sequence', '/api/cron/artist-earnings']) {
+        expect((await anonymous.request.get(path)).status()).toBe(404);
+      }
+    } finally {
+      await prisma.newsletterSubscription.deleteMany({ where: { profileId } });
+      await prisma.follow.deleteMany({ where: { followeeProfileId: profileId } });
+      await prisma.notificationPreference.deleteMany({ where: { userId: { in: ids } } });
+      await prisma.user.deleteMany({ where: { id: { in: ids } } });
+      await prisma.profile.deleteMany({ where: { id: profileId, ownerId: creator.user.id } });
+      await prisma.user.deleteMany({ where: { id: creator.user.id } });
+      await anonymous.close();
       await prisma.$disconnect();
     }
   });
