@@ -183,18 +183,9 @@ export const AUTOMATED_JOBS: readonly AutomatedJob[] = [
   { path: '/api/cron?job=stripe-reconcile', schedule: '0 5 * * *', label: 'Stripe reconciliation', what: 'Compares a week of PaymentIntents (platform and venue accounts) with ticket orders and campaigns, and released payables with the Stripe transfers that paid them, and emails the administrators when the two ledgers disagree about money — reports, never changes a row', aliveKey: 'stripe-reconcile' },
   { path: '/api/cron?job=feature-shows', schedule: '0 6 * * *', label: 'Feature shows', what: 'Picks the shows the discover surfaces feature today', aliveKey: 'feature-shows' },
   { path: '/api/cron/daily-ops', schedule: '0 7 * * *', label: 'Daily ops report', what: 'Emails the administrators yesterday’s signups, revenue, open support and flagged shows' },
-  { path: '/api/cron?job=digest', schedule: '0 8 * * *', label: 'Member digest', what: 'Emails members their daily digest', aliveKey: 'digest' },
   { path: '/api/cron/social-digest', schedule: '30 8 * * 1', label: 'Social digest', what: 'Drafts the week’s social posts for the console' },
-  { path: '/api/cron?job=weekly-picks', schedule: '0 9 * * 1', label: 'Weekly picks', what: 'Emails fans the week’s picks', aliveKey: 'weekly-picks' },
-  { path: '/api/cron?job=artist-digest', schedule: '0 9 * * 1', label: 'Artist digest', what: 'Emails artists their week of listens, follows and hypes' },
   { path: '/api/cron?job=admin-report', schedule: '0 9 * * 1', label: 'Weekly admin report', what: 'Emails the administrators the week’s numbers — the Monday duty above is reading it' },
-  { path: '/api/cron?job=follow-digest', schedule: '0 9 * * 1', label: 'Follow digest', what: 'Emails fans what the acts they follow did this week', aliveKey: 'follow-digest' },
-  { path: '/api/cron/weekly-digest', schedule: '0 9 * * 1', label: 'Weekly listening digest', what: 'Emails members their week of hypes and saves' },
   { path: '/api/cron/nearby-show-notify', schedule: '0 9 * * *', label: 'Nearby show notices', what: 'Tells fans about shows near them' },
-  { path: '/api/cron/artist-earnings', schedule: '0 9 1 * *', label: 'Artist earnings summary', what: 'Emails artists last month’s earnings' },
-  { path: '/api/cron?job=new-to-scene', schedule: '0 10 * * *', label: 'New to the scene', what: 'Surfaces newly arrived acts to fans nearby', aliveKey: 'new-to-scene' },
-  { path: '/api/cron?job=artist-onboarding', schedule: '0 11 * * *', label: 'Artist onboarding nudges', what: 'Nudges artists who stopped partway through setup', aliveKey: 'artist-onboarding' },
-  { path: '/api/cron?job=show-reminders', schedule: '0 12 * * *', label: 'Show reminders', what: 'Reminds ticket holders about tomorrow’s show', aliveKey: 'show-reminders' },
   { path: '/api/cron?job=workbench-digest', schedule: '0 12 * * *', label: 'Workbench digest', what: 'Emails the administrators ONLY when a queue is past its promised turnaround', aliveKey: 'workbench-digest' },
   { path: '/api/cron?job=held-track-notice', schedule: '0 12 * * *', label: 'Held-track notice', what: 'Tells an artist once their flagged upload has waited five days — never auto-publishes it', aliveKey: 'held-track-notice' },
   /* NOT "every PENDING payable on an ENDED show", and the closing clause was
@@ -215,9 +206,7 @@ export const AUTOMATED_JOBS: readonly AutomatedJob[] = [
      Stripe's 50c minimum is kept because Stripe cannot refund it. */
   { path: '/api/cron?job=split-settlement', schedule: '0 13 * * *', label: 'Split settlement', what: 'Tells venue and acts a settlement statement is ready a day after the show, and pauses a venue whose artist non-payment report is unresolved 14 days past the settlement date. Moves no money — the venue pays each act', aliveKey: 'split-settlement' },
   { path: '/api/cron?job=ad-settlement', schedule: '0 13 * * *', label: 'Ad settlement', what: 'Settles a campaign whose run has ended: a metered one is refunded what it did not spend, a sponsorship that ran its full term is owed nothing. Records what Stripe did', aliveKey: 'ad-settlement' },
-  { path: '/api/cron?job=onboarding', schedule: '0 14 * * *', label: 'Member onboarding', what: 'Sends the next onboarding step to new members', aliveKey: 'onboarding' },
-  { path: '/api/cron/welcome-sequence', schedule: '0 15 * * *', label: 'Welcome sequence', what: 'Sends the welcome drip' },
-  { path: '/api/cron/post-show-recap', schedule: '0 16 * * *', label: 'Post-show recap', what: 'Sends attendees the morning-after recap' },
+  { path: '/api/cron/post-show-recap', schedule: '0 16 * * *', label: 'Post-show recap', what: 'Adds an in-app recap and push for attendees' },
 ];
 
 export type ScheduledWorkflow = {

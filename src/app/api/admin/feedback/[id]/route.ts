@@ -14,7 +14,26 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (!status || !ALLOWED_STATUSES.includes(status as (typeof ALLOWED_STATUSES)[number])) {
       return NextResponse.json({ error: 'Invalid status' }, { status: 400 });
     }
-    await db.featureRequest.update({ where: { id }, data: { status } });
+    await db.$transaction(async (tx) => {
+      const proposal = await tx.featureRequest.findUnique({ where: { id }, select: { status: true, title: true, userId: true } });
+      if (!proposal || proposal.status === status) return;
+      const result = await tx.featureRequest.updateMany({ where: { id, status: proposal.status }, data: { status } });
+      if (!result.count) return;
+      const body = `Community proposal “${proposal.title}” changed to ${status}.`;
+      // One notification per affected member. UNION deduplicates authors who
+      // also voted; the primary-key IDs keep retries and replays harmless.
+      await tx.$executeRaw`
+        INSERT INTO "Notification" ("id", "userId", "type", "body", "read", "link", "createdAt")
+        SELECT 'community-status:' || ${id} || ':' || ${status} || ':' || u.id,
+               u.id, 'COMMUNITY_VOTE', ${body}, false, '/feedback', NOW()
+        FROM "User" u
+        JOIN (
+          SELECT "userId" FROM "FeatureVote" WHERE "featureRequestId" = ${id}
+          UNION SELECT ${proposal.userId}::text
+        ) affected ON affected."userId" = u.id
+        ON CONFLICT ("id") DO NOTHING
+      `;
+    });
     return NextResponse.json({ ok: true });
   } catch (err) {
     log.error('[api/admin/feedback]', err instanceof Error ? err : { error: String(err) }, 'error');

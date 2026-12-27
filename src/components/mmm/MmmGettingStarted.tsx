@@ -108,7 +108,7 @@ function stepCopy(t: T, step: GuideStep): { title: string; body: string } {
     };
     case 'fan-experience': return {
       title: t('gettingStarted.fanExperienceTitle', 'Make iHYPE yours'),
-      body: t('gettingStarted.fanExperienceBody', 'Explore appearance presets and simplify navigation in Me → Settings. You can always restore the original layout.'),
+      body: t('gettingStarted.fanExperienceBody', 'Explore appearance presets and simplify navigation in Me → Settings. You can always restore the original layout. Open Notifications below Fan stats, or tap the red star next to Me when new notifications arrive.'),
     };
     case 'fan-tickets': return {
       title: t('gettingStarted.fanTicketsTitle', 'Keep your tickets here'),

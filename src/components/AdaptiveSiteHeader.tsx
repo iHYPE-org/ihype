@@ -75,7 +75,7 @@ export function AdaptiveSiteHeader({
   label: string;
 }) {
   const { t } = useI18n();
-  const { status: sessionStatus } = useSession();
+  const { status: sessionStatus, data: session } = useSession();
   const pathname = usePathname() ?? '/';
   const [scrolled, setScrolled] = useState(false);
   const [experience, setExperience] = useState<ExperiencePreferences>(defaultExperience);
@@ -86,6 +86,38 @@ export function AdaptiveSiteHeader({
   const inShell = pathname === '/app' || pathname.startsWith('/app/');
   const inMicrosite = pathname.startsWith('/site/');
   const activeModule = moduleForPath(pathname);
+  const memberId = signedIn ? session?.user?.id : undefined;
+  const [notificationSummary, setNotificationSummary] = useState<{ userId: string; hasUnread: boolean } | null>(null);
+  // Never retain another account’s unread state, even during a same-document
+  // session switch. No interval/polling: navigation, foreground and explicit
+  // read changes are the only refresh signals.
+  const hasUnread = Boolean(memberId && inShell && notificationSummary?.userId === memberId && notificationSummary.hasUnread);
+  useEffect(() => {
+    if (!memberId || !inShell) return;
+    let active = true;
+    let latest: AbortController | undefined;
+    const refresh = () => {
+      latest?.abort();
+      const request = latest = new AbortController();
+      void fetch('/api/me/notifications?summary=1', { cache: 'no-store', signal: request.signal })
+        .then((r) => r.ok ? r.json() : null)
+        .then((data) => {
+          if (active && !request.signal.aborted) {
+            setNotificationSummary(data?.userId === memberId && typeof data.hasUnread === 'boolean' ? data : null);
+          }
+        }).catch(() => {});
+    };
+    const foreground = () => { if (document.visibilityState === 'visible') refresh(); };
+    refresh();
+    document.addEventListener('visibilitychange', foreground);
+    window.addEventListener('ihype-notifications-changed', refresh);
+    return () => {
+      active = false;
+      latest?.abort();
+      document.removeEventListener('visibilitychange', foreground);
+      window.removeEventListener('ihype-notifications-changed', refresh);
+    };
+  }, [memberId, inShell, pathname]);
   // Only ordinary scrolling content may fold the header. The map, ticket
   // wallet/door, checkout and other workflows keep their navigation visible.
   const canFold = signedIn && (/^\/app\/music(?:\/|$)/.test(pathname) || /^\/app\/me(?:$|\/profiles$|\/info\/)/.test(pathname));
@@ -237,6 +269,13 @@ export function AdaptiveSiteHeader({
                   </Link>
                 );
               })}
+              {hasUnread && (
+                <Link className="member-notification-star" href="/app/me/notifications" prefetch={false}
+                  aria-label={`${t('notificationsList.title', 'Notifications')} · ${t('notificationsList.tabUnread', 'Unread')}`}
+                  onClick={(event) => armCommitGuard(event, '/app/me/notifications')}>
+                  <svg aria-hidden="true" viewBox="0 0 24 24" width="23" height="23" fill="currentColor"><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.9-6.2-3.3-6.2 3.3 1.2-6.9-5-4.9 6.9-1z"/></svg>
+                </Link>
+              )}
             </nav>
             {!inShell && (
               <Link aria-label={t('adaptiveSiteHeader.openSettings', 'Open settings')} className="app-settings-link" href="/app/me/settings" title={t('mmmStrip.settings', 'Settings')}>

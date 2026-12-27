@@ -105,56 +105,14 @@ export function buildUnsubscribeUrl(userId: string): string {
   return `${getBaseUrl()}/api/email/unsubscribe?token=${encodeURIComponent(createUnsubscribeToken(userId))}`;
 }
 
-/**
- * Wrapper for non-transactional (marketing / digest / nudge) email.
- *
- * - Skips delivery if the address bounced or the user turned every
- *   NotificationPreference toggle off (the one-click unsubscribe state).
- * - Appends an unsubscribe footer to the text and HTML bodies.
- * - Sets a `List-Unsubscribe` header so mail clients show a native control.
- *
- * Do NOT use this for transactional email (OTP, password reset, tickets) —
- * those must always deliver and never carry an unsubscribe link.
- */
+/** Legacy automated marketing transport, permanently retired. */
 export async function sendMarketingEmail(
-  userId: string,
-  input: ConfiguredEmailInput
+  _userId: string,
+  _input: ConfiguredEmailInput
 ): Promise<{ mode: string; skipped?: boolean }> {
-  const user = await db.user.findUnique({
-    where: { id: userId },
-    select: {
-      emailBounced: true,
-      notificationPreference: {
-        select: { newShows: true, milestones: true, weeklyDigest: true }
-      }
-    }
-  });
-  if (!user || user.emailBounced) {
-    return { mode: 'skipped', skipped: true };
-  }
-  const prefs = user.notificationPreference;
-  /* Every switch in this quorum must be one the member can SEE, or turning off
-     everything on the Settings screen still does not mute them. `journalPosts`
-     was in it and its row is gone (there is no journal and no sender for one,
-     DESIGN_SYNC row 462) — with a `true` default, leaving it here would have
-     made "mute everything" unreachable for every member who had not already
-     found the switch before it was removed. The column is kept, unread, for
-     the day a journal exists again. */
-  if (prefs && !prefs.newShows && !prefs.milestones && !prefs.weeklyDigest) {
-    return { mode: 'skipped', skipped: true };
-  }
-
-  const unsubscribeUrl = buildUnsubscribeUrl(userId);
-  return sendGenericEmail({
-    ...input,
-    text: `${input.text}\n\n—\nUnsubscribe from iHYPE emails: ${unsubscribeUrl}`,
-    html: `${input.html}<p style="margin-top:24px;padding-top:12px;border-top:1px solid #e3e8f0;font-family:Arial,sans-serif;font-size:12px;color:#8a93a6;">You&apos;re receiving this because you have an iHYPE account. <a href="${unsubscribeUrl}" style="color:#8a93a6;">Unsubscribe</a></p>`,
-    headers: {
-      'List-Unsubscribe': `<${unsubscribeUrl}>`,
-      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
-      ...input.headers
-    }
-  });
+  // Retired automated platform marketing; the explicit, owner-authorized
+  // fan-mail route has its own consent checks and one-message limit.
+  return { mode: 'skipped', skipped: true };
 }
 
 export async function sendGenericEmail(input: ConfiguredEmailInput) {

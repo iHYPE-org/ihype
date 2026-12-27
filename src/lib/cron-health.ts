@@ -11,14 +11,14 @@ export async function pingCronAlive(jobName: string, ttlSeconds = DAILY_TTL): Pr
 
 export async function checkCronHealth(): Promise<{ stale: string[]; unknown: string[] }> {
   const jobs = [
-    'digest', 'show-reminders', 'db-health', 'new-to-scene', 'workbench-digest',
+    'db-health', 'workbench-digest',
     'held-track-notice',
     'notification-jobs',
-    'onboarding', 'feature-shows', 'stripe-connect-health',
-    'artist-onboarding', 'show-payouts', 'ad-settlement', 'split-settlement', 'close-stale-bookings',
+    'feature-shows', 'stripe-connect-health',
+    'show-payouts', 'ad-settlement', 'split-settlement', 'close-stale-bookings',
     'ad-audio-sweep',
     'stripe-reconcile',
-    'weekly-picks', 'follow-digest', 'audit-log-rotate',
+    'audit-log-rotate',
     /* Not cron jobs: the two GitHub workflows that write their own key when a
        run PASSES (nightly.yml, restore-drill.yml). A workflow that only goes
        red when it runs says nothing when it never runs, so its absence has to

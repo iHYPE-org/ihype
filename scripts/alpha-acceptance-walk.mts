@@ -2325,6 +2325,12 @@ async function main() {
     /* `NewsletterSubscription` was collected, double-opt-in confirmed, and read
        by nothing but the privacy export — a confirmation email that led to no
        email. The broadcast now counts subscribers alongside followers. */
+    // AUTHORIZED stale scheduler invocations must never send, nor claim
+    // success. The scratch worker receives only this run's cron secret.
+    for (const job of ['digest', 'artist-digest', 'onboarding', 'show-reminders', 'weekly-picks', 'new-to-scene', 'artist-onboarding', 'follow-digest']) {
+      const retired = await api(`/api/cron?job=${job}`, { headers: { authorization: `Bearer ${CRON_SECRET}` } });
+      assert(retired.status === 410, `retired cron ${job} answered ${retired.status}, expected 410`);
+    }
     const address = `alpha-subscriber-${run}@example.com`;
     await prisma.newsletterSubscription.create({
       data: { email: address, profileId: artistProfile.id, confirmedAt: new Date() },
