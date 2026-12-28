@@ -52,6 +52,24 @@ test.describe('admin console', () => {
     'needs a seeded database, AUTH_SECRET and ADMIN_DEVICE_SECRET (forwarded by scripts/e2e-workerd.mjs)',
   );
 
+  test('all application tables preserve default-deny RLS after a scratch migration rebuild', async () => {
+    expect(['localhost', '127.0.0.1', '[::1]']).toContain(new URL(databaseUrl()).hostname);
+    const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+    try {
+      const unprotected = await prisma.$queryRaw<{ table_name: string }[]>`
+        SELECT c.relname::text AS table_name
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relkind = 'r'
+          AND c.relname <> '_prisma_migrations' AND NOT c.relrowsecurity
+        ORDER BY c.relname
+      `;
+      expect(unprotected).toEqual([]);
+    } finally {
+      await prisma.$disconnect();
+    }
+  });
+
   test('every domain tab renders, and an unknown one falls back to Overview', async ({ browser }) => {
     const seeded = await seedSessionCookie(ADMIN_EMAIL, { role: 'ADMIN', adminSession: true });
 
