@@ -1,37 +1,18 @@
-name: Seed launch content
+# Historical fixture workflow retained only to explain why the old production action is disabled.
+name: Seed launch content (retired)
 
 on:
   workflow_dispatch:
-    inputs:
-      confirm:
-        description: 'Type: seed ihype launch'
-        required: true
+
+permissions:
+  contents: read
 
 jobs:
-  seed:
+  retired:
     runs-on: ubuntu-latest
-    environment: Production – ihype
-    if: github.event.inputs.confirm == 'seed ihype launch'
-    env:
-      DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      DIRECT_URL: ${{ secrets.DIRECT_URL }}
-      CONFIRM_LAUNCH_SEED: ${{ github.event.inputs.confirm }}
-      NODE_ENV: production
+    timeout-minutes: 1
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
-          cache: 'npm'
-
-      # `--include=dev` is load-bearing under the NODE_ENV above: npm treats
-      # NODE_ENV=production as --omit=dev, and `prisma` is a devDependency, so
-      # the root `postinstall: prisma generate` would fail and take `npm ci`
-      # with it. NODE_ENV cannot simply be dropped — `prisma/launch-seed.ts`
-      # only enforces its confirmation guard when it is 'production'.
-      # (Measured 2026-09-04. This workflow had never been run, so the fault
-      # had never been observed.)
-      - run: npm ci --include=dev
-      - run: npx prisma migrate deploy
-      - run: npm run prisma:seed:launch
+      - name: Refuse production fixture writes
+        run: |
+          echo '::error::This production fixture workflow is retired. Use an isolated scratch database for synthetic QA; never seed or bulk-remove fixtures from production.'
+          exit 1
