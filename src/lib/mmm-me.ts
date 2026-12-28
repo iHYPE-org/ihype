@@ -19,6 +19,7 @@
  */
 
 import { formatDate, formatDoorTime, formatNumber, formatUsd } from '@/lib/format-locale';
+import { hypeReferralUrl } from '@/lib/share-hype-link';
 import type { Locale } from '@/lib/i18n/locales';
 import { db } from '@/lib/db';
 import { buildTicketQrCodeDataUrl } from '@/lib/tickets';
@@ -60,7 +61,7 @@ export type MmmMeData = {
    *  empty-state sentence over it (row 513; row 408's rule). */
   activity: MmmActivityRow[] | null;
   /** Artist and Venue only. Fans have no page creator — removed deliberately. */
-  page: { name: string; status: string; slug: string; kind: 'artists' | 'venues' | 'advertising' } | null;
+  page: ({ name: string; status: string; slug: string } & ({ kind: 'artists' | 'venues'; profileId: string } | { kind: 'advertising' })) | null;
   hypeLink: { url: string; clicks: number | null; tickets: number | null; earnedCents: number | null } | null;
   /**
    * Whether this account already has an advertiser profile.
@@ -321,7 +322,7 @@ async function hypeLinkFor(
   ]);
   void now;
   return {
-    url: `ihype.org/h/${profile.hexId}`,
+    url: hypeReferralUrl(profile.hexId).replace(/^https:\/\//, ''),
     // Click-through counts are recorded per short-link visit by /h/[code]; the
     // aggregate is not exposed as a single query yet, so it is omitted rather
     // than shown as zero beside two real numbers.
@@ -493,6 +494,7 @@ async function loadArtist(
       name: profile.name,
       slug: profile.slug,
       kind: 'artists',
+      profileId: profile.id,
       status: [
         profile.isVerified || profile.verified ? 'Verified' : 'Unverified',
         [profile.city, profile.stateRegion].filter(Boolean).join(', ') || null,
@@ -556,6 +558,7 @@ async function loadVenue(
       name: profile.name,
       slug: profile.slug,
       kind: 'venues',
+      profileId: profile.id,
       status: [
         profile.isVerified || profile.verified ? 'Verified' : 'Unverified',
         [profile.city, profile.stateRegion].filter(Boolean).join(', ') || null,
