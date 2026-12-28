@@ -29,7 +29,7 @@ export async function GET() {
   const session = await auth();
   const fan = await getFan(session?.user?.id);
   const requests = await db.featureRequest.findMany({
-    where: { status: { not: 'declined' } },
+    where: { status: { in: ['open', 'planned', 'in_progress', 'shipped'] } },
     orderBy: [{ votes: 'desc' }, { createdAt: 'desc' }],
     take: 50,
     include: {
@@ -43,6 +43,7 @@ export async function GET() {
   const now = Date.now();
   return NextResponse.json({
     eligible: Boolean(fan),
+    canSuggest: Boolean(session?.user?.id),
     requests: requests.map((request) => ({
       id: request.id,
       title: request.title,
@@ -69,9 +70,9 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   const session = await auth();
   const fan = await getFan(session?.user?.id);
-  if (!fan) {
+  if (!session?.user?.id) {
     return NextResponse.json(
-      { error: 'A fan account is required to propose or vote on product changes.' },
+      { error: 'Sign in to suggest product changes.' },
       { status: 403 },
     );
   }
@@ -86,6 +87,7 @@ export async function POST(request: NextRequest) {
 
   const vote = voteSchema.safeParse(body);
   if (vote.success) {
+    if (!fan) return NextResponse.json({ error: 'A fan account is required to vote.' }, { status: 403 });
     const rateLimit = await consumeRateLimit(
       rateLimitKey('community-vote', fan.id, ip),
       { limit: 30, windowMs: 60 * 60 * 1000 },
@@ -166,7 +168,7 @@ export async function POST(request: NextRequest) {
   }
 
   const rateLimit = await consumeRateLimit(
-    rateLimitKey('community-proposal', fan.id, ip),
+    rateLimitKey('community-proposal', session.user.id, ip),
     { limit: 2, windowMs: 24 * 60 * 60 * 1000 },
   );
   if (!rateLimit.allowed) {
@@ -178,19 +180,20 @@ export async function POST(request: NextRequest) {
 
   const created = await db.featureRequest.create({
     data: {
-      userId: fan.id,
+      userId: session.user.id,
+      status: 'pending_review',
       title: proposal.data.title,
       description: proposal.data.description,
-      votingClosesAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+      votingClosesAt: null,
       quorumRequired: 1,
     },
   });
   await recordAuditEvent({
-    actorUserId: fan.id,
+    actorUserId: session.user.id,
     action: 'community_proposal_created',
     entityType: 'FeatureRequest',
     entityId: created.id,
     ipAddress: ip,
   });
-  return NextResponse.json({ ok: true, request: created }, { status: 201 });
+  return NextResponse.json({ ok: true }, { status: 201 });
 }

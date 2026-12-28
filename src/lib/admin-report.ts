@@ -18,7 +18,7 @@ export async function sendAdminWeeklyReport(): Promise<{ ok: boolean }> {
     db.show.count({ where: { createdAt: { gte: since } } }),
     db.ad.count({ where: { status: 'PENDING' satisfies AdCampaignStatus } }),
     db.auditLog.count({ where: { action: 'media.free_use.auto_flagged', createdAt: { gte: since } } }),
-    db.featureRequest.count({ where: { status: 'open' } }),
+    db.featureRequest.count({ where: { status: { in: ['open', 'pending_review'] } } }),
     db.auditLog.count({ where: { action: 'BUG_REPORT', createdAt: { gte: since } } })
   ]);
 
