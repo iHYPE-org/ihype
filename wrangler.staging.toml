@@ -28,6 +28,8 @@ NEXT_PUBLIC_BASE_URL = "https://staging.ihype.org"
 R2_PUBLIC_BASE_URL = "https://staging.ihype.org"
 FEATURE_ENABLE_TICKET_PAYMENTS = "false"
 FEATURE_ENABLE_VIDEO_UPLOADS = "false"
+# Free test assets only; requires dedicated staging Mux credentials and Access.
+FEATURE_ENABLE_VIDEO_TEST_UPLOADS = "true"
 FEATURE_ENABLE_R2_VIDEO_ARCHIVE = "false"
 
 [[r2_buckets]]
