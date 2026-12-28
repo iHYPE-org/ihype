@@ -30,6 +30,10 @@ FEATURE_ENABLE_TICKET_PAYMENTS = "false"
 FEATURE_ENABLE_VIDEO_UPLOADS = "false"
 FEATURE_ENABLE_R2_VIDEO_ARCHIVE = "false"
 
+[[r2_buckets]]
+binding = "R2"
+bucket_name = "ihype-staging-media"
+
 [[durable_objects.bindings]]
 name = "RATE_LIMITER_DO"
 class_name = "RateLimiterDO"
