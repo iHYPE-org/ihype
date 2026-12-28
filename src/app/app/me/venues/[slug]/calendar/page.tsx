@@ -8,7 +8,10 @@ import { canManageOwnedResource } from '@/lib/permissions';
 import { getServerI18n } from '@/lib/i18n/server';
 import { calendarMonth, calendarMonthKey, venueCalendarParts } from '@/lib/venue-calendar';
 
-type Props = { params: Promise<{ slug: string }>; searchParams?: Promise<{ month?: string | string[] }> };
+type Props = {
+  params: Promise<{ slug: string }>;
+  searchParams?: Promise<{ month?: string | string[] }>;
+};
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
@@ -111,10 +114,10 @@ export default async function VenueCalendarPage({ params, searchParams }: Props)
       <h1 style={{ fontFamily: 'var(--f-d)', fontWeight: 800, fontSize: '1.75rem', marginBottom: 4 }}>
         {profile.name}
       </h1>
-      <nav aria-label={t('venuesSlugCalendarPage.monthNavigation', 'Calendar month')} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 24 }}>
-        {previousKey >= '2000-01' ? <Link href={monthHref(previousKey)} aria-label={t('venuesSlugCalendarPage.previousMonth', 'Previous month')} className="mmm-btn-ghost" style={{ minWidth: 44, minHeight: 44, display: 'grid', placeItems: 'center' }}>‹</Link> : <span style={{ minWidth: 44 }} />}
+      <nav aria-label={monthName} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 24 }}>
+        {previousKey >= '2000-01' ? <Link href={monthHref(previousKey)} aria-label={t('mmmMap.previousMonth', 'Previous month')} className="mmm-btn-ghost" style={{ minWidth: 44, minHeight: 44, display: 'grid', placeItems: 'center' }}>‹</Link> : <span style={{ minWidth: 44 }} />}
         <p className="meta" style={{ margin: 0, textAlign: 'center' }} aria-live="polite">{monthName} — {shows.length} {shows.length !== 1 ? t('venuesSlugCalendarPage.showsPlural', 'shows') : t('venuesSlugCalendarPage.showSingular', 'show')}</p>
-        {nextKey <= '2100-12' ? <Link href={monthHref(nextKey)} aria-label={t('venuesSlugCalendarPage.nextMonth', 'Next month')} className="mmm-btn-ghost" style={{ minWidth: 44, minHeight: 44, display: 'grid', placeItems: 'center' }}>›</Link> : <span style={{ minWidth: 44 }} />}
+        {nextKey <= '2100-12' ? <Link href={monthHref(nextKey)} aria-label={t('mmmMap.nextMonth', 'Next month')} className="mmm-btn-ghost" style={{ minWidth: 44, minHeight: 44, display: 'grid', placeItems: 'center' }}>›</Link> : <span style={{ minWidth: 44 }} />}
       </nav>
 
       {/*
