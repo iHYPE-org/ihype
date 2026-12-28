@@ -21,6 +21,7 @@ jobs:
     env:
       NEXT_PUBLIC_APP_URL: https://staging.ihype.org
       NEXT_PUBLIC_BASE_URL: https://staging.ihype.org
+      NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.STAGING_TURNSTILE_SITE_KEY }}
       FEATURE_ENABLE_TICKET_PAYMENTS: 'false'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -28,6 +29,13 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - name: Require the staging Turnstile site key for deployment builds
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          if [ -z "$NEXT_PUBLIC_TURNSTILE_SITE_KEY" ]; then
+            echo '::error::Set the repository variable STAGING_TURNSTILE_SITE_KEY before deploying staging.'
+            exit 1
+          fi
       - run: npm ci
       - run: npm run cf:build
       - name: Validate the staging Worker bundle
