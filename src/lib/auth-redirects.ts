@@ -124,6 +124,7 @@ export const SESSION_EXEMPT_PATHS = ['/admin/setup', '/admin/device-register', '
  */
 const PUBLIC_EXACT: readonly string[] = [
   '/',
+  '/listen-first', // Explicit, bounded public artist releases and approved upcoming shows.
   // Marketing and the founding-cohort funnel.
   '/join', '/beta', '/launch', '/walkthrough',
   '/for-artists', '/for-venues', '/for-fans', '/for-djs',
@@ -133,6 +134,8 @@ const PUBLIC_EXACT: readonly string[] = [
   // The public support form. `/support/tickets` is a member's own queue.
   '/support',
   '/status', '/offline',
+  // Public catalog search is exact; its member destinations remain protected.
+  '/find-music',
   // Auth, and the pages that complete it.
   '/welcome', '/verify', '/verify-email',
   // Legal and policy, plus the legacy URLs that still appear in sent email,

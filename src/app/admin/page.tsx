@@ -588,7 +588,6 @@ export default async function AdminPage({ searchParams }: { searchParams?: Promi
           <Link href="/admin/finance">{t('adminPage.idxFinance', 'Finance')}</Link>
           <Link href="/admin/tickets">{t('adminPage.idxTickets', 'Events & tickets')}</Link>
           <Link href="/admin/tickets/support">{t('adminPage.idxSupport', 'Support')}</Link>
-          <Link href="/admin/broadcast">{t('adminPage.idxBroadcast', 'Broadcast email')}</Link>
           <Link href="/admin/feedback">{t('adminPage.idxFeedback', 'Feedback')}</Link>
           <Link href="/admin/analytics">{t('adminPage.idxAnalytics', 'Analytics')}</Link>
           <Link href="/admin/growth">{t('adminPage.idxGrowth', 'Growth')}</Link>

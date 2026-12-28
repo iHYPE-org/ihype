@@ -18,7 +18,7 @@ export async function GET(request: Request) {
     const session = await auth().catch(() => null);
     const { searchParams } = new URL(request.url);
     const excludeParam = searchParams.get('exclude') ?? '';
-    const excludeIds = excludeParam ? excludeParam.split(',').filter(Boolean) : [];
+    const excludeIds = excludeParam ? excludeParam.split(',').filter(Boolean).slice(0, 400) : [];
     const limit = 20;
     const genre = (searchParams.get('genre') ?? 'All sounds').trim().slice(0, 40);
     const location = (searchParams.get('location') ?? '').trim().slice(0, 60).replace(/^Near\s+/i, '');
@@ -51,7 +51,8 @@ export async function GET(request: Request) {
             profileId: { in: hypedProfileIds },
             hexId: excludeIds.length > 0 ? { notIn: excludeIds } : undefined,
             ...releasedMediaWhere(),
-            profile: { ...getDemoOwnerExclusion(), discoverable: true }
+        AND: [{ OR: [{ storageUrl: { not: null, notIn: [''] } }, { fileDataBase64: { not: null, notIn: [''] } }] }],
+            profile: { ...getDemoOwnerExclusion(), type: 'ARTIST', discoverable: true }
           },
           select: {
             id: true, hexId: true, title: true, notes: true,
@@ -66,6 +67,7 @@ export async function GET(request: Request) {
         profileId: hypedProfileIds.length > 0 ? { notIn: hypedProfileIds } : undefined,
         hexId: excludeIds.length > 0 ? { notIn: excludeIds } : undefined,
         ...releasedMediaWhere(),
+        AND: [{ OR: [{ storageUrl: { not: null, notIn: [''] } }, { fileDataBase64: { not: null, notIn: [''] } }] }],
         profile: { ...getDemoOwnerExclusion(), type: 'ARTIST', discoverable: true }
       },
       select: {

@@ -80,6 +80,8 @@ type ConfiguredEmailInput = {
   /** The EmailDeliveryLog `type` this send is recorded under; 'generic' when
    *  the caller does not say. Never the body. */
   deliveryType?: string;
+  /** Private agreement copies record an opaque agreement/role reference instead of the routing address. */
+  agreementAuditReference?: string;
   /** Files to attach — Resend's shape: a filename and base64 content. */
   attachments?: { filename: string; content: string }[];
 };
@@ -103,56 +105,14 @@ export function buildUnsubscribeUrl(userId: string): string {
   return `${getBaseUrl()}/api/email/unsubscribe?token=${encodeURIComponent(createUnsubscribeToken(userId))}`;
 }
 
-/**
- * Wrapper for non-transactional (marketing / digest / nudge) email.
- *
- * - Skips delivery if the address bounced or the user turned every
- *   NotificationPreference toggle off (the one-click unsubscribe state).
- * - Appends an unsubscribe footer to the text and HTML bodies.
- * - Sets a `List-Unsubscribe` header so mail clients show a native control.
- *
- * Do NOT use this for transactional email (OTP, password reset, tickets) —
- * those must always deliver and never carry an unsubscribe link.
- */
+/** Legacy automated marketing transport, permanently retired. */
 export async function sendMarketingEmail(
-  userId: string,
-  input: ConfiguredEmailInput
+  _userId: string,
+  _input: ConfiguredEmailInput
 ): Promise<{ mode: string; skipped?: boolean }> {
-  const user = await db.user.findUnique({
-    where: { id: userId },
-    select: {
-      emailBounced: true,
-      notificationPreference: {
-        select: { newShows: true, milestones: true, weeklyDigest: true }
-      }
-    }
-  });
-  if (!user || user.emailBounced) {
-    return { mode: 'skipped', skipped: true };
-  }
-  const prefs = user.notificationPreference;
-  /* Every switch in this quorum must be one the member can SEE, or turning off
-     everything on the Settings screen still does not mute them. `journalPosts`
-     was in it and its row is gone (there is no journal and no sender for one,
-     DESIGN_SYNC row 462) — with a `true` default, leaving it here would have
-     made "mute everything" unreachable for every member who had not already
-     found the switch before it was removed. The column is kept, unread, for
-     the day a journal exists again. */
-  if (prefs && !prefs.newShows && !prefs.milestones && !prefs.weeklyDigest) {
-    return { mode: 'skipped', skipped: true };
-  }
-
-  const unsubscribeUrl = buildUnsubscribeUrl(userId);
-  return sendGenericEmail({
-    ...input,
-    text: `${input.text}\n\n—\nUnsubscribe from iHYPE emails: ${unsubscribeUrl}`,
-    html: `${input.html}<p style="margin-top:24px;padding-top:12px;border-top:1px solid #e3e8f0;font-family:Arial,sans-serif;font-size:12px;color:#8a93a6;">You&apos;re receiving this because you have an iHYPE account. <a href="${unsubscribeUrl}" style="color:#8a93a6;">Unsubscribe</a></p>`,
-    headers: {
-      'List-Unsubscribe': `<${unsubscribeUrl}>`,
-      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
-      ...input.headers
-    }
-  });
+  // Retired automated platform marketing; the explicit, owner-authorized
+  // fan-mail route has its own consent checks and one-message limit.
+  return { mode: 'skipped', skipped: true };
 }
 
 export async function sendGenericEmail(input: ConfiguredEmailInput) {
@@ -162,7 +122,7 @@ export async function sendGenericEmail(input: ConfiguredEmailInput) {
   }
   if (!isEmailDeliveryConfigured()) {
     if (process.env.NODE_ENV !== 'production') {
-      console.info(`[generic-email] ${input.to} :: ${input.subject}`);
+      console.info(`[generic-email] ${input.agreementAuditReference ?? input.to} :: ${input.subject}`);
       return { mode: 'log' as const };
     }
     throw new Error('Email delivery is not configured.');
@@ -173,7 +133,7 @@ export async function sendGenericEmail(input: ConfiguredEmailInput) {
      alert — and the 35-day silence of 2026 (row 254) would have measured as
      nothing again. The row is written after the attempt and never blocks it;
      recordEmailDelivery swallows its own failure. Recipient only, no body. */
-  const recipient = Array.isArray(input.to) ? input.to.join(', ') : String(input.to);
+  const recipient = input.agreementAuditReference ?? (Array.isArray(input.to) ? input.to.join(', ') : String(input.to));
   const type = input.deliveryType ?? 'generic';
   try {
     const provider = await sendConfiguredEmail(input);
@@ -185,8 +145,9 @@ export async function sendGenericEmail(input: ConfiguredEmailInput) {
       recipient,
       status: 'FAILED',
       provider: emailSinkUrl() ? 'sink' : 'resend',
-      error: error instanceof Error ? error.message.slice(0, 500) : String(error).slice(0, 500),
+      error: input.agreementAuditReference ? 'Agreement copy delivery failed; review or retry required.' : error instanceof Error ? error.message.slice(0, 500) : String(error).slice(0, 500),
     });
+    if (input.agreementAuditReference) throw new Error('Agreement copy delivery failed; review or retry required.');
     throw error;
   }
 }

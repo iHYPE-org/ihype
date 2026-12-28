@@ -11,9 +11,10 @@ import { MmmGettingStarted } from '@/components/mmm/MmmGettingStarted';
 import { MmmPlayIntentProvider } from '@/components/mmm/MmmPlayIntent';
 import { MmmStationsProvider } from '@/components/mmm/MmmStations';
 import { useMediaPlayer, useMediaPlayerClock } from '@/components/GlobalMediaPlayer';
-import { defaultStationSlug, toQueue, type PlayableRow } from '@/lib/mmm-play';
+import { resolveDefaultStation, type PlayableRow, type StationChoice } from '@/lib/mmm-play';
 import { isMmmDetailPath, moduleForPath } from '@/lib/mmm-nav';
 import { formatHypeWait, hypeWaitUntil, HYPE_WINDOW_MS } from '@/lib/hype-window';
+import { isAdvertisingTrack } from '@/lib/confirmed-ad-playback';
 import { resolvePick, splitQueue } from '@/lib/mmm-queue';
 
 /**
@@ -24,6 +25,7 @@ import { resolvePick, splitQueue } from '@/lib/mmm-queue';
 export type MmmPlayerTrack = {
   title: string;
   artist: string;
+  isAd?: boolean;
   initial: string;
   artworkUrl?: string | null;
   /** Shown after the artist as "artist · album" in the full player's meta line. */
@@ -149,6 +151,7 @@ export function MmmShell({
     currentIndex,
     currentTrack,
     isPlaying,
+    playbackError,
     playNext,
     playPrevious,
     playTrack,
@@ -176,39 +179,41 @@ export function MmmShell({
   }, [currentTrack, playPrevious, seekTo]);
 
   /**
-   * The transport's last resort: turn the radio on.
-   *
-   * This is what makes play UNIVERSAL rather than per-surface. A registered
-   * intent (MmmPlayIntent.tsx) is better when the surface has one — on Discover
-   * "play" means the card on screen — but MAP, ME, a profile and a ticket have
-   * nothing to offer, and on those the joystick was inert. In a music app a
-   * transport that does nothing is a broken control, so when the surface offers
-   * nothing the dock starts a station instead.
-   *
-   * Which station is `defaultStationSlug`'s decision and it is deterministic:
-   * the same tap in the same place must start the same thing.
-   *
-   * Failures are swallowed on purpose. This runs from a tap on a control whose
-   * whole promise is "something will play"; there is no surface here to render
-   * an error into, and the honest outcome of a failed fetch is that nothing
-   * starts — which is what the member already had.
+   * Generic transport fallback only: never switch a specifically requested
+   * station. The compact pill is still absent when nothing is loaded; the
+   * Radio pane exposes the user-visible empty/error result of this same
+   * bounded resolver without adding idle chrome.
    */
+  const fallbackRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => fallbackRequest.current?.abort(), []);
+  useEffect(() => {
+    if (currentTrack) fallbackRequest.current?.abort();
+  }, [currentTrack]);
   const startRadio = useCallback(async () => {
+    if (currentTrack || fallbackRequest.current) return;
+    const controller = new AbortController();
+    fallbackRequest.current = controller;
+    const timeout = setTimeout(() => controller.abort(), 15_000);
     try {
-      const list = await fetch('/api/stations', { cache: 'no-store' });
+      const list = await fetch('/api/stations', { cache: 'no-store', signal: controller.signal });
       if (!list.ok) return;
-      const stations = ((await list.json()) as { stations?: { slug?: string | null }[] }).stations ?? [];
-      const slug = defaultStationSlug(stations);
-      if (!slug) return;
-      const response = await fetch(`/api/stations/${encodeURIComponent(slug)}/tracks`, { cache: 'no-store' });
-      if (!response.ok) return;
-      const queue = toQueue(((await response.json()) as { tracks?: PlayableRow[] }).tracks ?? []);
-      if (queue.length === 0) return;
-      playTrack(queue[0], queue);
+      const stations = ((await list.json()) as { stations?: StationChoice[] }).stations;
+      if (!Array.isArray(stations)) return;
+      const result = await resolveDefaultStation(stations, async (slug) => {
+        const response = await fetch(`/api/stations/${encodeURIComponent(slug)}/tracks`, { cache: 'no-store', signal: controller.signal });
+        if (!response.ok) throw new Error(String(response.status));
+        const rows = ((await response.json()) as { tracks?: PlayableRow[] }).tracks;
+        if (!Array.isArray(rows)) throw new Error('Invalid station response');
+        return rows;
+      });
+      if (!controller.signal.aborted && result.status === 'ready') playTrack(result.queue[0], result.queue);
     } catch {
-      // See above: nothing to report to, and nothing started.
+      // No idle chrome: the Radio pane has explicit result messages.
+    } finally {
+      clearTimeout(timeout);
+      if (fallbackRequest.current === controller) fallbackRequest.current = null;
     }
-  }, [playTrack]);
+  }, [currentTrack, playTrack]);
 
   /**
    * Queue and history are ONE list split at the current index — what follows is
@@ -218,15 +223,17 @@ export function MmmShell({
    * rule because two independently maintained arrays drift apart, leaving the
    * panel describing a queue that is not the one the player will actually play.
    */
-  const toPanelTrack = useCallback((item: { title: string; artistName: string; artworkUrl?: string | null }): MmmPlayerTrack => ({
+  const toPanelTrack = useCallback((item: { id: string; adClipId?: string | null; title: string; artistName: string; artworkUrl?: string | null }): MmmPlayerTrack => ({
     title: item.title,
     artist: item.artistName,
+    isAd: isAdvertisingTrack(item),
     initial: (item.artistName || item.title).charAt(0).toUpperCase(),
     artworkUrl: item.artworkUrl ?? null,
   }), []);
   const split = splitQueue(queue, currentIndex);
   const upNext = split.upNext.map(toPanelTrack);
-  const played = split.played.map(toPanelTrack);
+  const playedMusic = split.played.map((item, position) => ({ item, position })).filter(({ item }) => !isAdvertisingTrack(item));
+  const played = playedMusic.map(({ item }) => toPanelTrack(item));
 
   /**
    * Resolve a panel row back to the queue entry it was cut from. The panel
@@ -235,7 +242,10 @@ export function MmmShell({
    * component — the component never sees the queue, only the two halves.
    */
   const pickTrack = useCallback((_row: MmmPlayerTrack, list: 'queue' | 'history', position: number) => {
-    const target = resolvePick(queue, currentIndex, list, position);
+    const originalPosition = list === 'history'
+      ? splitQueue(queue, currentIndex).played.map((item, index) => ({ item, index })).filter(({ item }) => !isAdvertisingTrack(item))[position]?.index ?? -1
+      : position;
+    const target = resolvePick(queue, currentIndex, list, originalPosition);
     // Null means the row could not be resolved — a stale panel after the queue
     // moved under it. Doing nothing beats playing a neighbouring track.
     if (target) playTrack(target);
@@ -265,7 +275,8 @@ export function MmmShell({
        autoplay row — so one track was liked under three names and a heart lit
        under one never showed under another (row 437). `mediaId` is the hexId
        on every surface; `id` is the fallback for an entry with none (an ad). */
-    const mediaId = currentTrack?.mediaId ?? currentTrack?.id;
+    if (!currentTrack || isAdvertisingTrack(currentTrack)) return undefined;
+    const mediaId = currentTrack.mediaId ?? currentTrack.id;
     if (!mediaId) return undefined;
     let stale = false;
     void fetch(`/api/fan-favorites?mediaId=${encodeURIComponent(mediaId)}`)
@@ -274,10 +285,10 @@ export function MmmShell({
       .catch(() => { /* the heart just stays unlit */ });
     return () => { stale = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the track's identity alone
-  }, [currentTrack?.mediaId, currentTrack?.id]);
+  }, [currentTrack?.mediaId, currentTrack?.id, currentTrack?.adClipId]);
 
   const toggleFav = useCallback(async () => {
-    if (!currentTrack || favPending) return;
+    if (!currentTrack || isAdvertisingTrack(currentTrack) || favPending) return;
     const previous = faved;
     setFavPending(true);
     setFaved(!previous); // Optimistic: a heart that lags reads as a dropped tap.
@@ -323,6 +334,7 @@ export function MmmShell({
     ? {
         title: currentTrack.title,
         artist: currentTrack.artistName,
+        isAd: isAdvertisingTrack(currentTrack),
         initial: (currentTrack.artistName || currentTrack.title).charAt(0).toUpperCase(),
         artworkUrl: currentTrack.artworkUrl ?? null,
       }
@@ -331,7 +343,7 @@ export function MmmShell({
   /* The artist behind whatever the pill is showing. Null when there is no
      linked profile: the name then stays plain text and the panel has no target
      to open. */
-  const artistSlug = currentTrack ? currentTrack.artistProfileSlug ?? null : null;
+  const artistSlug = currentTrack && !isAdvertisingTrack(currentTrack) ? currentTrack.artistProfileSlug ?? null : null;
 
   /* The PILL shows `currentTrack` and nothing else. With nothing loaded there is
      no pill at all. (What would give the shell a "Resume" affordance is an
@@ -341,6 +353,7 @@ export function MmmShell({
     ? {
         title: currentTrack.title,
         artist: currentTrack.artistName,
+        isAd: isAdvertisingTrack(currentTrack),
         initial: (currentTrack.artistName || currentTrack.title).charAt(0).toUpperCase(),
         artworkUrl: currentTrack.artworkUrl ?? null,
       }
@@ -357,7 +370,7 @@ export function MmmShell({
      control, because a HYPE that is guaranteed to answer 404 is worse than
      none. The cancelled flag keeps a slow answer for the previous track from
      landing on the next one. */
-  const loadedArtistSlug = currentTrack ? currentTrack.artistProfileSlug ?? null : null;
+  const loadedArtistSlug = artistSlug;
   const trackLoaded = Boolean(currentTrack);
   useEffect(() => {
     if (!trackLoaded) {
@@ -384,7 +397,7 @@ export function MmmShell({
     return () => { cancelled = true; };
   }, [trackLoaded, loadedArtistSlug]);
 
-  const canHype = Boolean(hypeTarget?.profileId);
+  const canHype = Boolean(currentTrack && !isAdvertisingTrack(currentTrack) && hypeTarget?.profileId);
   const hyped = hypeTarget?.hyped ?? false;
 
   // Leaving the map closes any open pin sheet — it belongs to the map, and a
@@ -410,7 +423,7 @@ export function MmmShell({
   // tell the viewer they spent a hype they still have.
   const toggleHype = useCallback(async () => {
     const target = hypeTarget;
-    if (!target || hypePending || target.hyped) return;
+    if (!canHype || !target || hypePending || target.hyped) return;
     /* Every write below is guarded on the profile id, so an answer arriving
        after the track (and the target) changed cannot mark the next artist. */
     const patch = (change: Partial<HypeTarget>) =>
@@ -439,7 +452,7 @@ export function MmmShell({
     } finally {
       setHypePending(false);
     }
-  }, [hypeTarget, hypePending]);
+  }, [canHype, hypeTarget, hypePending]);
 
   const hypeWait = hypeWaitUntil(hypeTarget?.nextHypeAt ?? null);
   const hypeLocked = hypeWait > 0;
@@ -483,7 +496,7 @@ export function MmmShell({
             way in: the joystick's ▲ opens it at EVERY width, where the phone
             was previously the only place it could be reached. */}
         {fullOpen ? <ClockedFullPlayer
-          addTarget={currentTrack ? {
+          addTarget={currentTrack && !isAdvertisingTrack(currentTrack) ? {
             mediaId: currentTrack.mediaId ?? currentTrack.id,
             title: currentTrack.title,
             artistName: currentTrack.artistName,
@@ -491,7 +504,7 @@ export function MmmShell({
             artistProfileSlug: currentTrack.artistProfileSlug ?? null,
             artworkUrl: currentTrack.artworkUrl ?? null,
           } : null}
-          canFavourite={Boolean(currentTrack)}
+          canFavourite={Boolean(currentTrack && !isAdvertisingTrack(currentTrack))}
           canGoBack={canGoBack}
           canGoForward={canGoForward}
           canHype={canHype}
@@ -520,6 +533,7 @@ export function MmmShell({
           onTogglePlay={togglePlayback}
           open={fullOpen}
           playing={Boolean(currentTrack) && isPlaying}
+          playbackError={playbackError}
           queue={upNext}
           track={dockTrack}
         /> : null}
@@ -538,6 +552,7 @@ export function MmmShell({
           onPrev={skipBack}
           onTogglePlay={togglePlayback}
           track={dockTrack}
+          playbackError={playbackError}
           playing={Boolean(currentTrack) && isPlaying}
         />
       </div>

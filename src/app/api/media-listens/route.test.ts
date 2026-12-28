@@ -105,11 +105,19 @@ describe('the recents rail reads the stored hexId back', () => {
     listenFindMany.mockResolvedValue([
       { mediaId: HEX, title: 'Signal', mediaUrl: ROW.storageUrl, artistName: ROW.profile.name, artistProfileSlug: ROW.profile.slug, completedAt: new Date() },
     ]);
-    assetFindMany.mockResolvedValue([{ hexId: HEX, artworkUrl: 'https://ihype.org/cdn/artist-media/p/cover.png' }]);
+    assetFindMany.mockResolvedValue([{ ...ROW, artworkUrl: 'https://ihype.org/cdn/artist-media/p/cover.png' }]);
     const response = await GET();
     expect(response.status).toBe(200);
-    expect(assetFindMany.mock.calls[0]?.[0]?.where).toEqual({ hexId: { in: [HEX] } });
+    expect(assetFindMany.mock.calls[0]?.[0]?.where).toMatchObject({ hexId: { in: [HEX] }, isPublished: true, profile: { type: 'ARTIST', discoverable: true, verificationStatus: 'VERIFIED' }, AND: [{ OR: [{ storageUrl: { not: null, notIn: [''] } }, { fileDataBase64: { not: null, notIn: [''] } }] }] });
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
     const { recents } = await response.json();
     expect(recents).toEqual([expect.objectContaining({ id: HEX, hexId: HEX, artworkUrl: 'https://ihype.org/cdn/artist-media/p/cover.png' })]);
+  });
+  it('retains the private historical label without a playable address when the asset is no longer eligible', async () => {
+    listenFindMany.mockResolvedValue([{ mediaId: HEX, title: 'Historical title', mediaUrl: 'https://example.test/stale', artistName: 'Historical artist', artistProfileSlug: 'hidden', completedAt: new Date() }]);
+    assetFindMany.mockResolvedValue([]);
+    const response = await GET();
+    expect(response.status).toBe(200);
+    expect((await response.json()).recents).toEqual([expect.objectContaining({ id: HEX, title: 'Historical title', mediaUrl: null, artistSlug: null, artworkUrl: null })]);
   });
 });

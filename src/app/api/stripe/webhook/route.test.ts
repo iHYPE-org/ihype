@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Prisma } from '@prisma/client/edge';
+import Stripe from 'stripe';
 
 // Exercises the REAL route handler (src/app/api/stripe/webhook/route.ts),
 // unlike src/lib/__tests__/webhook-idempotency.test.ts, which only tests a
@@ -67,7 +68,8 @@ const profileUpdateMany = vi.fn(
   },
 );
 const ticketOrderFindMany = vi.fn().mockResolvedValue([]);
-const ticketOrderUpdate = vi.fn().mockResolvedValue({});
+const ticketOrderUpdate = vi.fn().mockResolvedValue({ count: 1 });
+const notificationUpsert = vi.fn().mockResolvedValue({});
 const dbTicketOrderFindUniqueTopLevel = vi.fn();
 const dbAdFindUniqueTopLevel = vi.fn();
 
@@ -95,9 +97,9 @@ vi.mock('@/lib/db', () => ({
           }),
         },
         ad: { findUnique: (...a: unknown[]) => adFindUnique(...a), update: (...a: unknown[]) => adUpdate(...a) },
-        ticketOrder: { findUnique: (...a: unknown[]) => ticketOrderFindUnique(...a), findMany: (...a: unknown[]) => ticketOrderFindMany(...a), update: (...a: unknown[]) => ticketOrderUpdate(...a) },
+        ticketOrder: { findUnique: (...a: unknown[]) => ticketOrderFindUnique(...a), findMany: (...a: unknown[]) => ticketOrderFindMany(...a), updateMany: (...a: unknown[]) => ticketOrderUpdate(...a) },
         profile: { updateMany: profileUpdateMany },
-        notificationJob: { upsert: vi.fn().mockResolvedValue({}) },
+        notificationJob: { upsert: notificationUpsert },
       };
       return cb(tx);
     }),
@@ -119,7 +121,7 @@ function succeededEvent(id: string, paymentIntentId: string) {
     id,
     type: 'payment_intent.succeeded',
     created: Math.floor(Date.now() / 1000),
-    data: { object: { id: paymentIntentId, amount_received: 2000 } },
+    data: { object: { id: paymentIntentId, amount_received: 2000, currency: 'usd' } },
   };
 }
 
@@ -133,7 +135,7 @@ function accountUpdated(id: string, accountId: string, payoutsEnabled: boolean) 
 }
 
 // The order every ticket branch reads: settles on the platform, charges $20.
-const PLATFORM_ORDER = { id: 'order_1', settlementMode: 'PLATFORM', settlementAccountId: null, totalChargeCents: 2000 };
+const PLATFORM_ORDER = { id: 'order_1', settlementMode: 'PLATFORM', settlementAccountId: null, totalChargeCents: 2000, stripePaymentIntentId: null };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -156,6 +158,7 @@ beforeEach(() => {
     show: { title: 'Neon Night', ticketingOpensAt: null, venueProfile: { name: 'The Venue' } },
   });
   finalizeCapturedTicketOrder.mockResolvedValue({ changed: true });
+  ticketOrderUpdate.mockResolvedValue({ count: 1 });
 });
 
 describe('POST /api/stripe/webhook', () => {
@@ -256,7 +259,7 @@ describe('POST /api/stripe/webhook', () => {
     expect(res.status).toBe(200);
     expect(ticketOrderFindUnique).toHaveBeenNthCalledWith(2, expect.objectContaining({ where: { confirmationCode: 'ABCD1234' } }));
     expect(ticketOrderUpdate).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: 'order_1' },
+      where: expect.objectContaining({ id: 'order_1', OR: [{ stripePaymentIntentId: null }, { stripePaymentIntentId: 'pi_only' }] }),
       data: { stripePaymentIntentId: 'pi_only' },
     }));
     expect(finalizeCapturedTicketOrder).toHaveBeenCalledWith(expect.anything(), 'order_1', expect.any(Date));
@@ -283,7 +286,7 @@ describe('POST /api/stripe/webhook', () => {
       type: 'checkout.session.completed',
       created: Math.floor(Date.now() / 1000),
       data: { object: {
-        id: 'cs_1', mode: 'payment', payment_status: 'paid', payment_intent: 'pi_checkout', amount_total: 2000,
+        id: 'cs_1', mode: 'payment', payment_status: 'paid', payment_intent: 'pi_checkout', amount_total: 2000, currency: 'usd',
         metadata: { purpose: 'ticket_purchase', confirmationCode: 'ABCD1234', showId: 'show_1' },
       } },
     };
@@ -293,7 +296,7 @@ describe('POST /api/stripe/webhook', () => {
 
     expect(res.status).toBe(200);
     expect(ticketOrderUpdate).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: 'order_1' },
+      where: expect.objectContaining({ id: 'order_1', OR: [{ stripePaymentIntentId: null }, { stripePaymentIntentId: 'pi_checkout' }] }),
       data: { stripePaymentIntentId: 'pi_checkout' },
     }));
     expect(finalizeCapturedTicketOrder).toHaveBeenCalledWith(expect.anything(), 'order_1', expect.any(Date));
@@ -307,7 +310,7 @@ describe('POST /api/stripe/webhook', () => {
       id: 'evt_forged', type: 'checkout.session.completed', created: Math.floor(Date.now() / 1000),
       account: 'acct_venue',
       data: { object: {
-        id: 'cs_forged', mode: 'payment', payment_status: 'paid', payment_intent: 'pi_forged', amount_total: 50,
+        id: 'cs_forged', mode: 'payment', payment_status: 'paid', payment_intent: 'pi_forged', amount_total: 50, currency: 'usd',
         metadata: { purpose: 'ticket_purchase', confirmationCode: 'ABCD1234', showId: 'show_1' },
       } },
     };
@@ -324,7 +327,7 @@ describe('POST /api/stripe/webhook', () => {
     const event = {
       id: 'evt_short', type: 'checkout.session.completed', created: Math.floor(Date.now() / 1000),
       data: { object: {
-        id: 'cs_short', mode: 'payment', payment_status: 'paid', payment_intent: 'pi_short', amount_total: 50,
+        id: 'cs_short', mode: 'payment', payment_status: 'paid', payment_intent: 'pi_short', amount_total: 50, currency: 'usd',
         metadata: { purpose: 'ticket_purchase', confirmationCode: 'ABCD1234', showId: 'show_1' },
       } },
     };
@@ -341,7 +344,7 @@ describe('POST /api/stripe/webhook', () => {
     const base = {
       type: 'checkout.session.completed', created: Math.floor(Date.now() / 1000),
       data: { object: {
-        id: 'cs_vd', mode: 'payment', payment_status: 'paid', payment_intent: 'pi_vd', amount_total: 2000,
+        id: 'cs_vd', mode: 'payment', payment_status: 'paid', payment_intent: 'pi_vd', amount_total: 2000, currency: 'usd',
         metadata: { purpose: 'ticket_purchase', confirmationCode: 'VD1', showId: 'show_1' },
       } },
     };
@@ -421,7 +424,7 @@ describe('POST /api/stripe/webhook', () => {
     ticketOrderFindUnique.mockResolvedValue(null);
     const event = {
       id: 'evt_ad_paid', type: 'payment_intent.succeeded', created: 1_700_000_000,
-      data: { object: { id: 'pi_ad', amount_received: 12000, metadata: { adId: 'ad_1' } } },
+      data: { object: { id: 'pi_ad', amount_received: 12000, currency: 'usd', metadata: { adId: 'ad_1' } } },
     };
     constructWebhookEvent.mockReturnValue(event);
     const res = await POST(makeRequest(event));
@@ -438,7 +441,7 @@ describe('POST /api/stripe/webhook', () => {
     adFindUnique.mockResolvedValue({ id: 'ad_2', status: 'AWAITING_PAYMENT', runDays: 14, budgetCents: 12000 });
     const short = {
       id: 'evt_ad_short', type: 'payment_intent.succeeded', created: 1_700_000_000,
-      data: { object: { id: 'pi_ad_short', amount_received: 50, metadata: { adId: 'ad_2' } } },
+      data: { object: { id: 'pi_ad_short', amount_received: 50, currency: 'usd', metadata: { adId: 'ad_2' } } },
     };
     constructWebhookEvent.mockReturnValue(short);
     const res2 = await POST(makeRequest(short));
@@ -497,5 +500,63 @@ describe('POST /api/stripe/webhook', () => {
 
     expect(res.status).toBe(200);
     expect(voidReservedTicketOrder).toHaveBeenCalledWith(expect.anything(), 'order_9');
+  });
+});
+
+describe('signed synthetic payment intent association', () => {
+  const stripe = new Stripe('sk_test_synthetic_unit_only');
+  const secret = 'whsec_synthetic_unit_only';
+  async function signed(event: Record<string, unknown>) {
+    const payload = JSON.stringify({ livemode: false, ...event });
+    const signature = stripe.webhooks.generateTestHeaderString({ payload, secret });
+    // Use the real SDK signature verification; only DB state and provider
+    // integration are mocked. The SDK makes no network call here.
+    constructWebhookEvent.mockImplementation((body: string, sig: string) => stripe.webhooks.constructEvent(body, sig, secret));
+    readRuntimeEnv.mockImplementation(name => name === 'STRIPE_SECRET_KEY' ? 'sk_test_synthetic_unit_only' : undefined);
+    return POST(new Request('https://ihype.org/api/stripe/webhook', { method: 'POST', headers: { 'stripe-signature': signature }, body: payload }) as import('next/server').NextRequest);
+  }
+  const intent = (id: string, currency: string | null = 'usd', amount = 2000, account?: string) => ({
+    id, type: 'payment_intent.succeeded', created: 1700000000, account,
+    data: { object: { id: 'pi_synthetic', currency, amount_received: amount, metadata: { confirmationCode: 'ABCD1234' } } },
+  });
+  it.each([
+    ['wrong-account', intent('evt_wrong_account', 'usd', 2000, 'acct_wrong')],
+    ['short', intent('evt_short_amount', 'usd', 50)],
+    ['wrong-currency', intent('evt_wrong_currency', 'eur')],
+    ['missing-currency', intent('evt_missing_currency', null)],
+  ])('does not associate, finalize or enqueue for a genuinely signed %s event', async (_label, event) => {
+    ticketOrderFindUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(PLATFORM_ORDER);
+    expect((await signed(event)).status).toBe(200);
+    expect(ticketOrderUpdate).not.toHaveBeenCalled();
+    expect(finalizeCapturedTicketOrder).not.toHaveBeenCalled();
+    expect(notificationUpsert).not.toHaveBeenCalled();
+  });
+  it('does not finalize if the conditional association loses a concurrent race', async () => {
+    ticketOrderFindUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(PLATFORM_ORDER);
+    ticketOrderUpdate.mockResolvedValueOnce({ count: 0 });
+    expect((await signed(intent('evt_lost_race'))).status).toBe(200);
+    expect(ticketOrderUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id: 'order_1', totalChargeCents: 2000, OR: [{ stripePaymentIntentId: null }, { stripePaymentIntentId: 'pi_synthetic' }] }),
+    }));
+    expect(finalizeCapturedTicketOrder).not.toHaveBeenCalled();
+    expect(notificationUpsert).not.toHaveBeenCalled();
+  });
+  it('refuses checkout that tries to replace an already associated intent', async () => {
+    ticketOrderFindUnique.mockResolvedValue({ ...PLATFORM_ORDER, stripePaymentIntentId: 'pi_original' });
+    const event = { id: 'evt_checkout_rebind', type: 'checkout.session.completed', created: 1700000000,
+      data: { object: { id: 'cs_rebind', mode: 'payment', payment_status: 'paid', payment_intent: 'pi_other', amount_total: 2000, currency: 'usd', metadata: { purpose: 'ticket_purchase', confirmationCode: 'ABCD1234' } } } };
+    expect((await signed(event)).status).toBe(200);
+    expect(ticketOrderUpdate).not.toHaveBeenCalled();
+    expect(finalizeCapturedTicketOrder).not.toHaveBeenCalled();
+    expect(notificationUpsert).not.toHaveBeenCalled();
+  });
+  it('keeps an otherwise sufficient but wrong-currency ad payment from entering delivery', async () => {
+    ticketOrderFindUnique.mockResolvedValue(null);
+    adFindUnique.mockResolvedValue({ id: 'ad_1', status: 'AWAITING_PAYMENT', runDays: 14, budgetCents: 2000 });
+    const event = { id: 'evt_ad_currency', type: 'payment_intent.succeeded', created: 1700000000,
+      data: { object: { id: 'pi_ad', amount_received: 2000, currency: 'eur', metadata: { adId: 'ad_1' } } } };
+    expect((await signed(event)).status).toBe(200);
+    expect(adUpdate).not.toHaveBeenCalled();
+    expect(notificationUpsert).not.toHaveBeenCalled();
   });
 });

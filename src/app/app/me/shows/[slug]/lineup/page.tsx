@@ -64,7 +64,7 @@ export default async function LineupOfferPage({ params }: { params: Promise<{ sl
     select: {
       id: true, profileId: true, isHeadliner: true, splitPercent: true, status: true,
       guaranteeCents: true, approvedDeductions: true, guarantorName: true, juryWaiver: true, performanceTerms: true,
-      agreementHash: true, venueSignedAt: true,
+      agreementHash: true, agreementText: true, venueConsentAt: true, venueSignerUserId: true, venueSignedAt: true,
       agreement: { select: { id: true, supersededAt: true, artistSignedAt: true } },
       profile: {
         select: {
@@ -78,17 +78,38 @@ export default async function LineupOfferPage({ params }: { params: Promise<{ sl
   const isVenueOwner = venue.ownerId === session.user.id;
   const isAdmin = isAdminSession(session);
   const myLineupSlot = slots.find((s) => s.profile.ownerId === session.user.id) ?? null;
-  if (!isVenueOwner && !myLineupSlot && !isAdmin) return notFound();
+  const history = await db.showSplitAgreement.findMany({
+    where: { showId: show.id, ...(isVenueOwner || isAdmin ? {} : { OR: [
+      { venueSignerUserId: session.user.id }, { artistSignerUserId: session.user.id }, { artistProfile: { ownerId: session.user.id } },
+    ] }) },
+    orderBy: { artistSignedAt: 'desc' }, take: 100,
+    select: { id: true, artistSignedAt: true, supersededAt: true, artistProfile: { select: { name: true } } },
+  });
+  if (!isVenueOwner && !myLineupSlot && !isAdmin && !history.length) return notFound();
 
   const beforeShow = show.startsAt.getTime() > Date.now() && ['DRAFT', 'SCHEDULED'].includes(show.status);
   const canCompose = isVenueOwner && beforeShow && !venue.paymentReportHoldAt;
 
   /* The act reads exactly the text the venue signed: rendered here from the
      stored offer, and its hash compared to the venue's on the way in. */
-  const myAgreement = myLineupSlot && myLineupSlot.status === 'PENDING' && myLineupSlot.agreementHash
-    ? await renderAndHashAgreement(termsFor({ show, venue, artistName: myLineupSlot.profile.name, slot: myLineupSlot }))
-    : null;
-  const myAgreementCurrent = Boolean(myAgreement && myAgreement.hash === myLineupSlot?.agreementHash);
+  const myAgreements = new Map(await Promise.all(slots.filter(s => s.profile.ownerId === session.user!.id && s.status === 'PENDING' && s.agreementText && s.venueConsentAt && s.venueSignerUserId === venue.ownerId).map(async s => {
+    const rendered = await renderAndHashAgreement(termsFor({ show, venue, artistName: s.profile.name, slot: s }));
+    return [s.id, rendered.hash === s.agreementHash && rendered.text === s.agreementText ? rendered : null] as const;
+  })));
+  const copyJobs = history.length ? await db.notificationJob.findMany({
+    where: { type: 'SIGNED_AGREEMENT_COPY', entityId: { in: history.map(row => row.id) } },
+    select: { entityId: true, status: true },
+  }) : [];
+  const copies = (id: string) => copyJobs.filter(job => job.entityId === id);
+  const copyStatus = (id: string) => {
+    const deliveries = copies(id);
+    if (!deliveries.length) return t('agreementDelivery.historical', 'Historical copy; delivery status not recorded');
+    if (deliveries.some(job => job.status === 'FAILED')) return t('agreementDelivery.review', 'Some copies need delivery review. Download remains available.');
+    if (deliveries.every(job => job.status === 'COMPLETED')) return t('agreementDelivery.accepted', 'Email provider accepted all copies; receipt is not confirmed.');
+    return t('agreementDelivery.queued', 'Completed copies queued for separate email delivery.');
+  };
+  const archived = history.filter(row => row.supersededAt || !slots.some(s => s.agreement?.id === row.id && (isVenueOwner || isAdmin || s.profile.ownerId === session.user!.id)));
+
 
   const anySigned = slots.some((s) => s.agreement && !s.agreement.supersededAt);
   const money = (cents: number) => formatUsd(locale, cents, 2);
@@ -112,13 +133,14 @@ export default async function LineupOfferPage({ params }: { params: Promise<{ sl
         <div className="lsp-empty"><p>{t('showsSlugLineupPage.noOfferYet', 'The venue has not sent an offer for this show yet.')}</p></div>
       )}
 
-      {slots.length > 0 && (
+      {slots.length > 0 && (isVenueOwner || myLineupSlot || isAdmin) && (
         <>
           <div className="lsp-eyebrow" style={{ marginTop: 24, marginBottom: 14 }}>{t('showsSlugLineupPage.lineup', 'Lineup')}</div>
           <div className="lsp-list">
             {slots.map((s) => {
               const isMe = s.profile.ownerId === session.user!.id;
               const deductions = parseApprovedDeductions(s.approvedDeductions);
+              const myAgreement = myAgreements.get(s.id);
               const signed = s.agreement && !s.agreement.supersededAt ? s.agreement : null;
               return (
                 <div className="lsp-card" key={s.id}>
@@ -147,7 +169,9 @@ export default async function LineupOfferPage({ params }: { params: Promise<{ sl
                   </div>
                   {signed && (isMe || isVenueOwner || isAdmin) && (
                     <div className="lsp-card-actions">
-                      <a className="lsp-link" href={`/api/split-agreements/${signed.id}/pdf`}>{t('showsSlugLineupPage.downloadPdf', 'Download the signed agreement (PDF)')}</a>
+                      <p className="lsp-meta" role="status">{copyStatus(signed.id)}</p>
+                      <a className="lsp-link" href={`/api/split-agreements/${signed.id}/pdf?format=text`}>{t('agreementDelivery.exactText', 'Exact signed text (UTF-8)')}</a>
+                      <a className="lsp-link" href={`/api/split-agreements/${signed.id}/pdf`}>{t('agreementDelivery.pdfReading', 'PDF reading copy')}</a>
                       {isVenueOwner && (
                         <p className="lsp-payto">
                           {t('showsSlugLineupPage.payTo', 'Pay to:')} {describePayoutMethod(s.profile.payoutMethodKind, s.profile.payoutMethodDetails) ?? t('showsSlugLineupPage.noMethod', 'not on file')}
@@ -157,13 +181,14 @@ export default async function LineupOfferPage({ params }: { params: Promise<{ sl
                   )}
                   {isMe && s.status === 'PENDING' && (
                     <div className="lsp-card-actions">
-                      {myAgreement && myAgreementCurrent ? (
+                      {myAgreement ? (
                         <LineupSplitResponder
                           agreementHash={myAgreement.hash}
                           agreementText={myAgreement.text}
                           hasPayoutMethod={Boolean(describePayoutMethod(s.profile.payoutMethodKind, s.profile.payoutMethodDetails))}
                           payoutSettingsHref="/app/me/payouts?tab=settings"
                           showId={show.id}
+                          profileId={s.profileId}
                         />
                       ) : (
                         <p className="lsp-meta">{t('showsSlugLineupPage.waitForResendAgreement', 'The show or the agreement changed after the venue signed. The venue has to send the offer again before you can sign.')}</p>
@@ -184,6 +209,20 @@ export default async function LineupOfferPage({ params }: { params: Promise<{ sl
         </div>
       )}
 
+      {archived.length > 0 && (
+        <section className="lsp-list" aria-label={t('agreementDelivery.history', 'Signed agreements')}>
+          <h2 className="lsp-eyebrow">{t('agreementDelivery.history', 'Signed agreements')}</h2>
+          {archived.map(row => {
+            return <div className="lsp-card" key={row.id}>
+              <strong>{row.artistProfile.name} · {fmtDate(row.artistSignedAt, locale)}</strong>
+              {row.supersededAt && <p className="lsp-meta">{t('agreementDelivery.superseded', 'Superseded by a revised offer')}</p>}
+              <p className="lsp-meta" role="status">{copyStatus(row.id)}</p>
+              <a className="lsp-link" href={`/api/split-agreements/${row.id}/pdf?format=text`}>{t('agreementDelivery.exactText', 'Exact signed text (UTF-8)')}</a>
+              <a className="lsp-link" href={`/api/split-agreements/${row.id}/pdf`}>{t('agreementDelivery.pdfReading', 'PDF reading copy')}</a>
+            </div>;
+          })}
+        </section>
+      )}
       {canCompose && (
         <VenueLineupComposer
           existingSlots={slots.map((s) => ({

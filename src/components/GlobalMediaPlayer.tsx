@@ -5,19 +5,25 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode
 } from 'react';
 import Image from 'next/image';
+import { PlayerPublicShare } from '@/components/PlayerPublicShare';
 import { useSession } from 'next-auth/react';
 import dynamic from 'next/dynamic';
 import { usePlayerKeyboard } from '@/lib/usePlayerKeyboard';
+import { useDataSavingPlayback } from '@/lib/playback-data-saving';
 import { useI18n } from '@/components/I18nProvider';
+import { observeConfirmedAdPlayback, isAdvertisingTrack } from '@/lib/confirmed-ad-playback';
 import { resolvePlaybackFailure } from '@/lib/player-recovery';
 import { TrackLyrics } from '@/components/TrackLyrics';
 import { resolvePlaybackGain } from '@/lib/track-gain';
+import { appendRadioPage, continuationUrl, readRadioSource, type RadioSource } from '@/lib/radio-source';
+import { toQueue, localStationQueue, canonicalArtistAudioUrl, type PlayableRow } from '@/lib/mmm-play';
 import { PLAYER_NAVIGATION_RESCUE_EVENT, PLAYER_NAVIGATION_RESCUE_KEY, PLAYER_NAVIGATION_RECOVERY_MAX_AGE_MS, matchesPlayerNavigationRecovery, recoverySeek, type PlayerNavigationRecovery } from '@/lib/player-navigation-recovery';
 
 /* Loaded only when the public pages' player sheet opens (2026-09-24, DESIGN_SYNC
@@ -58,6 +64,7 @@ export type MediaTrack = {
   /** True peak in dBTP. Absent means the track is never boosted — see
    *  resolvePlaybackGain: guessing at headroom is how a boost clips. */
   truePeakDbtp?: number | null;
+  radioSource?: RadioSource;
 };
 
 export type RepeatMode = 'off' | 'one' | 'all';
@@ -139,8 +146,14 @@ type PersistedPlayerState = {
 const STORAGE_KEY = 'ihype-global-media-player';
 const DEFAULT_PLAYBACK_GAIN = 0.85;
 
-function persistableTrack({ id, title, artistName, url, mediaId, artistProfileSlug, loudnessLufs, truePeakDbtp }: MediaTrack): MediaTrack {
-  return { id, title, artistName, url, mediaId, artistProfileSlug, loudnessLufs, truePeakDbtp };
+function persistableTrack({ id, title, artistName, url, mediaId, artistProfileSlug, loudnessLufs, truePeakDbtp, radioSource }: MediaTrack): MediaTrack {
+  return { id, title, artistName, url: canonicalArtistAudioUrl(url, mediaId ?? id), mediaId, artistProfileSlug, loudnessLufs, truePeakDbtp, radioSource: readRadioSource(radioSource) };
+}
+
+function persistableQueue(queue: MediaTrack[], track: MediaTrack | null) {
+  const music = queue.filter(item => !isAdvertisingTrack(item)).map(persistableTrack);
+  const currentTrack = track && !isAdvertisingTrack(track) ? persistableTrack(track) : null;
+  return { queue: music, currentTrack, currentIndex: currentTrack ? music.findIndex(item => item.id === currentTrack.id) : -1 };
 }
 
 /** The absolute URL a media element reports back from `.src` for `url`. */
@@ -163,10 +176,20 @@ function shuffleAfter<T>(arr: T[], fromIndex: number): T[] {
 }
 
 export function MediaPlayerProvider({ children }: { children: ReactNode }) {
+  const { data, status } = useSession();
+  const account = status === 'authenticated' ? data?.user?.id : undefined;
+  return <AccountMediaPlayer key={account ?? 'guest'} account={account}>{children}</AccountMediaPlayer>;
+}
+
+function AccountMediaPlayer({ children, account }: { children: ReactNode; account?: string }) {
+  const storageKey = account ? `${STORAGE_KEY}:${account}` : null;
   const { data: memberSession, status: memberSessionStatus } = useSession();
+  const { t } = useI18n();
+  const dataSaving = useDataSavingPlayback();
   const memberId = memberSession?.user?.id;
   const [navigationRecovery, setNavigationRecovery] = useState<unknown>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const loadedTrackId = useRef<string | null>(null);
   const preloadRef = useRef<HTMLAudioElement | null>(null);
   const completedMediaIdsRef = useRef<Set<string>>(new Set());
   const reportedAdClipsRef = useRef<Set<string>>(new Set());
@@ -201,7 +224,8 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
          allowed to be missing; playback is not. */
   const audioGraphRef = useRef<{ context: AudioContext; gain: GainNode } | null>(null);
   const graphUnavailableRef = useRef(false);
-  const autoplayFetchingRef = useRef(false);
+  const autoplayFetchingRef = useRef<AbortController | null>(null);
+  const cancelRadioExtension = useCallback(() => { autoplayFetchingRef.current?.abort(); autoplayFetchingRef.current = null; }, []);
 
   const [queue, setQueue] = useState<MediaTrack[]>([]);
   const [currentIndex, setCurrentIndex] = useState(-1);
@@ -222,22 +246,48 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
   const sleepEndTimeRef = useRef<number | null>(null);
 
   const toggleMute = useCallback(() => setIsMuted(muted => !muted), []);
+  // Pending extension belongs to the exact selected queue, track, and
+  // member. Navigation alone preserves them; a new selection or logout does not.
+  useLayoutEffect(() => cancelRadioExtension, [currentTrack, queue, memberId, memberSessionStatus, isAutoplay, repeatMode, cancelRadioExtension]);
   const togglePlayback = useCallback(() => {
+    cancelRadioExtension();
     if (currentTrack) setIsPlaying(playing => !playing);
-  }, [currentTrack]);
+  }, [currentTrack, cancelRadioExtension]);
 
   // ── Keyboard shortcuts ─────────────────────────────────────────────────────
   usePlayerKeyboard(audioRef, {
     togglePlayPause: togglePlayback,
     skipNext: useCallback(() => {
+      cancelRadioExtension();
       setQueue(prev => { setCurrentIndex(ci => { const n = ci >= 0 && ci < prev.length - 1 ? ci + 1 : ci; if (n !== ci) { setCurrentTrack(prev[n] ?? null); setIsPlaying(true); } return n; }); return prev; });
-    }, []),
+    }, [cancelRadioExtension]),
     skipPrevious: useCallback(() => {
+      cancelRadioExtension();
       setQueue(prev => { setCurrentIndex(ci => { const p = ci > 0 ? ci - 1 : ci; if (p !== ci) { setCurrentTrack(prev[p] ?? null); setIsPlaying(true); } return p; }); return prev; });
-    }, []),
+    }, [cancelRadioExtension]),
     toggleMute,
-    setCurrentTime,
+    setCurrentTime: useCallback((time: number) => { cancelRadioExtension(); setCurrentTime(time); }, [cancelRadioExtension]),
   });
+
+  // Unmount the account-specific media graph on a real identity change.
+  useLayoutEffect(() => {
+    const audio = audioRef.current;
+    const preload = preloadRef.current;
+    return () => {
+      cancelRadioExtension();
+      if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+        navigator.mediaSession.metadata = null;
+        for (const action of ['play', 'pause', 'previoustrack', 'nexttrack', 'seekbackward', 'seekforward', 'seekto'] as const) {
+          try { navigator.mediaSession.setActionHandler(action, null); } catch { /* unsupported device action */ }
+        }
+      }
+      for (const element of [audio, preload]) {
+        element?.pause();
+        element?.removeAttribute('src');
+        element?.load();
+      }
+    };
+  }, [cancelRadioExtension]);
 
   // ── Restore persisted state ────────────────────────────────────────────────
   useEffect(() => {
@@ -249,38 +299,42 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
       window.sessionStorage.removeItem(PLAYER_NAVIGATION_RESCUE_KEY);
       if (marker) setNavigationRecovery(JSON.parse(marker) as unknown);
     } catch { /* storage unavailable or invalid */ }
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return;
+    if (!storageKey) return;
     try {
-      const p = JSON.parse(raw) as PersistedPlayerState;
-      setQueue(p.queue ?? []);
-      setCurrentIndex(p.currentIndex ?? -1);
-      setCurrentTrack(p.currentTrack ?? null);
-      if (p.repeatMode) setRepeatModeState(p.repeatMode);
+      const raw = window.localStorage.getItem(storageKey);
+      // A device-wide legacy preference may be reused, but never legacy
+      // tracks or queue entries: their account ownership is unknowable.
+      const legacy = raw ? null : window.localStorage.getItem(STORAGE_KEY);
+      if (!raw && !legacy) return;
+      const p = JSON.parse(raw ?? legacy!) as PersistedPlayerState;
+      const music = persistableQueue(raw ? p.queue ?? [] : [], raw ? p.currentTrack ?? null : null);
+      setQueue(music.queue);
+      setCurrentIndex(music.currentIndex);
+      setCurrentTrack(music.currentTrack);
+      if (p.repeatMode === 'off' || p.repeatMode === 'one' || p.repeatMode === 'all') setRepeatModeState(p.repeatMode);
       if (typeof p.isShuffle === 'boolean') setIsShuffle(p.isShuffle);
-      if (p.playbackRate) setPlaybackRateState(p.playbackRate);
+      if (typeof p.playbackRate === 'number' && Number.isFinite(p.playbackRate) && p.playbackRate > 0 && p.playbackRate <= 4) setPlaybackRateState(p.playbackRate);
       if (typeof p.isAutoplay === 'boolean') setIsAutoplay(p.isAutoplay);
       if (typeof p.isMuted === 'boolean') setIsMuted(p.isMuted);
     } catch {
-      window.localStorage.removeItem(STORAGE_KEY);
+      window.localStorage.removeItem(storageKey);
     }
   }, []);
 
   // ── Persist state ──────────────────────────────────────────────────────────
   const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !storageKey) return;
     if (persistTimerRef.current) clearTimeout(persistTimerRef.current);
     persistTimerRef.current = setTimeout(() => {
       const payload: PersistedPlayerState = {
-        queue: queue.map(persistableTrack),
-        currentIndex,
-        currentTrack: currentTrack ? persistableTrack(currentTrack) : null,
+        ...persistableQueue(queue, currentTrack),
         repeatMode, isShuffle, playbackRate, isAutoplay, isMuted
       };
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      if (storageKey) window.localStorage.setItem(storageKey, JSON.stringify(payload));
     }, 500);
-  }, [queue, currentIndex, currentTrack, repeatMode, isShuffle, playbackRate, isAutoplay, isMuted]);
+    return () => { if (persistTimerRef.current) clearTimeout(persistTimerRef.current); };
+  }, [queue, currentIndex, currentTrack, repeatMode, isShuffle, playbackRate, isAutoplay, isMuted, storageKey]);
 
   // A hard navigation rescue destroys the audio element itself. The header
   // signals this specific path synchronously, before window.location.assign.
@@ -298,11 +352,11 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
             audio.src !== resolveMediaUrl(currentTrack.url)) return;
         const path = new URL(target, window.location.origin).pathname;
         const payload: PersistedPlayerState = {
-          queue: queue.map(persistableTrack), currentIndex, currentTrack: persistableTrack(currentTrack),
+          ...persistableQueue(queue, currentTrack),
           repeatMode, isShuffle, playbackRate, isAutoplay, isMuted,
         };
         const marker: PlayerNavigationRecovery = { memberId, trackId: currentTrack.id, path, at: Date.now(), seconds: audio.currentTime };
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+        if (storageKey) window.localStorage.setItem(storageKey, JSON.stringify(payload));
         window.sessionStorage.setItem(PLAYER_NAVIGATION_RESCUE_KEY, JSON.stringify(marker));
       } catch { /* a storage failure must never prevent the navigation */ }
     };
@@ -375,13 +429,14 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
         setSleepMinutes(null);
         setSleepRemainingSeconds(null);
         sleepEndTimeRef.current = null;
+        cancelRadioExtension();
         setIsPlaying(false);
       } else {
         setSleepRemainingSeconds(remaining);
       }
     }, 1000);
     return () => clearInterval(interval);
-  }, [sleepMinutes]);
+  }, [sleepMinutes, cancelRadioExtension]);
 
   // ── Preload next track ─────────────────────────────────────────────────────
   useEffect(() => {
@@ -391,16 +446,17 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
        leaves the index at -1, and `queue[0]` is then the PREVIOUS queue's
        first track, which this element used to buffer in full with
        preload=auto, unasked, on the member's data plan (row 513). */
-    const nextUrl = currentIndex >= 0 ? queue[currentIndex + 1]?.url : undefined;
+    const nextUrl = dataSaving === false && currentIndex >= 0 ? queue[currentIndex + 1]?.url : undefined;
     if (nextUrl && resolveMediaUrl(nextUrl) !== pre.src) {
       pre.src = nextUrl;
       pre.preload = 'auto';
       pre.load();
-    } else if (!nextUrl) {
+    } else if (!nextUrl && pre.hasAttribute('src')) {
+      // Abort only speculation; the current audio element must never reload.
       pre.removeAttribute('src');
       pre.load();
     }
-  }, [currentIndex, queue]);
+  }, [currentIndex, queue, dataSaving]);
 
   // ── Media Session API ──────────────────────────────────────────────────────
   useEffect(() => {
@@ -408,41 +464,46 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
     if (!currentTrack) { navigator.mediaSession.metadata = null; return; }
     navigator.mediaSession.metadata = new MediaMetadata({
       title: currentTrack.title,
-      artist: currentTrack.artistName,
-      artwork: currentTrack.artworkUrl
+      artist: isAdvertisingTrack(currentTrack) ? t('globalMediaPlayer.advertisement', 'Advertisement') : currentTrack.artistName,
+      artwork: dataSaving === false && currentTrack.artworkUrl
         ? [
             { src: currentTrack.artworkUrl, sizes: '512x512', type: 'image/jpeg' },
             { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
           ]
         : [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
     });
-    navigator.mediaSession.setActionHandler('play', () => setIsPlaying(true));
-    navigator.mediaSession.setActionHandler('pause', () => setIsPlaying(false));
+    navigator.mediaSession.setActionHandler('play', () => { cancelRadioExtension(); setIsPlaying(true); });
+    navigator.mediaSession.setActionHandler('pause', () => { cancelRadioExtension(); setIsPlaying(false); });
     navigator.mediaSession.setActionHandler('previoustrack', () => {
+      cancelRadioExtension();
       const a = audioRef.current;
       if (a && a.currentTime > 4) { a.currentTime = 0; setCurrentTime(0); return; }
       setQueue(prev => { setCurrentIndex(ci => { const p = ci > 0 ? ci - 1 : ci; if (p !== ci) { setCurrentTrack(prev[p] ?? null); setIsPlaying(true); } return p; }); return prev; });
     });
     navigator.mediaSession.setActionHandler('nexttrack', () => {
+      cancelRadioExtension();
       setQueue(prev => { setCurrentIndex(ci => { const n = ci >= 0 && ci < prev.length - 1 ? ci + 1 : ci; if (n !== ci) { setCurrentTrack(prev[n] ?? null); setIsPlaying(true); } return n; }); return prev; });
     });
     navigator.mediaSession.setActionHandler('seekto', (d) => {
+      cancelRadioExtension();
       const a = audioRef.current;
       if (a && d.seekTime != null) { a.currentTime = d.seekTime; setCurrentTime(d.seekTime); }
     });
     navigator.mediaSession.setActionHandler('seekforward', (d) => {
+      cancelRadioExtension();
       const a = audioRef.current;
       if (a) { a.currentTime = Math.min(a.duration || 0, a.currentTime + (d.seekOffset ?? 10)); setCurrentTime(a.currentTime); }
     });
     navigator.mediaSession.setActionHandler('seekbackward', (d) => {
+      cancelRadioExtension();
       const a = audioRef.current;
       if (a) { a.currentTime = Math.max(0, a.currentTime - (d.seekOffset ?? 10)); setCurrentTime(a.currentTime); }
     });
-  }, [currentTrack]);
+  }, [currentTrack, dataSaving, t, cancelRadioExtension]);
 
   // ── Track history ──────────────────────────────────────────────────────────
   useEffect(() => {
-    if (!currentTrack) return;
+    if (!currentTrack || isAdvertisingTrack(currentTrack)) return;
     setHistory(prev => {
       // Avoid duplicating the most-recent entry when pausing/resuming
       if (prev[0]?.id === currentTrack.id) return prev;
@@ -451,41 +512,54 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
   }, [currentTrack]);
 
   // ── Autoplay radio fetch ───────────────────────────────────────────────────
-  function fetchRadioTracks(existingQueue: MediaTrack[], afterIndex: number) {
+  function fetchRadioTracks(existingQueue: MediaTrack[], source: RadioSource | undefined) {
     if (autoplayFetchingRef.current) return;
-    autoplayFetchingRef.current = true;
-    const excludeIds = existingQueue.map(t => t.mediaId).filter(Boolean).join(',');
-    void fetch(`/api/radio?exclude=${encodeURIComponent(excludeIds)}`)
-      .then(r => r.json())
-      .then(data => {
-        const radioTracks: MediaTrack[] = (data.tracks ?? []).map((t: {
-          hexId: string; title: string; notes: string | null;
-          url: string; artistName: string; artistSlug: string; artworkUrl: string | null;
-        }) => ({
-          /* The hexId, as every other surface names a queue entry — a `radio-`
-             prefix here made the same track a different entry from its station
-             row (never "current" there) and, through the heart, a different
-             favourite (row 437). */
-          id: t.hexId,
-          title: t.title,
-          artistName: t.artistName,
-          url: t.url,
-          mediaId: t.hexId,
-          artistProfileSlug: t.artistSlug,
-          notes: t.notes,
-          artworkUrl: t.artworkUrl,
-          shareUrl: `/artists/${t.artistSlug}`
-        }));
-        if (radioTracks.length > 0) {
-          setQueue(q => [...q, ...radioTracks.filter(rt => !q.some(qt => qt.id === rt.id))]);
-          // Auto-start the first radio track
-          setCurrentIndex(afterIndex + 1);
-          setCurrentTrack(radioTracks[0] ?? null);
-          setIsPlaying(true);
+    const excludeIds = [...new Set(existingQueue.flatMap(track => track.mediaId ? [track.mediaId] : []))];
+    const origin = readRadioSource(source);
+    if (source && !origin) return;
+    const url = continuationUrl(origin, excludeIds);
+    if (!url) {
+      if (origin) setPlaybackError(t('radioContinue.finished', 'Radio queue finished.'));
+      return;
+    }
+    const controller = new AbortController();
+    autoplayFetchingRef.current = controller;
+    const timer = setTimeout(() => controller.abort(), 15000);
+    void fetch(url, { cache: 'no-store', signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) throw new Error('Radio unavailable');
+        const payload = await response.json();
+        if (controller.signal.aborted || autoplayFetchingRef.current !== controller) return;
+        let page: MediaTrack[];
+        if (origin) {
+          page = localStationQueue(payload);
+          if (page.some(track => track.radioSource?.kind !== origin.kind || track.radioSource.slug !== origin.slug)) throw new Error('Radio source changed');
+        } else {
+          // Ordinary direct/playlist playback retains its existing general
+          // autoplay preference. This is not an explicit ad-supported rotation.
+          if (!Array.isArray(payload.tracks)) throw new Error('Invalid radio response');
+          page = toQueue(payload.tracks.filter((row: PlayableRow) => !row.adClipId)).map(track => {
+            const row = payload.tracks.find((item: PlayableRow) => item.hexId === track.mediaId);
+            return { ...track, notes: typeof row?.notes === 'string' ? row.notes : null, shareUrl: track.artistProfileSlug ? `/artists/${track.artistProfileSlug}` : null, radioSource: undefined };
+          });
         }
+        const extension = appendRadioPage(existingQueue, page);
+        if (!extension.length) {
+          if (origin) setPlaybackError(t('radioContinue.finished', 'Radio queue finished.'));
+          return;
+        }
+        setQueue([...existingQueue, ...extension]);
+        setCurrentIndex(existingQueue.length);
+        setCurrentTrack(extension[0]);
+        setIsPlaying(true);
       })
-      .catch(() => {})
-      .finally(() => { autoplayFetchingRef.current = false; });
+      .catch(() => {
+        if (origin && autoplayFetchingRef.current === controller) setPlaybackError(t('radioContinue.failed', 'Radio could not continue.'));
+      })
+      .finally(() => {
+        clearTimeout(timer);
+        if (autoplayFetchingRef.current === controller) autoplayFetchingRef.current = null;
+      });
   }
 
   // ── Audio event listeners ──────────────────────────────────────────────────
@@ -531,7 +605,7 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
           return 0;
         }
         // Queue exhausted — fetch radio tracks if autoplay is on
-        if (isAutoplay) fetchRadioTracks(queue, index);
+        if (isAutoplay) fetchRadioTracks(queue, currentTrack?.radioSource);
         return index;
       });
     };
@@ -562,7 +636,7 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
           consecutiveErrors: consecutiveErrorsRef.current,
           queueLength: queue.length,
           index,
-          repeatMode,
+          repeatMode: currentTrack && isAdvertisingTrack(currentTrack) && repeatMode === 'one' ? 'off' : repeatMode,
         });
 
         if (decision.action === 'stop') {
@@ -612,6 +686,7 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
     const audio = audioRef.current;
     if (!audio) return;
     if (!currentTrack) {
+      loadedTrackId.current = null;
       audio.pause();
       audio.removeAttribute('src');
       audio.load();
@@ -625,6 +700,8 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
        clip from 0 and fetched it again, and a preloaded next track was never
        reused (row 513). Compare like with like. */
     const wanted = resolveMediaUrl(currentTrack.url);
+    const changedTrack = loadedTrackId.current !== currentTrack.id;
+    loadedTrackId.current = currentTrack.id;
     if (audio.src !== wanted) {
       const pre = preloadRef.current;
       if (pre && pre.src === wanted && pre.readyState >= 2) {
@@ -636,13 +713,21 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
       audio.load();
       audio.playbackRate = playbackRate;
       setCurrentTime(0);
+      setDuration(0); // The previous track's duration is not the new track's clock.
+    } else if (changedTrack) {
+      // Distinct queue entries can share an audio URL. Start the new entry at
+      // its beginning without re-downloading the same bytes or resetting on pause.
+      audio.currentTime = 0;
+      setCurrentTime(0);
     }
     if (isPlaying) {
       const context = audioGraphRef.current?.context;
       if (context && context.state !== 'running') {
         void context.resume().catch(() => undefined);
       }
-      void audio.play().catch(() => setIsPlaying(false));
+      void audio.play().catch(() => {
+        if (loadedTrackId.current === currentTrack.id && audio.src === wanted) setIsPlaying(false);
+      });
     } else {
       audio.pause();
     }
@@ -702,34 +787,31 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
     };
   }, [navigationRecovery, memberId, memberSessionStatus, currentTrack, isPlaying]);
 
-  /* ── Ad impressions ─────────────────────────────────────────────────────────
-     An advertising break that actually starts playing is what spends an
-     advertiser's budget, so this is the station's counterpart to the same call
-     in `ShowSequencePlayer`. Only a `mkt_` clip is a real campaign; a built-in
-     placeholder has no `Ad` row to bill. Reported once per clip per mounted
-     player — the route itself is the authority on the real limit (signed in,
-     once per member per ad per day), so a duplicate here is refused there
-     rather than double-charged. */
+  /* A served receipt is reportable only when the actual active audio advances.
+     A play intent, a preloaded ad or a rejected play() spends nothing. Track
+     identity and currentSrc guard against stale events on the reused element.
+     Keep the existing per-campaign mounted-session and server daily dedup. */
   useEffect(() => {
-    if (!isPlaying) return;
+    const audio = audioRef.current;
     const clipId = currentTrack?.adClipId;
-    if (!clipId || !clipId.startsWith('mkt_')) return;
-    /* No receipt, no report. The route reads the campaign out of the token and
-       refuses a bare id, so posting without one is a wasted request that also
-       looks, in the logs, exactly like the forgery the token exists to stop. */
     const playToken = currentTrack?.adPlayToken;
-    if (!playToken) return;
-    if (reportedAdClipsRef.current.has(clipId)) return;
-    reportedAdClipsRef.current.add(clipId);
-    void fetch('/api/ads/impression', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ playToken })
-    }).catch(() => {});
-  }, [currentTrack, isPlaying]);
+    if (!audio || !currentTrack || !clipId?.startsWith('mkt_') || !playToken || reportedAdClipsRef.current.has(clipId)) return;
+    const trackId = currentTrack.id;
+    return observeConfirmedAdPlayback(audio, resolveMediaUrl(currentTrack.url),
+      () => audioRef.current === audio && loadedTrackId.current === trackId,
+      () => {
+        if (reportedAdClipsRef.current.has(clipId)) return;
+        reportedAdClipsRef.current.add(clipId);
+        void fetch('/api/ads/impression', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ playToken })
+        }).catch(() => {});
+      });
+  }, [currentTrack]);
 
   function persistCompletedMediaListen(track: MediaTrack | null) {
-    if (!track?.mediaId) return;
+    if (!track?.mediaId || isAdvertisingTrack(track)) return;
     if (completedMediaIdsRef.current.has(track.mediaId)) return;
     completedMediaIdsRef.current.add(track.mediaId);
     void fetch('/api/media-listens', {
@@ -741,6 +823,7 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
 
   // ── Actions ────────────────────────────────────────────────────────────────
   const playTrack = useCallback((track: MediaTrack, nextQueue?: MediaTrack[]) => {
+    cancelRadioExtension();
     setQueue(prev => {
       const resolved = nextQueue ?? prev;
       if (nextQueue) originalQueueRef.current = nextQueue;
@@ -750,9 +833,10 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
       setIsPlaying(true);
       return resolved;
     });
-  }, []);
+  }, [cancelRadioExtension]);
 
   const playNext = useCallback(() => {
+    cancelRadioExtension();
     setQueue(prev => {
       setCurrentIndex(ci => {
         const next = ci >= 0 && ci < prev.length - 1 ? ci + 1 : ci;
@@ -761,9 +845,10 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
       });
       return prev;
     });
-  }, []);
+  }, [cancelRadioExtension]);
 
   const playPrevious = useCallback(() => {
+    cancelRadioExtension();
     const audio = audioRef.current;
     if (audio && audio.currentTime > 4) { audio.currentTime = 0; setCurrentTime(0); return; }
     setQueue(prev => {
@@ -774,33 +859,38 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
       });
       return prev;
     });
-  }, []);
+  }, [cancelRadioExtension]);
 
   const seekTo = useCallback((time: number) => {
+    cancelRadioExtension();
     const a = audioRef.current;
     if (!a || !Number.isFinite(time)) return;
     a.currentTime = time;
     setCurrentTime(time);
-  }, []);
+  }, [cancelRadioExtension]);
 
   const addToQueue = useCallback((track: MediaTrack) => {
+    cancelRadioExtension();
     setQueue(prev => prev.some(t => t.id === track.id) ? prev : [...prev, track]);
-  }, []);
+  }, [cancelRadioExtension]);
 
   const removeFromQueue = useCallback((id: string) => {
+    cancelRadioExtension();
     setQueue(prev => {
       const idx = prev.findIndex(t => t.id === id);
       if (idx < 0) return prev;
       if (idx < currentIndex) setCurrentIndex(ci => ci - 1);
       return prev.filter(t => t.id !== id);
     });
-  }, [currentIndex]);
+  }, [currentIndex, cancelRadioExtension]);
 
   const cycleRepeat = useCallback(() => {
+    cancelRadioExtension();
     setRepeatModeState(m => m === 'off' ? 'all' : m === 'all' ? 'one' : 'off');
-  }, []);
+  }, [cancelRadioExtension]);
 
   const toggleShuffle = useCallback(() => {
+    cancelRadioExtension();
     setIsShuffle(prev => {
       const next = !prev;
       setCurrentIndex(ci => {
@@ -819,7 +909,7 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
       });
       return next;
     });
-  }, []);
+  }, [cancelRadioExtension]);
 
   const cycleSpeed = useCallback(() => {
     setPlaybackRateState(prev => {
@@ -831,7 +921,7 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const toggleAutoplay = useCallback(() => setIsAutoplay(v => !v), []);
+  const toggleAutoplay = useCallback(() => { cancelRadioExtension(); setIsAutoplay(v => !v); }, [cancelRadioExtension]);
 
   const cycleSleepTimer = useCallback(() => {
     setSleepMinutes(prev => {
@@ -880,8 +970,8 @@ export function MediaPlayerProvider({ children }: { children: ReactNode }) {
             would require the R2/CDN CORS headers to already be right, and
             without it the Web Audio API can never read these buffers (no
             waveforms, no visualisers). It is inert for same-origin media. */}
-        <audio crossOrigin="anonymous" preload="metadata" ref={audioRef} />
-        <audio crossOrigin="anonymous" preload="auto" ref={preloadRef} style={{ display: 'none' }} />
+        <audio crossOrigin="anonymous" preload={dataSaving === false || navigationRecovery ? 'metadata' : 'none'} ref={audioRef} />
+        <audio crossOrigin="anonymous" preload={dataSaving === false ? 'auto' : 'none'} ref={preloadRef} style={{ display: 'none' }} />
       </MediaPlayerClockCtx.Provider>
       </MediaPlayerStateCtx.Provider>
     </MediaPlayerStableCtx.Provider>
@@ -996,6 +1086,7 @@ type DockPanel = 'queue' | 'history' | null;
  * the sheet it is a static block, so it is reachable for the first time.
  */
 export function SitePlayerDock() {
+  const dataSaving = useDataSavingPlayback();
   const { status: sessionStatus } = useSession();
   const { t } = useI18n();
   const { currentTime, duration, sleepRemainingSeconds } = useMediaPlayerClock();
@@ -1010,7 +1101,6 @@ export function SitePlayerDock() {
   } = useMediaPlayer();
 
   const [panel, setPanel] = useState<DockPanel>(null);
-  const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const dockTouchStart = useRef<{ x: number; y: number } | null>(null);
 
@@ -1023,20 +1113,6 @@ export function SitePlayerDock() {
 
   function togglePanel(p: DockPanel) {
     setPanel(prev => prev === p ? null : p);
-  }
-
-  async function shareCurrentTrack() {
-    if (!currentTrack) return;
-    const url = currentTrack.shareUrl
-      ? (currentTrack.shareUrl.startsWith('http') ? currentTrack.shareUrl : window.location.origin + currentTrack.shareUrl)
-      : currentTrack.artistProfileSlug
-        ? `${window.location.origin}/artists/${currentTrack.artistProfileSlug}`
-        : window.location.href;
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch { /* clipboard denied */ }
   }
 
   // Playback is an authenticated app feature. Keeping the provider mounted
@@ -1118,17 +1194,15 @@ export function SitePlayerDock() {
               aria-label={t('globalMediaPlayer.sleepTimer', 'Sleep timer')} title={sleepMinutes ? `${t('globalMediaPlayer.sleepIn', 'Sleep in')} ${sleepRemainingSeconds !== null ? fmtSleep(sleepRemainingSeconds) : '—'} — ${t('globalMediaPlayer.clickToCancel', 'click to cancel')}` : t('globalMediaPlayer.sleepTimer', 'Sleep timer')} type="button">
               {sleepMinutes !== null && sleepRemainingSeconds !== null ? fmtSleep(sleepRemainingSeconds) : '☾'}
             </button>
-            <button className="site-dock-tool" data-on={toolOn(copied)} onClick={shareCurrentTrack} aria-label={t('globalMediaPlayer.shareTrack', 'Share track')} title={t('globalMediaPlayer.copyTrackLink', 'Copy track link')} type="button">
-              {copied ? '✓' : '⬆'}
-            </button>
+            {!isAdvertisingTrack(currentTrack) && <PlayerPublicShare key={currentTrack.mediaId} mediaId={currentTrack.mediaId} title={currentTrack.title} />}
             <button className="site-dock-tool" data-on={toolOn(panel !== null)} onClick={() => togglePanel('queue')} aria-expanded={panel !== null} aria-label={t('globalMediaPlayer.toggleQueue', 'Toggle queue')} title={t('globalMediaPlayer.queueAndHistory', 'Queue & history')} type="button">
               ≡
               {upcomingTracks.length > 0 && <span className="site-dock-tool-badge site-dock-tool-count">{upcomingTracks.length}</span>}
             </button>
-            <FanPlaylistManager currentTrack={currentTrack} playTrack={playTrack} />
+            {!isAdvertisingTrack(currentTrack) && <FanPlaylistManager currentTrack={currentTrack} playTrack={playTrack} />}
           </div>
 
-          <TrackLyrics key={currentTrack.mediaId ?? currentTrack.id} mediaId={currentTrack.mediaId ?? currentTrack.id} currentTime={currentTime} onSeek={seekTo} />
+          {!isAdvertisingTrack(currentTrack) && <TrackLyrics key={currentTrack.mediaId ?? currentTrack.id} mediaId={currentTrack.mediaId ?? currentTrack.id} currentTime={currentTime} onSeek={seekTo} />}
 
           <PlayerQueuePanel
             panel={panel}
@@ -1161,16 +1235,16 @@ export function SitePlayerDock() {
           onClick={() => setExpanded(v => !v)}
           aria-expanded={expanded}
           aria-controls={expanded ? 'site-dock-sheet' : undefined}
-          aria-label={expanded ? t('globalMediaPlayer.collapsePlayerControls', 'Collapse player controls') : t('globalMediaPlayer.expandPlayerControls', 'Expand player controls')}
+          aria-label={`${isAdvertisingTrack(currentTrack) ? `${t('globalMediaPlayer.advertisement', 'Advertisement')}: ${currentTrack.title}. ` : ''}${expanded ? t('globalMediaPlayer.collapsePlayerControls', 'Collapse player controls') : t('globalMediaPlayer.expandPlayerControls', 'Expand player controls')}`}
           type="button"
         >
           <span className="site-dock-art">
-            {currentTrack.artworkUrl
+            {dataSaving === false && currentTrack.artworkUrl
               ? <Image src={currentTrack.artworkUrl} alt="" fill sizes="44px" style={{ objectFit: 'cover' }} />
               : <span aria-hidden="true">{initial}</span>}
           </span>
           <span className="site-dock-meta">
-            <span className="site-dock-title">{currentTrack.title}</span>
+            <span className="site-dock-title">{isAdvertisingTrack(currentTrack) ? `${t('globalMediaPlayer.advertisement', 'Advertisement')}: ` : ''}{currentTrack.title}</span>
             {/* The status line replaces the artist name only while something
                 is actually wrong or loading — an unheard error is the same bug
                 as no error handling at all. role="status" so screen readers

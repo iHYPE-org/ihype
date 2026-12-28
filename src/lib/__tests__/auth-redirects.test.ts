@@ -87,8 +87,14 @@ describe('isProtectedPath', () => {
 
   it('leaves public paths alone', () => {
     expect(isProtectedPath('/')).toBe(false);
+    expect(isProtectedPath('/listen-first')).toBe(false);
+    expect(isProtectedPath('/listen-first/private')).toBe(true);
     expect(isProtectedPath('/login')).toBe(false);
     expect(isProtectedPath('/shows/my-show')).toBe(false);
+    expect(isProtectedPath('/find-music')).toBe(false);
+    expect(isProtectedPath('/find-music/private')).toBe(true);
+    expect(isProtectedPath('/search')).toBe(true);
+    expect(isProtectedPath('/app/music/discover')).toBe(true);
   });
 
   // The point of the inversion. A route nobody classified is PROTECTED, so

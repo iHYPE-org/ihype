@@ -205,6 +205,17 @@ export async function executeAccountErasure(
   // 1. Hype votes first (needs the userId link that later steps sever).
   await executeHypeWipe(userId, actorUserId);
 
+  // Pending agreement email routing is personal data. Preserve immutable
+  // signed contracts, but clear the erased signer's queued recipient address.
+  const signed = await db.showSplitAgreement.findMany({ where: { OR: [{ venueSignerUserId: userId }, { artistSignerUserId: userId }] }, select: { id: true, venueSignerUserId: true, artistSignerUserId: true } });
+  await db.notificationJob.updateMany({ where: {
+    type: 'SIGNED_AGREEMENT_COPY', recipientEmail: { not: null },
+    OR: [
+      { recipientKind: 'VENUE', entityId: { in: signed.filter(a => a.venueSignerUserId === userId).map(a => a.id) } },
+      { recipientKind: 'ARTIST', entityId: { in: signed.filter(a => a.artistSignerUserId === userId).map(a => a.id) } },
+    ],
+  }, data: { recipientEmail: null, status: 'FAILED', lockedAt: null, lastError: 'Signer account erased; delivery review required.' } });
+
   // 2. Credentials, sessions, devices, and purely-personal rows.
   await Promise.all([
     db.session.deleteMany({ where: { userId } }),
@@ -225,6 +236,7 @@ export async function executeAccountErasure(
     db.fanPlaylist.deleteMany({ where: { userId } }),
     db.follow.deleteMany({ where: { followerId: userId } }),
     db.showRsvp.deleteMany({ where: { userId } }),
+    db.savedShow.deleteMany({ where: { userId } }),
     db.showAttendee.deleteMany({ where: { userId } }),
     db.setlistVote.deleteMany({ where: { userId } }),
     db.showComment.deleteMany({ where: { userId } }),
@@ -232,6 +244,7 @@ export async function executeAccountErasure(
     db.showListen.deleteMany({ where: { userId } }),
     db.badge.deleteMany({ where: { userId } }),
     db.bookingRequest.deleteMany({ where: { fromUserId: userId } }),
+    db.doorScannerGrant.deleteMany({ where: { OR: [{ userId }, { venueOwnerId: userId }] } }),
     db.venueConnectionRequest.deleteMany({ where: { requesterId: userId } }),
     /* The advertiser's identity record. `AdvertiserAccount` cascades from
        `User`, and this path deliberately NEVER calls `db.user.delete()` (the

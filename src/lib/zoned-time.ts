@@ -76,3 +76,22 @@ export function instantFromWallClock(wall: string, zone: string): Date | null {
   }
   return new Date(guess);
 }
+
+/** Strict civil-time choices for scheduling. A nonexistent minute has no
+ * instant; an autumn overlap has two. Probe neighboring offsets then verify
+ * the actual round trip, rather than silently normalizing either case. */
+export function wallClockCandidates(wall: string, zone: string): Date[] {
+  if (!WALL_CLOCK.test(wall)) return [];
+  const target = Date.parse(`${wall}:00Z`);
+  if (!Number.isFinite(target) || new Date(target).toISOString().slice(0,16) !== wall) return [];
+  const result = new Set<number>();
+  try {
+    for (let hours = -36; hours <= 36; hours += 6) {
+      const sample = target + hours * 3600000;
+      const seen = Date.parse(`${wallClockInZone(new Date(sample), zone)}:00Z`);
+      const guess = target - (seen - sample);
+      if (wallClockInZone(new Date(guess), zone) === wall) result.add(guess);
+    }
+  } catch { return []; }
+  return [...result].sort((a,b)=>a-b).map(value => new Date(value));
+}

@@ -1,5 +1,8 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { Prisma } from '@prisma/client/edge';
+import { mapDayCandidateWindows, parseMapDays } from '@/lib/map-dates';
+import { bboxCrossesAntimeridian } from '@/lib/map-bbox';
 import { log } from '@/lib/logger';
 import { clusterPoints, isHotEvent } from '@/lib/map-bbox';
 import { MAP_CACHE_HEADERS, bboxWhere, isMapRequestFailure, parseMapRequest } from '@/lib/map-query';
@@ -59,33 +62,40 @@ export async function GET(request: Request) {
     if (isMapRequestFailure(parsed)) return parsed.error;
     const { queryBbox, genre, clustered, cellDegrees, limit } = parsed;
 
-    // The MAP date strip. `dates` is a comma-separated list of YYYY-MM-DD, and
-    // it is a SET of days rather than a span — Friday and Sunday with nothing
-    // between them is a legal selection, which is what anyone planning a
-    // weekend actually wants. Design System 8's map document is explicit about
-    // that, and about the consequence: a venue with nothing booked on the
-    // chosen days drops OFF the map rather than sitting there as a dead pin.
-    //
-    // Each day becomes a half-open [00:00, next 00:00) window in the SERVER's
-    // zone. That is the same approximation the rest of the product makes about
-    // "a night" and it is worth naming: a member in another timezone asking for
-    // Friday gets Friday where the show is, which is the one they mean.
-    // Absent or unparseable = no date filter at all, i.e. the previous
-    // behaviour, so an old client keeps working.
-    const dateParam = new URL(request.url).searchParams.get('dates');
-    const days = (dateParam ?? '')
-      .split(',')
-      .map((value) => value.trim())
-      .filter((value) => /^\d{4}-\d{2}-\d{2}$/.test(value))
-      .slice(0, 31);
-    const dayWindows = days
-      .map((day) => {
-        const from = new Date(`${day}T00:00:00`);
-        if (Number.isNaN(from.getTime())) return null;
-        const to = new Date(from.getTime() + 86_400_000);
-        return { startsAt: { gte: from, lt: to } };
-      })
-      .filter((window): window is { startsAt: { gte: Date; lt: Date } } => window !== null);
+    const days = parseMapDays(new URL(request.url).searchParams.get('dates'));
+    if (!days) return NextResponse.json({ error: 'Select up to 31 valid dates.', code: 'INVALID_DATES' }, { status: 400 });
+    const now = new Date();
+    let dateIds: string[] | null = null;
+    if (days.length) {
+      const windows = mapDayCandidateWindows(days);
+      // Prisma stores startsAt as timestamp without time zone, containing UTC.
+      // Match a discrete set of venue-local dates, before the ordered cap.
+      // The broad timestamp intervals allow the existing startsAt/status
+      // index to restrict the candidate set; unknown legacy zones use UTC,
+      // the same clock the server renders for a show with no named zone.
+      const longitude = bboxCrossesAntimeridian(queryBbox)
+        ? Prisma.sql`(v."longitude" BETWEEN ${queryBbox.west} AND 180 OR v."longitude" BETWEEN -180 AND ${queryBbox.east})`
+        : Prisma.sql`v."longitude" BETWEEN ${queryBbox.west} AND ${queryBbox.east}`;
+      const genreClause = genre ? Prisma.sql`AND (${genre} = ANY(s."tags") OR EXISTS (
+        SELECT 1 FROM "Profile" h WHERE h."id" = s."headlinerProfileId" AND ${genre} = ANY(h."genres")
+      ))` : Prisma.empty;
+      const rows = await db.$queryRaw<{ id: string }[]>`
+        SELECT s.id FROM "Show" s
+        JOIN "Profile" v ON v.id = s."venueProfileId"
+        LEFT JOIN pg_timezone_names z ON z.name = s."timeZone"
+        WHERE s.status = 'SCHEDULED' AND s."moderationStatus" = 'APPROVED'
+          AND s."startsAt" >= ${now.toISOString()}::timestamp
+          AND (${Prisma.join(windows.map(({ from, to }) => Prisma.sql`(s."startsAt" >= ${from.toISOString()}::timestamp AND s."startsAt" < ${to.toISOString()}::timestamp)`), ' OR ')})
+          AND (s."startsAt" AT TIME ZONE 'UTC' AT TIME ZONE COALESCE(z.name, 'UTC'))::date IN (${Prisma.join(days.map(day => Prisma.sql`${day}::date`))})
+          AND v.type = 'VENUE' AND v.discoverable = true
+          AND v.latitude BETWEEN ${queryBbox.south} AND ${queryBbox.north}
+          AND ${longitude}
+          ${genreClause}
+        ORDER BY s."hypeCount" DESC, s."startsAt" ASC, s.id ASC
+        LIMIT ${limit}
+      `;
+      dateIds = rows.map(row => row.id);
+    }
 
     const shows = await db.show.findMany({
       where: {
@@ -94,11 +104,11 @@ export async function GET(request: Request) {
         // Past days are never returned even when explicitly asked for: the strip
         // only offers future days, so a past date in the query is a stale client
         // or a hand-edited URL, not a request to browse history.
-        startsAt: { gte: new Date() },
+        startsAt: { gte: now },
         // AND, not a second top-level OR: `genre` below already uses `OR`, and
         // in an object literal the later spread would silently replace this one
         // — a genre-filtered map would quietly ignore the date strip.
-        ...(dayWindows.length ? { AND: [{ OR: dayWindows }] } : {}),
+        ...(dateIds ? { id: { in: dateIds } } : {}),
         venueProfile: { is: { type: 'VENUE', discoverable: true, ...bboxWhere(queryBbox) } },
         ...(genre
           ? { OR: [{ tags: { has: genre } }, { headlinerProfile: { is: { genres: { has: genre } } } }] }
@@ -106,7 +116,7 @@ export async function GET(request: Request) {
       },
       // Hype-first so that when the cap bites it drops the least-wanted shows,
       // not an arbitrary page of them.
-      orderBy: [{ hypeCount: 'desc' }, { startsAt: 'asc' }],
+      orderBy: [{ hypeCount: 'desc' }, { startsAt: 'asc' }, { id: 'asc' }],
       take: limit,
       select: {
         id: true,

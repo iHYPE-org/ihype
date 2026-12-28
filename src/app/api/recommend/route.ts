@@ -75,7 +75,7 @@ export async function GET() {
        told the Recommended tab it had nothing to say (DESIGN_SYNC row 451). */
     const rows = artistIds.length
       ? await readList(db.artistMediaAsset.findMany({
-          where: { profileId: { in: artistIds }, storageUrl: { not: null }, ...releasedMediaWhere(), profile: { discoverable: true } },
+          where: { profileId: { in: artistIds }, storageUrl: { not: null, notIn: [''] }, ...releasedMediaWhere(), profile: { discoverable: true } },
           orderBy: [{ createdAt: 'desc' }],
           select: { id: true, hexId: true, title: true, storageUrl: true, artworkUrl: true, loudnessLufs: true, truePeakDbtp: true, profileId: true, album: { select: { artworkUrl: true } } },
         }))

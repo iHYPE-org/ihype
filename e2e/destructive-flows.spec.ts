@@ -148,11 +148,52 @@ test.describe('playlist rename and delete', () => {
 
     // Play the real seeded For you station; the compact row uses the same
     // authorized endpoint and the independently mounted mini player.
+    const summary = await page.request.get('/api/stations');
+    expect(summary.ok()).toBe(true);
+    const catalog = (await summary.json()).stations as { slug: string; trackCount: number | null }[];
+    expect(catalog.find(station => station.slug === 'friends')?.trackCount).toBe(0);
+    const disabled = stations.getByRole('button', { name: /Recommended by friends/ });
+    await expect(disabled).toBeDisabled();
+    await expect(disabled).toContainText('no playable tracks yet');
+    await expect(disabled.locator('.mmm-auto-station-icon')).toHaveText('–');
+    await expect(disabled.locator('.mmm-auto-station-icon svg')).toHaveCount(0);
+    let emptyRequests = 0;
+    const recordEmpty = (request: import('@playwright/test').Request) => {
+      if (new URL(request.url()).pathname === '/api/stations/friends/tracks') emptyRequests++;
+    };
+    page.on('request', recordEmpty);
+    await disabled.evaluate((element: HTMLButtonElement) => element.click());
+    expect(emptyRequests).toBe(0);
+    await expect(page.locator('.mmm-mini:visible')).toHaveCount(0);
+    // Simulate an unavailable summary count only; the actual track endpoint
+    // still answers from scratch data, including the honest empty result.
+    await page.route('**/api/stations', async route => {
+      const response = await route.fetch();
+      const body = await response.json();
+      body.stations = body.stations.map((station: { slug: string; trackCount: number | null }) =>
+        station.slug === 'friends' ? { ...station, trackCount: null } : station);
+      await route.fulfill({ response, json: body });
+    });
+    // The real server embeds the first summary in the document. Age that
+    // payload through the real browser cache-expiry branch to exercise the
+    // subsequent browser read, not a mocked server-rendered HTML fixture.
+    await page.clock.setFixedTime(new Date(Date.now() + 90_000));
+    const refreshed = page.waitForResponse(r => new URL(r.url()).pathname === '/api/stations');
+    await page.reload();
+    expect((await refreshed).ok()).toBe(true);
+    const unknown = stations.getByRole('button', { name: /Play Recommended by friends/ });
+    await expect(unknown).toBeEnabled();
     const emptyStation = page.waitForResponse(r => new URL(r.url()).pathname === '/api/stations/friends/tracks');
-    await stations.getByRole('button', { name: /Play Recommended by friends/ }).click();
-    expect((await emptyStation).ok()).toBe(true);
+    await unknown.click();
+    const emptyResponse = await emptyStation;
+    expect(emptyResponse.ok()).toBe(true);
+    expect((await emptyResponse.json()).tracks).toEqual([]);
     await expect(stations.getByRole('status')).toContainText('no playable tracks yet');
     await expect(page.locator('.mmm-mini:visible')).toHaveCount(0);
+    expect(emptyRequests).toBe(1);
+    page.off('request', recordEmpty);
+    await page.unroute('**/api/stations');
+    await page.clock.setFixedTime(new Date());
     const playback = page.waitForResponse(r => new URL(r.url()).pathname === '/api/stations/for-you/tracks');
     await stations.getByRole('button', { name: /Play For you/ }).click();
     expect((await playback).ok()).toBe(true);

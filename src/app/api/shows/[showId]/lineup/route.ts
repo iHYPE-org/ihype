@@ -7,10 +7,12 @@ import { consumeRateLimit, rateLimitKey } from '@/lib/rate-limit';
 import { readClientAddress } from '@/lib/request-meta';
 import {
   MAX_APPROVED_DEDUCTIONS,
+  hashAgreementText,
   SPLIT_AGREEMENT_VERSION,
   renderAndHashAgreement,
   validateAgreementTerms,
 } from '@/lib/split-agreement';
+import { verifiedAgreementAddress } from '@/lib/split-agreement-copy';
 import { termsFor } from '@/lib/split-agreement-data';
 import { actPerformanceSchema, engagementSchema } from '@/lib/performance-agreement';
 
@@ -47,9 +49,11 @@ const schema = z.object({
   preview: z.boolean().optional().default(false),
   /** The venue's signature: the signer's full name, typed. */
   signerName: z.string().trim().min(2).max(120).optional(),
+  electronicConsent: z.literal(true).optional(),
+  revision: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   /** The SHA-256 of each act's agreement text as the signer was shown it. */
   agreementHashes: z.record(z.string(), z.string().regex(/^[0-9a-f]{64}$/)).optional(),
-}).refine((b) => b.preview || (b.signerName && b.agreementHashes), { message: 'Type your full name to sign the offer.' });
+}).refine((b) => b.preview || (b.signerName && b.agreementHashes && b.electronicConsent && b.revision), { message: 'Review the offer, consent to electronic signature and type your full name.' });
 
 /**
  * POST — the venue SENDS the Lineup Offer, which is its signature on one Show
@@ -69,6 +73,7 @@ const schema = z.object({
 export async function POST(request: Request, { params }: { params: Promise<{ showId: string }> }) {
   const session = await auth();
   if (!session?.user?.id) return NextResponse.json({ error: 'Login required' }, { status: 401 });
+  if ((session.user as { impersonatorId?: string | null }).impersonatorId) return NextResponse.json({ error: 'Sign in as the actual signer.' }, { status: 403 });
 
   const rl = await consumeRateLimit(rateLimitKey('lineup-propose', session.user.id, null), { limit: 10, windowMs: 60 * 60 * 1000 });
   if (!rl.allowed) return NextResponse.json({ error: 'Too many lineup offers — try again later.' }, { status: 429 });
@@ -77,11 +82,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ sho
   const show = await db.show.findUnique({
     where: { id: showId },
     select: {
-      id: true, slug: true, title: true, status: true, startsAt: true, timeZone: true,
+      id: true, slug: true, title: true, status: true, startsAt: true, timeZone: true, updatedAt: true,
       isTicketed: true, ticketPriceCents: true,
       venueProfile: {
         select: {
-          id: true, ownerId: true, name: true, paymentReportHoldAt: true,
+          id: true, ownerId: true, name: true, type: true, paymentReportHoldAt: true,
           addressLine1: true, city: true, stateRegion: true, postalCode: true,
         },
       },
@@ -91,7 +96,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ sho
   const venue = show.venueProfile;
   /* The VENUE signs, so only its owner may send. An administrator can manage
      a venue's resources but cannot sign a contract in its name. */
-  if (!venue || venue.ownerId !== session.user.id) {
+  if (!venue || venue.type !== 'VENUE' || venue.ownerId !== session.user.id) {
     return NextResponse.json({ error: 'Only the venue can send a lineup offer.' }, { status: 403 });
   }
   if (venue.paymentReportHoldAt) {
@@ -184,22 +189,35 @@ export async function POST(request: Request, { params }: { params: Promise<{ sho
   /* The text the signer reads is rendered HERE, never in the browser: it is
      hashed, and a second renderer is a second chance for one character to
      differ. The composer shows these and sends the hashes back to sign. */
+  const revisionSelect = { id: true, status: true, agreementHash: true } as const;
+  const existing = await db.showLineupSlot.findMany({ where: { showId: show.id }, orderBy: { id: 'asc' }, select: revisionSelect });
+  const revision = await hashAgreementText(JSON.stringify(existing));
   if (body.preview) {
     return NextResponse.json({
+      revision,
       agreements: signed.map(({ slot, hash, text }) => ({ profileId: slot.profileId, name: byId.get(slot.profileId)!.name, text, hash })),
     });
   }
 
+  if (request.headers.get('origin') !== new URL(request.url).origin) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  if (body.revision !== revision) return NextResponse.json({ error: 'The offer changed. Review it again.', code: 'AGREEMENT_CHANGED' }, { status: 409 });
   const now = new Date();
   const headlinerProfileId = slots.find((s) => s.isHeadliner)!.profileId;
   const signerIp = readClientAddress(request);
   const signerDevice = request.headers.get('user-agent')?.slice(0, 300) ?? null;
 
-  await db.$transaction(async (tx) => {
+  let saved: boolean;
+  try {
+    saved = await db.$transaction(async (tx) => {
+    const live = await tx.show.findUnique({ where: { id: show.id }, select: { updatedAt: true, status: true, startsAt: true, venueProfile: { select: { ownerId: true, type: true, paymentReportHoldAt: true } } } });
+    const signer = await tx.user.findUnique({ where: { id: session.user.id }, select: { email: true, emailVerified: true } });
+    if (!live || live.updatedAt.getTime() !== show.updatedAt.getTime() || live.venueProfile?.ownerId !== session.user.id || live.venueProfile.type !== 'VENUE' || live.venueProfile.paymentReportHoldAt || !verifiedAgreementAddress(signer) || !['DRAFT','SCHEDULED'].includes(live.status) || live.startsAt.getTime() <= Date.now()) return false;
+    const current = await tx.showLineupSlot.findMany({ where: { showId: show.id }, orderBy: { id: 'asc' }, select: revisionSelect });
+    if (await hashAgreementText(JSON.stringify(current)) !== revision || await tx.ticketOrder.count({ where: { showId: show.id, status: 'CAPTURED' } }) > 0) return false;
     await tx.showSplitAgreement.updateMany({ where: { showId: show.id, supersededAt: null }, data: { supersededAt: now } });
     await tx.showLineupSlot.deleteMany({ where: { showId: show.id } });
     await tx.showLineupSlot.createMany({
-      data: signed.map(({ slot, hash }) => ({
+      data: signed.map(({ slot, hash, text }) => ({
         showId: show.id,
         profileId: slot.profileId,
         isHeadliner: slot.isHeadliner,
@@ -212,6 +230,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ sho
         performanceTerms: { ...body.engagement, ...slot.performance },
         agreementVersion: SPLIT_AGREEMENT_VERSION,
         agreementHash: hash,
+        agreementText: text,
+        venueConsentAt: now,
         venueSignerUserId: session.user.id,
         venueSignerName: body.signerName!,
         venueSignedAt: now,
@@ -220,7 +240,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ sho
       })),
     });
     await tx.show.update({ where: { id: show.id }, data: { headlinerProfileId } });
-  });
+    return true;
+    }, { isolationLevel: 'Serializable' });
+  } catch (error) {
+    if ((error as { code?: unknown })?.code !== 'P2034') throw error;
+    saved = false;
+  }
+  if (!saved) return NextResponse.json({ error: 'Verify your email and review the current offer before signing again.', code: 'AGREEMENT_CHANGED' }, { status: 409 });
 
   await Promise.all(
     profiles.map((p) =>

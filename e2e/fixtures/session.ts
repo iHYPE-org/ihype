@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import type { BrowserContext } from '@playwright/test';
 import { PrismaClient, type Role } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -141,9 +142,9 @@ export async function seedSessionCookie(
 
     const seededProfiles: SeededProfile[] = [];
     for (const profile of options.profiles ?? []) {
-      // Slug is derived from the user id so repeated runs are idempotent and
-      // two concurrently-seeded users cannot collide on it.
-      const slug = `e2e-${profile.type.toLowerCase()}-${user.id.slice(0, 8)}`;
+      // Use the entire CUID: its timestamp prefix is shared by users
+      // seeded milliseconds apart. Never let an upsert reuse another owner.
+      const slug = `e2e-${profile.type.toLowerCase()}-${user.id}`;
       // hexId is non-null and unique too, and is what /invite/[hexId] and the
       // embed route look profiles up by. Derived from the same seed as the slug
       // so it is stable across runs.
@@ -156,8 +157,9 @@ export async function seedSessionCookie(
         // fails only on the second run — the worst kind of flake.
         update: { ...verification },
         create: { slug, hexId, name: profile.name, type: profile.type, ownerId: user.id, genres: [], ...verification },
-        select: { id: true, slug: true, name: true, type: true },
+        select: { id: true, slug: true, name: true, type: true, ownerId: true },
       });
+      if (row.ownerId !== user.id) throw new Error("Scratch profile owner mismatch");
       seededProfiles.push({ id: row.id, slug: row.slug, name: row.name, type: profile.type });
     }
 
@@ -242,7 +244,7 @@ export async function seedSessionCookie(
       cookie,
       user: { id: user.id, email: user.email!, name: user.name!, role: user.role },
       /* The seeded profiles, so a spec can reach one WITHOUT recomputing
-       * `e2e-artist-${userId.slice(0,8)}` for itself. That recomputation
+       * `e2e-artist-${userId}` for itself. That recomputation
        * couples a spec to this function's private naming, and it breaks
        * silently — a wrong slug is a 404, which reads as "the page is gone"
        * rather than "the test built the wrong URL". Needed the moment a spec
@@ -653,6 +655,8 @@ export async function seedPlayableStation({
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
   try {
     const stamp = `station-${key}`;
+    const bytes = readFileSync('public/audio/samples/signal-chime.wav');
+    const fileDataBase64 = bytes.toString('base64');
     const hex = (seed: string) => `0x${createHash('sha256').update(seed).digest('hex').slice(0, 32)}`;
     const ownerEmail = `e2e-${stamp}-artist@ihype.test`;
     const owner = await prisma.user.upsert({
@@ -665,7 +669,7 @@ export async function seedPlayableStation({
     const profile = await prisma.profile.upsert({
       where: { slug },
       create: {
-        slug, hexId: hex(slug), name: 'E2E Station Artist', type: 'ARTIST', ownerId: owner.id, discoverable: true,
+        slug, hexId: hex(slug), name: 'E2E Station Artist', type: 'ARTIST', ownerId: owner.id, discoverable: true, verificationStatus: 'VERIFIED',
         // A genre with a GENRE STATION (src/lib/stations.ts): the Radio tab opens
         // on its Genre filter, so this is what puts an enabled station under the
         // member's thumb on arrival.
@@ -674,7 +678,7 @@ export async function seedPlayableStation({
         // has a candidate when the listener is placed in the same city.
         city: STATION_CITY, stateRegion: STATION_REGION, country: STATION_COUNTRY,
       },
-      update: { discoverable: true, genres: ['Dream-pop'], city: STATION_CITY, stateRegion: STATION_REGION, country: STATION_COUNTRY },
+      update: { discoverable: true, verificationStatus: 'VERIFIED', genres: ['Dream-pop'], city: STATION_CITY, stateRegion: STATION_REGION, country: STATION_COUNTRY },
       select: { id: true, name: true, slug: true },
     });
     const trackHex = hex(`${slug}-track`);
@@ -685,14 +689,15 @@ export async function seedPlayableStation({
       // a URL the worker really serves bytes from. A first draft pointed it at
       // `/api/public-media/<hex>`, which resolves the SAME row's storageUrl and
       // fetches it upstream: a route pointing at itself.
-      update: { isPublished: true, publishAt: null, storageUrl: STATION_TRACK_URL },
+      update: { isPublished: true, publishAt: null, storageUrl: STATION_TRACK_URL, fileDataBase64, fileSizeBytes: bytes.length },
       create: {
         hexId: trackHex,
         title: 'E2E Station Track',
         isPublished: true,
         originalFileName: 'e2e-station-track.wav',
         mimeType: 'audio/wav',
-        fileSizeBytes: 1024,
+        fileSizeBytes: bytes.length,
+        fileDataBase64,
         durationSecs: 123,
         storageUrl: STATION_TRACK_URL,
         profileId: profile.id,
@@ -768,23 +773,24 @@ export async function seedPlayableStation({
     const neighbour = await prisma.profile.upsert({
       where: { slug: neighbourSlug },
       create: {
-        slug: neighbourSlug, hexId: hex(neighbourSlug), name: 'E2E Station Neighbour', type: 'ARTIST', ownerId: neighbourOwner.id, discoverable: true,
+        slug: neighbourSlug, hexId: hex(neighbourSlug), name: 'E2E Station Neighbour', type: 'ARTIST', ownerId: neighbourOwner.id, discoverable: true, verificationStatus: 'VERIFIED',
         genres: ['Dream-pop'], city: STATION_CITY, stateRegion: STATION_REGION, country: STATION_COUNTRY,
       },
-      update: { discoverable: true, genres: ['Dream-pop'], city: STATION_CITY, stateRegion: STATION_REGION, country: STATION_COUNTRY },
+      update: { discoverable: true, verificationStatus: 'VERIFIED', genres: ['Dream-pop'], city: STATION_CITY, stateRegion: STATION_REGION, country: STATION_COUNTRY },
       select: { id: true, name: true },
     });
     const neighbourTrackHex = hex(`${neighbourSlug}-track`);
     const neighbourTrack = await prisma.artistMediaAsset.upsert({
       where: { hexId: neighbourTrackHex },
-      update: { isPublished: true, publishAt: null, storageUrl: STATION_TRACK_URL },
+      update: { isPublished: true, publishAt: null, storageUrl: STATION_TRACK_URL, fileDataBase64, fileSizeBytes: bytes.length },
       create: {
         hexId: neighbourTrackHex,
         title: 'E2E Neighbour Track',
         isPublished: true,
         originalFileName: 'e2e-neighbour-track.wav',
         mimeType: 'audio/wav',
-        fileSizeBytes: 1024,
+        fileSizeBytes: bytes.length,
+        fileDataBase64,
         durationSecs: 123,
         storageUrl: STATION_TRACK_URL,
         profileId: neighbour.id,
@@ -836,13 +842,13 @@ export async function seedTrackAndPlaylist({
 
     const profile = await prisma.profile.upsert({
       where: { slug: profileSlug },
-      update: {},
+      update: { discoverable: true, verificationStatus: 'VERIFIED' },
       create: {
         slug: profileSlug,
         hexId: hex(profileSlug),
         name: 'E2E Media Artist',
         type: 'ARTIST',
-        ownerId: userId,
+        ownerId: userId, discoverable: true, verificationStatus: 'VERIFIED',
         genres: ['Indie'],
       },
       select: { id: true, name: true },

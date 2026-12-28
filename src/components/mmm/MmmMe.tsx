@@ -2,12 +2,13 @@
 
 import { meActivityFallbackTitle } from '@/lib/i18n-enum-labels';
 import { formatNumber } from '@/lib/format-locale';
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { MMM_ME_PANELS } from '@/lib/mmm-nav';
 import { useRegisterStations } from './MmmStations';
 import { ME_PANEL_ROWS, canonicalMePanelId, isMePanelId, type MePanelId } from '@/lib/mmm-me-panels';
+import { copyHypeLink, shareHypeLink } from '@/lib/share-hype-link';
 import type { MmmMeData, MmmMeRole } from '@/lib/mmm-me';
 import { useI18n } from '@/components/I18nProvider';
 import { translateMeRow, translateMeStatLabel, translateRoleLabel } from '@/lib/mmm-shell-labels';
@@ -95,12 +96,6 @@ function ListeningCard() {
    links people already have and is redirected to `/app/tickets` by the page
    above, not silently dropped here — a deep link that lands on a screen with
    nothing on it is the worse failure. */
-type MeSectionId = 'profiles';
-const ME_SECTION_IDS: readonly MeSectionId[] = ['profiles'];
-
-function isMeSectionId(value: string | null): value is MeSectionId {
-  return value !== null && (ME_SECTION_IDS as readonly string[]).includes(value);
-}
 
 /**
  * The ME surface — a role-aware dashboard.
@@ -240,6 +235,7 @@ export function MmmMe({ data }: { data: MmmMeData }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [copied, setCopied] = useState(false);
+  const [hypeDetails, setHypeDetails] = useState(false);
 
   const pickRole = (role: MmmMeRole) => {
     const params = new URLSearchParams(searchParams?.toString() ?? '');
@@ -247,64 +243,19 @@ export function MmmMe({ data }: { data: MmmMeData }) {
     router.replace(`/app/me?${params.toString()}`);
   };
 
-  const selectRole = useRef<(id: string) => void>(() => {});
-  selectRole.current = (id: string) => {
-    if (data.availableRoles.includes(id as MmmMeRole)) pickRole(id as MmmMeRole);
-  };
-  const onRoleChange = useCallback((id: string) => selectRole.current(id), []);
+  const openPanel = canonicalMePanelId(searchParams?.get('panel'));
+  const activeId: 'profiles' | MePanelId = openPanel ?? 'profiles';
 
-  const rawPanel = searchParams?.get('panel');
-  const openPanel = canonicalMePanelId(rawPanel);
-  const rawSection = searchParams?.get('section');
-  const linkedSection = isMeSectionId(rawSection) ? rawSection : null;
-
-  /**
-   * Which of the two profile/ticket sections above the Info and Settings
-   * panels is open.
-   *
-   * An empty string means all four drawers are closed. A `section` deep link
-   * can still open Profiles or My Tickets explicitly.
-   */
-  const [meGroup, setMeGroup] = useState<MeSectionId | ''>(linkedSection ?? '');
-
-  const openSection: MeSectionId | null = meGroup || null;
-
-  /**
-   * `push`, not `replace` — closing a drawer should be what Back does, which
-   * is the whole reason this lives in the URL. `scroll: false` because the
-   * drawer opens where the member already is; scrolling to the top would move
-   * the row they just tapped off screen.
-   */
+  // Use one canonical URL value for the rail, card and browser history.
+  // Legacy ?section=profiles still resolves to the default Profiles card.
   const setPanel = (id: MePanelId | null) => {
     const params = new URLSearchParams(searchParams?.toString() ?? '');
+    params.delete('section');
     if (id) params.set('panel', id);
     else params.delete('panel');
     const query = params.toString();
     router.push(query ? `/app/me?${query}` : '/app/me', { scroll: false });
   };
-
-  /**
-   * ME draws exactly ONE card, and the dial is what picks it (owner,
-   * 2026-08-25: "Still showing multi options instead of single subnav using
-   * thumb wheel (less screen space taken up)").
-   *
-   * This replaces an accordion. The first pass at the owner's earlier
-   * instruction — "only show the subnav selected, rather than the complete list
-   * and the selected list" — folded the other cards away once one was OPEN, and
-   * left the four-card index standing whenever none was. So the index was still
-   * the resting state of ME: four headers, four detail lines and four chevrons
-   * above the thing you came for, which is what the screenshot shows and what
-   * "less screen space" is about.
-   *
-   * There is therefore no closed state and no header to tap. A card is never
-   * "open"; it is simply the one the dial is on, and the dial's own drum is its
-   * label — a header repeating that name inside the pane is the second control
-   * for one value that the handoff's one-dial-per-screen rule exists to stop.
-   *
-   * `?section=` and `?panel=` still choose, so every deep link into ME keeps
-   * working; nothing on screen toggles any more.
-   */
-  const activeId: MeSectionId | MePanelId = openSection ?? openPanel ?? 'profiles';
 
   /* Hand the set to the pane's section strip. The callback goes through a ref
      so its identity is permanently stable, because `useRegisterStations`
@@ -313,7 +264,6 @@ export function MmmMe({ data }: { data: MmmMeData }) {
   const selectStation = useRef<(id: string) => void>(() => {});
   selectStation.current = (id: string) => {
     if (id === 'profiles') {
-      setMeGroup(id);
       // Only touch the URL when there is actually a panel to close, or every
       // tap pushes a history entry identical to the current one and Back walks
       // through dead steps.
@@ -322,7 +272,6 @@ export function MmmMe({ data }: { data: MmmMeData }) {
     }
     if (isMePanelId(id)) {
       setPanel(id);
-      setMeGroup('');
     }
   };
   const onStationChange = useCallback((id: string) => selectStation.current(id), []);
@@ -336,17 +285,27 @@ export function MmmMe({ data }: { data: MmmMeData }) {
     active: activeId,
     onChange: onStationChange,
     label: t('mmmStrip.sectionsInMe', 'Sections in ME'),
-    context: activeId === 'profiles' ? { label: t('mmmMe.viewAs', 'View as'), active: data.role, options: data.availableRoles, onChange: onRoleChange } : undefined,
+    profilePath: '/app/me',
   });
 
+  const markCopied = () => {
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1800);
+  };
   const copy = async () => {
+    if (data.hypeLink && await copyHypeLink(`https://${data.hypeLink.url}`) === 'copied') markCopied();
+  };
+  const share = async () => {
     if (!data.hypeLink) return;
-    try {
-      await navigator.clipboard.writeText(`https://${data.hypeLink.url}`);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1400);
-    } catch {
-      // Clipboard access can be denied; the link is selectable text either way.
+    const result = await shareHypeLink(
+      `https://${data.hypeLink.url}`,
+      t('settingsPage.shareTitle', 'Join me on iHYPE'),
+      t('settingsPage.shareText', 'Join me on iHYPE — music discovery, tickets, and more.'),
+    );
+    if (result === 'copied') {
+      markCopied();
+    } else if (result === 'manual') {
+      setHypeDetails(true);
     }
   };
 
@@ -367,90 +326,46 @@ export function MmmMe({ data }: { data: MmmMeData }) {
 
           A control appears where it changes something. */}
       {activeId === 'profiles' && data.availableRoles.length > 1 && (
-        /* A SEGMENTED CONTROL, not a second row of pills (row 510): the strip
-           above chooses a destination, this chooses which of the account's
-           roles to view as — and the two used to be indistinguishable. The
-           thumb slides to the pressed segment from the two custom properties
-           set here; see `.mmm-seg` in mmm.css. */
-        <div
-          aria-label={t('mmmMe.viewAs', 'View as')}
-          className="mmm-seg me-desktop-role-switcher"
-          role="group"
-          style={{ '--seg-count': data.availableRoles.length, '--seg-index': Math.max(0, data.availableRoles.indexOf(data.role)) } as CSSProperties}
-        >
-          <span aria-hidden="true" className="mmm-seg-thumb" />
-          {data.availableRoles.map((role) => (
-            <button
-              aria-pressed={role === data.role}
-              className="mmm-seg-item"
-              key={role}
-              onClick={() => pickRole(role)}
-              type="button"
-            >
-              {translateRoleLabel(t, role)}
-            </button>
-          ))}
-        </div>
+        <label className="mmm-me-role-picker">
+          <span>{t('mmmMe.viewAs', 'View as')}</span>
+          <select className="mmm-me-role-native" value={data.role} onChange={event => {
+            const role = event.target.value as MmmMeRole;
+            if (data.availableRoles.includes(role)) pickRole(role);
+          }}>
+            {data.availableRoles.map(role => <option key={role} value={role}>{translateRoleLabel(t, role)}</option>)}
+          </select>
+        </label>
       )}
 
-
-
-
-
-      {/* The HYPE link is not a drawer, and it is not a page either.
-
-          It stays above the four drawers and remains visible without opening a
-          section — it had been nested inside the old About Me drawer since the
-          accordion rebuild, which hid a fan's primary surface behind a
-          collapsed panel labelled "What artists and venues see", the one thing
-          the HYPE link is not. Two e2e tests assert it visible and that stays
-          true.
-
-          WHAT CHANGED 2026-09-03 (owner: "Hype link sits on the top of all ME
-          pages and takes up a ton of space"). It does sit on all of them —
-          this block is outside every `activeId` section, so Info, Settings and
-          Tickets all carried a ~340px card whose working part is one line. The
-          fix is not to hide it again: the LINK and its Copy button stay
-          visible on every panel, and only the EXPLANATION folds away. A
-          scoreboard reading "0 tickets · $0 earned" is also gone until there
-          is something to report — permanent zeros were a third of the card
-          saying nothing. */}
       {data.hypeLink && (
-        <div className="mmm-card mmm-hype-link">
+        <section className="mmm-card mmm-hype-link" aria-labelledby="mmm-hype-link-heading">
           <div className="mmm-hype-link-row">
-            <span className="mmm-eyebrow mmm-eyebrow-accent mmm-hype-link-label">{t('mmmMe.hypeLink.label', 'HYPE link')}</span>
-            <span className="mmm-link-value">{data.hypeLink.url}</span>
-            <button
-              className="mmm-btn-primary mmm-link-copy"
-              onClick={() => void copy()}
-              type="button"
-            >
-              {copied ? t('mmmMe.hypeLink.copied', 'Copied') : t('mmmMe.hypeLink.copy', 'Copy')}
-            </button>
+            <h2 id="mmm-hype-link-heading" className="mmm-hype-link-label">
+              <button className="mmm-btn-primary mmm-hype-share" type="button" aria-label={`${t('settingsPage.share', 'Share')}: ${t('mmmMe.hypeLink.label', 'Your HYPE link')}`} aria-describedby="mmm-hype-share-purpose" onClick={() => void share()}>
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="24" height="24">
+                  <path d="M12 16V3m-5 5 5-5 5 5M5 12v8h14v-8" />
+                </svg>
+                <span><span className="mmm-hype-share-title">{t('mmmMe.hypeLink.label', 'Your HYPE link')}</span><span className="mmm-hype-share-sub" id="mmm-hype-share-purpose">{t('settingsPage.yourHypeLink', 'Invite friends to iHYPE')}</span></span>
+              </button>
+            </h2>
+            <button className="mmm-btn-ghost mmm-hype-info" type="button" aria-label={t('mmmMe.hypeLink.howThisWorks', 'How this works')} aria-expanded={hypeDetails} aria-controls="mmm-hype-link-details" onClick={() => setHypeDetails(value => !value)}>ⓘ</button>
           </div>
-
-          {/* Earned figures only once they exist. `null` is a failed read and
-              renders nothing at all; 0 is real but not worth a permanent board. */}
-          {(Boolean(data.hypeLink.tickets) || Boolean(data.hypeLink.earnedCents)) && (
-            <p className="mmm-hype-link-meta">
-              {data.hypeLink.tickets ? (data.hypeLink.tickets === 1 ? t('mmmMe.hypeLink.oneTicket', '1 ticket') : t('mmmMe.hypeLink.nTickets', '{n} tickets').replace('{n}', String(data.hypeLink.tickets))) : null}
-              {data.hypeLink.tickets && data.hypeLink.earnedCents ? ' · ' : null}
-              {data.hypeLink.earnedCents ? t('mmmMe.hypeLink.pastEarned', '${amount} earned under the old split').replace('{amount}', (data.hypeLink.earnedCents / 100).toFixed(0)) : null}
-            </p>
-          )}
-
-          <details className="mmm-hype-link-more">
-            <summary>{t('mmmMe.hypeLink.howThisWorks', 'How this works')}</summary>
-            <div className="mmm-hype-link-body">
-              {data.role === 'fan' && (
-                <p>{t('mmmMe.hypeLink.fanBody', 'Share it — friends see what you hype, and shows you can go to together.')}</p>
-              )}
-              <p>
-                {t('mmmMe.hypeLink.bodyTracks', 'Share any show with this link. Every ticket it helps sell is recorded as your referral; a HYPE link earns no share of the ticket. Sharing needs no role and no signup.')}
+          <span className="sr-only" role="status">{copied ? t('mmmMe.hypeLink.copied', 'Copied') : ''}</span>
+          {copied && <p aria-hidden="true" className="mmm-hype-link-meta">{t('mmmMe.hypeLink.copied', 'Copied')}</p>}
+          <div id="mmm-hype-link-details" hidden={!hypeDetails} className="mmm-hype-link-body">
+            <p>{t('mmmMe.hypeLink.fanBody', 'Invite friends to iHYPE. Eligible signups can earn you HYPE and eligible ticket referrals are credited to you, with no cash payout.')}</p>
+            <p>{t('mmmMe.hypeLink.bodyTracks', 'New visitors go to sign-up; members go to the map. Referral attribution can last up to 30 days in the same browser and may be replaced by another referral. HYPE awards have daily limits. This is not a playlist or a show-specific link.')}</p>
+            <p dir="ltr" className="mmm-link-value">{`https://${data.hypeLink.url}`}</p>
+            <button className="mmm-btn-ghost mmm-hype-copy" type="button" onClick={() => void copy()}>{t('mmmMe.hypeLink.copy', 'Copy')}</button>
+            {(Boolean(data.hypeLink.tickets) || Boolean(data.hypeLink.earnedCents)) && (
+              <p className="mmm-hype-link-meta">
+                {data.hypeLink.tickets ? (data.hypeLink.tickets === 1 ? t('mmmMe.hypeLink.oneTicket', '1 ticket') : t('mmmMe.hypeLink.nTickets', '{n} tickets').replace('{n}', String(data.hypeLink.tickets))) : null}
+                {data.hypeLink.tickets && data.hypeLink.earnedCents ? ' · ' : null}
+                {data.hypeLink.earnedCents ? t('mmmMe.hypeLink.pastEarned', '${amount} earned under the old split').replace('{amount}', (data.hypeLink.earnedCents / 100).toFixed(0)) : null}
               </p>
-            </div>
-          </details>
-        </div>
+            )}
+          </div>
+        </section>
       )}
 
       {activeId === 'profiles' && (
@@ -478,6 +393,14 @@ export function MmmMe({ data }: { data: MmmMeData }) {
         </>
       )}
 
+
+      {data.role === 'fan' && (
+        <Link className="mmm-card mmm-btn-ghost" href="/app/me/notifications" prefetch={false}
+          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 48, marginBottom: 16, gap: 8, whiteSpace: 'normal' }}>
+          <span>{t('notificationsList.title', 'Notifications')}</span>
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.9-6.2-3.3-6.2 3.3 1.2-6.9-5-4.9 6.9-1z"/></svg>
+        </Link>
+      )}
 
       {data.page && (
         <div className="mmm-card mmm-card-accent" style={{ padding: 15, marginBottom: 16 }}>
@@ -566,7 +489,7 @@ export function MmmMe({ data }: { data: MmmMeData }) {
       </div>
 
       <p className="mmm-me-note">
-        {t('mmmMe.promotingNoteTracks', 'Promoting is not a profile. Every account can share its HYPE Link, and every ticket sold through it is credited as its referral.')}
+        {t('mmmMe.promotingNoteTracks', 'Sharing is part of membership. Eligible ticket referrals are credited, not paid.')}
       </p>
       <AboutMeActivity data={data} />
       </section>

@@ -4,7 +4,6 @@ import { mmmMeBackTarget, mmmMeRouteTrail } from '@/lib/mmm-me-back';
 describe('MMM Me subpage backstop', () => {
   it('adds a Me return path to nested tools that do not own one', () => {
     for (const path of [
-      '/app/me/profiles',
       '/app/me/advertising/new',
       '/app/me/booking',
       '/app/me/events/new',
@@ -26,6 +25,7 @@ describe('MMM Me subpage backstop', () => {
   it('does not duplicate a route-specific back control', () => {
     for (const path of [
       '/app/me',
+      '/app/me/profiles', // One creator rail plus the persistent Me header.
       '/app/me/settings',
       '/app/me/accessibility',
       '/app/me/advertising',

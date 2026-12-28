@@ -32,8 +32,8 @@ export function SiteStarterLayouts({ profileType, site, disabled, onApply }: {
   const previewOrder = sectionOrder.filter(id => sections[id]);
   const action = siteSectionLabels[layout.primaryAction as SiteSectionId];
 
-  return <details className="ih-builder-editor">
-    <summary>{t('siteStarter.title', 'Starter layouts')}</summary>
+  return <section className="ih-builder-editor">
+    <h2>{t('siteStarter.title', 'Starter layouts')}</h2>
     <label className="ih-builder-background">
       {t('siteStarter.choose', 'Choose a layout')}
       <select value={index} disabled={disabled} onChange={event => setIndex(Number(event.currentTarget.value))}>
@@ -45,5 +45,5 @@ export function SiteStarterLayouts({ profileType, site, disabled, onApply }: {
     <button type="button" disabled={disabled} onClick={() => onApply({
       ...site, sectionOrder, sections, heroLayout: layout.heroLayout, primaryAction: layout.primaryAction,
     })}>{t('siteStarter.apply', 'Apply to draft')}</button>
-  </details>;
+  </section>;
 }

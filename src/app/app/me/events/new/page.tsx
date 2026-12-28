@@ -1,10 +1,12 @@
 'use client';
 
 import type { Locale } from '@/lib/i18n/locales';
-import { formatUsd } from '@/lib/format-locale';
+import { wallClockCandidates } from '@/lib/zoned-time';
+import { formatDoorTime, isValidTimeZone, formatUsd } from '@/lib/format-locale';
 import type { CSSProperties } from 'react';
-import { useState, useEffect, useMemo, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import { useState, useEffect, useId, useLayoutEffect, useMemo, useRef } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { useSession } from 'next-auth/react';
 import Link from 'next/link';
 import { useI18n } from '@/components/I18nProvider';
 import { useFormDraft } from '@/lib/use-form-draft';
@@ -38,82 +40,112 @@ function ProfilePicker({
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<ProfileHit[]>([]);
   const [open, setOpen] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [status, setStatus] = useState<'idle'|'loading'|'done'|'error'>('idle');
+  const [active, setActive] = useState(-1);
+  const profileType = types[0];
+  const rootId = useId();
+  const inputId = `${rootId}-input`;
+  const listId = `${rootId}-results`;
   const containerRef = useRef<HTMLDivElement>(null);
-  const inputId = `profile-picker-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+  const inputRef = useRef<HTMLInputElement>(null);
+  const removeRef = useRef<HTMLButtonElement>(null);
+  const focusNext = useRef<'input'|'remove'|null>(null);
+  const showResults = open && results.length > 0;
+
+  useLayoutEffect(() => {
+    if (focusNext.current === 'input' && !value) inputRef.current?.focus();
+    else if (focusNext.current === 'remove' && value) removeRef.current?.focus();
+    focusNext.current = null;
+  }, [value]);
 
   useEffect(() => {
-    if (query.length < 2) { setResults([]); return; }
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(async () => {
+    const term = query.trim();
+    setResults([]); setActive(-1);
+    if (term.length < 2 || value) { setStatus('idle'); return; }
+    setStatus('loading');
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
-        if (!res.ok) return;
-        const data = await res.json() as { results?: Array<{ id: string; name: string; slug: string; type: string }> };
-        const filtered = (data.results ?? []).filter(p => types.includes(p.type.toUpperCase()))
-          .map(p => ({ id: p.id, name: p.name, slug: p.slug, type: p.type }));
-        setResults(filtered.slice(0, 6));
-        setOpen(true);
-      } catch { /* ignore */ }
+        const params = new URLSearchParams({ q: term, type: profileType });
+        const res = await fetch(`/api/shows/profile-picker?${params}`, { signal: controller.signal, cache: 'no-store' });
+        if (!res.ok) throw new Error('profile lookup');
+        const data = await res.json() as { results?: ProfileHit[] };
+        if (!controller.signal.aborted) { setResults(data.results ?? []); setStatus('done'); }
+      } catch {
+        if (!controller.signal.aborted) setStatus('error');
+      }
     }, 280);
-  }, [query, types]);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [query, profileType, value]);
 
   useEffect(() => {
-    function handleClick(e: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) setOpen(false);
+    function handleClick(e: PointerEvent) {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) { setOpen(false); setActive(-1); }
     }
-    document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
+    document.addEventListener('pointerdown', handleClick);
+    return () => document.removeEventListener('pointerdown', handleClick);
   }, []);
+
+  function select(p: ProfileHit) {
+    focusNext.current = 'remove';
+    onChange(p); setQuery(''); setOpen(false); setActive(-1);
+  }
 
   if (value) {
     return (
       <div className="field">
-        <label>{label}</label>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: 'rgba(var(--accent-rgb),.07)', border: '1px solid rgba(var(--accent-rgb),.2)', borderRadius: 10 }}>
-          <div style={{ flex: 1 }}>
-            <div style={{ fontSize: '0.9375rem', fontWeight: 600, color: 'var(--ink)' }}>{value.name}</div>
-            <div style={{ fontSize: '0.9375rem', color: 'var(--ink-a65)', fontFamily: 'var(--font-mono)' }}>{value.type}</div>
-          </div>
-          <button onClick={() => onChange(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-a65)', fontSize: '1.125rem', lineHeight: 1, padding: '0 4px' }} type="button">×</button>
+        <div id={`${rootId}-selected-label`}>{label}</div>
+        <div className="event-profile-selection" role="group" aria-labelledby={`${rootId}-selected-label`}>
+          <div className="event-profile-selection-name">{value.name}</div>
+          <button ref={removeRef} className="mmm-btn-ghost event-profile-remove" aria-label={t('eventsNewPage.removeSelectedProfile', 'Remove {name}').replace('{name}',value.name)} onClick={() => { focusNext.current = 'input'; onChange(null); }} type="button">×</button>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="field" ref={containerRef} style={{ position: 'relative' }}>
+    <div className="field" ref={containerRef} onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node|null)) { setOpen(false); setActive(-1); }
+    }}>
       <label htmlFor={inputId}>{label}</label>
       <input
         id={inputId}
+        ref={inputRef}
         value={query}
-        onChange={e => setQuery(e.target.value)}
-        onFocus={() => results.length > 0 && setOpen(true)}
+        maxLength={100}
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={showResults}
+        aria-controls={listId}
+        aria-activedescendant={showResults && active >= 0 ? `${listId}-${active}` : undefined}
+        onChange={e => { setQuery(e.target.value); setResults([]); setOpen(true); }}
+        onFocus={() => setOpen(true)}
+        onKeyDown={event => {
+          if (event.key === 'Escape') { setOpen(false); setActive(-1); event.stopPropagation(); return; }
+          if (results.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+            event.preventDefault(); setOpen(true);
+            setActive(index => event.key === 'ArrowDown' ? (index+1)%results.length : (index <= 0 ? results.length-1 : index-1));
+          } else if (event.key === 'Enter' && showResults && active >= 0) {
+            event.preventDefault(); select(results[active]);
+          }
+        }}
         placeholder={`${t('eventsNewPage.searchPlaceholderPrefix', 'Search')} ${label.toLowerCase()}…`}
       />
-      {open && results.length > 0 && (
-        <div style={{
-          position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 50, marginTop: -10,
-          background: 'var(--bg-3)', border: '1px solid var(--hair-100)', borderRadius: 8,
-          overflow: 'hidden', boxShadow: '0 8px 24px rgba(0,0,0,.5)',
-        }}>
-          {results.map(p => (
-            <button
-              key={p.id}
-              onClick={() => { onChange(p); setQuery(''); setOpen(false); }}
-              style={{
-                display: 'block', width: '100%', padding: '10px 14px', background: 'none',
-                border: 'none', cursor: 'pointer', textAlign: 'left',
-                borderBottom: '1px solid var(--hair-50)',
-              }}
-              type="button"
-            >
-              <div style={{ fontSize: '0.9375rem', color: 'var(--ink)', fontWeight: 600 }}>{p.name}</div>
-              <div style={{ fontSize: '0.9375rem', color: 'var(--ink-a65)', fontFamily: 'var(--font-mono)' }}>{p.type}</div>
-            </button>
-          ))}
-        </div>
-      )}
+      <div role="status" aria-live="polite">
+        {open && status === 'loading' && t('eventsNewPage.profileSearching', 'Searching…')}
+        {open && status === 'done' && results.length === 0 && t('eventsNewPage.profileNoMatches', 'No matching profiles.')}
+        {open && status === 'error' && t('mmmSearch.unavailable', 'Search is unavailable right now.')}
+      </div>
+      <div id={listId} role="listbox" aria-label={label} hidden={!showResults} className="event-profile-results">
+        {results.map((p,index) => (
+          <button id={`${listId}-${index}`} key={p.id}
+            onMouseDown={event=>event.preventDefault()} onClick={() => select(p)}
+            role="option" aria-selected={index===active} tabIndex={-1}
+            className="event-profile-option" type="button">
+            {p.name}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -121,6 +153,61 @@ function ProfilePicker({
 const wrapStyle: CSSProperties = { width: '100%', maxWidth: 520, margin: '0 auto' };
 
 export default function EventsNewPage() {
+  const { data, status } = useSession();
+  const params = useSearchParams();
+  const account = status === 'authenticated' ? data?.user?.id : undefined;
+  const venueId = params.get('venue') ?? '';
+  const artistId = params.get('artist') ?? '';
+  return account ? <EventDraftEntry key={`${account}:${venueId}:${artistId}`} account={account} venueId={venueId} artistId={artistId} /> : null;
+}
+
+type DraftIdentity = { title?: string; venueProfile?: ProfileHit | null; headliner?: ProfileHit | null };
+function readDraftIdentity(key: string): DraftIdentity | null {
+  try { return JSON.parse(window.localStorage.getItem(key) ?? 'null'); }
+  catch { return null; }
+}
+
+function EventDraftEntry({ account, venueId, artistId }: { account: string; venueId: string; artistId: string }) {
+  const { t } = useI18n();
+  const [profiles, setProfiles] = useState<ProfileHit[] | null>(null);
+  const [choice, setChoice] = useState<'existing' | 'selected' | null>(null);
+  const mainKey = `ihype-draft-event:${account}`;
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/pages/home', { cache: 'no-store', signal: controller.signal })
+      .then(response => response.ok ? response.json() : null)
+      .then((result: { myProfiles?: ProfileHit[] } | null) => { if (!controller.signal.aborted) setProfiles(result?.myProfiles ?? []); })
+      .catch(() => { if (!controller.signal.aborted) setProfiles([]); });
+    return () => controller.abort();
+  }, []);
+  if (!profiles) return <p role="status">{t('mmmMusic.loading', 'Loading…')}</p>;
+  const venue = profiles.find(profile => profile.id === venueId && profile.type === 'VENUE');
+  const artist = profiles.find(profile => profile.id === artistId && profile.type === 'ARTIST');
+  const existing = readDraftIdentity(mainKey);
+  const conflict = (venue && existing?.venueProfile?.id && existing.venueProfile.id !== venue.id ? venue : null)
+    ?? (artist && existing?.headliner?.id && existing.headliner.id !== artist.id ? artist : null);
+  // Keep the primary event draft and the explicitly targeted alternate slot
+  // independent. Cross-role links still fill an empty counterpart in the
+  // primary draft. Never write either slot until an explicit choice is made.
+  const directTarget = conflict ?? venue ?? artist;
+  const targeted = directTarget ? `${mainKey}:profile:${directTarget.id}` : mainKey;
+  const alternate = targeted !== mainKey ? readDraftIdentity(targeted) : null;
+  if (conflict && !choice) {
+    return <section className="event-draft-choice" style={wrapStyle}>
+      <h1>{t('eventsNewPage.chooseDraft', 'Choose your event draft')}</h1>
+      <p>{t('eventsNewPage.keepDraft', 'Your unfinished event is saved on this device. Open it or work on a separate event for {name}.').replace('{name}', conflict.name)}</p>
+      {existing?.title && <strong>{existing.title}</strong>}
+      <button type="button" className="mmm-btn-primary" onClick={() => setChoice('existing')}>{t('eventsNewPage.resumeExisting', 'Resume existing draft')}</button>
+      <button type="button" className="mmm-btn-primary" onClick={() => setChoice('selected')}>{(alternate ? t('eventsNewPage.resumeSelected', 'Resume draft for {name}') : t('eventsNewPage.startSelected', 'New draft for {name}')).replace('{name}', conflict.name)}</button>
+      <Link href="/app/me/profiles">{t('eventsNewPage.backCta', 'Back')}</Link>
+    </section>;
+  }
+  const useAlternate = Boolean(conflict ? choice === 'selected' : alternate);
+  const draftKey = useAlternate ? targeted : mainKey;
+  return <EventForm key={draftKey} draftKey={draftKey} myProfiles={profiles} ownedVenue={conflict?.type === 'VENUE' && !useAlternate ? undefined : venue} ownedArtist={conflict?.type === 'ARTIST' && !useAlternate ? undefined : artist} />;
+}
+
+function EventForm({ draftKey, myProfiles, ownedVenue, ownedArtist }: { draftKey: string; myProfiles: ProfileHit[]; ownedVenue?: ProfileHit; ownedArtist?: ProfileHit }) {
   const { locale, t } = useI18n();
   const router = useRouter();
   const [step, setStep] = useState<Step>(0);
@@ -129,6 +216,10 @@ export default function EventsNewPage() {
   const [title, setTitle] = useState('');
   const [date, setDate] = useState('');
   const [time, setTime] = useState('');
+  const [zone, setZone] = useState('');
+  const [zoneConfirmed, setZoneConfirmed] = useState(false);
+  const [overlap, setOverlap] = useState('');
+  useEffect(() => { setZone(prev => prev || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'); }, []);
   const [venueProfile, setVenueProfile] = useState<ProfileHit | null>(null);
   const [headliner, setHeadliner] = useState<ProfileHit | null>(null);
 
@@ -145,25 +236,24 @@ export default function EventsNewPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [publishedSlug, setPublishedSlug] = useState<string | null>(null);
-  /* What the member owns, so the form can tell a venue scheduling its own night
-     apart from an act asking for one. Loaded once; an empty list simply means
-     every venue is someone else's, which is the safe reading. */
-  const [myProfiles, setMyProfiles] = useState<ProfileHit[]>([]);
   const [savedAsDraft, setSavedAsDraft] = useState(false);
 
   const draft = useMemo(() => ({
-    step, title, date, time, venueProfile, headliner, price, capacity,
+    step, title, date, time, zone, zoneConfirmed, overlap, venueProfile, headliner, price, capacity,
     ticketType, description, ageRequirement, notes,
-  }), [ageRequirement, capacity, date, description, headliner, notes, price, step, ticketType, time, title, venueProfile]);
+  }), [ageRequirement, capacity, date, description, headliner, notes, price, step, ticketType, time, title, venueProfile, zone, zoneConfirmed, overlap]);
   const draftDirty = Boolean(title.trim() || date || venueProfile || headliner || description.trim() || notes.trim() || step > 0);
   const clearDraft = useFormDraft({
     dirty: draftDirty && !publishedSlug,
-    key: 'ihype-draft-event',
+    key: draftKey,
     onRestore: (saved: typeof draft) => {
-      setStep(saved.step >= 0 && saved.step <= 3 ? saved.step : 0);
+      setStep(saved.zoneConfirmed && saved.step >= 0 && saved.step <= 3 ? saved.step : 0);
       setTitle(saved.title ?? '');
       setDate(saved.date ?? '');
       setTime(saved.time ?? '');
+      if (saved.zone) setZone(saved.zone);
+      setZoneConfirmed(saved.zoneConfirmed ?? false);
+      setOverlap(saved.overlap ?? '');
       setVenueProfile(saved.venueProfile ?? null);
       setHeadliner(saved.headliner ?? null);
       setPrice(saved.price ?? '18');
@@ -189,23 +279,15 @@ export default function EventsNewPage() {
   const feePerTicketCents = priceCents > 0 ? stripeCutOf(priceCents) : 0;
   const feeGross = (feePerTicketCents * cap) / 100;
 
-  const s0Valid = Boolean(title.trim() && date && venueProfile);
+  const validZone = isValidTimeZone(zone);
+  const candidates = useMemo(() => date && time && validZone ? wallClockCandidates(`${date}T${time}`, zone) : [], [date,time,zone,validZone]);
+  const selectedTime = candidates.length === 1 ? candidates[0] : candidates.find(candidate => candidate.toISOString() === overlap);
+  const s0Valid = Boolean(title.trim() && date && venueProfile && zoneConfirmed && selectedTime);
 
   useEffect(() => {
-    const venueId = new URLSearchParams(window.location.search).get('venue');
-    let cancelled = false;
-    fetch('/api/pages/home')
-      .then((response) => response.ok ? response.json() : null)
-      .then((data: { myProfiles?: ProfileHit[] } | null) => {
-        if (cancelled) return;
-        setMyProfiles(data?.myProfiles ?? []);
-        if (!venueId) return;
-        const ownedVenue = data?.myProfiles?.find((profile) => profile.id === venueId && profile.type === 'VENUE');
-        if (ownedVenue) setVenueProfile(ownedVenue);
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, []);
+    if (ownedVenue) setVenueProfile(current => current ?? ownedVenue);
+    if (ownedArtist) setHeadliner(current => current ?? ownedArtist);
+  }, [ownedArtist, ownedVenue]);
 
   /* Who may actually schedule this date. `POST /api/shows` lets the venue's
      owner publish, and lets anyone who owns the act save an unticketed DRAFT
@@ -234,7 +316,7 @@ export default function EventsNewPage() {
     setSubmitting(true);
     setError(null);
     try {
-      const datetime = date ? `${date}T${time || '21:00'}` : undefined;
+      if (!selectedTime || !zoneConfirmed) { setStep(0); return; }
       const publishing = mode === 'publish';
       // A request to someone else's venue is a private, unticketed draft — the
       // only shape the route accepts from anyone but the venue's owner.
@@ -246,13 +328,9 @@ export default function EventsNewPage() {
           title: title.trim() || 'Untitled Event',
           description: description.trim() || undefined,
           status: publishing ? 'SCHEDULED' : 'DRAFT',
-          startsAt: datetime ? new Date(datetime).toISOString() : new Date(Date.now() + 7 * 86400000).toISOString(),
-          /* The organiser typed a wall-clock time, and this browser is the only
-             place in the product that knows which clock it was. Without it the
-             instant above renders in whatever zone the reader's runtime is set
-             to — UTC on the Worker — so the page that sells the ticket named
-             the wrong night. See `formatDoorTime()`. */
-          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || undefined,
+          startsAt: selectedTime.toISOString(),
+          timeZone: zone,
+          wallClock: `${date}T${time}`,
           isTicketed: ticketed,
           ticketPriceCents: Math.round(priceDollars * 100),
           ticketCapacity: cap || undefined,
@@ -322,15 +400,24 @@ export default function EventsNewPage() {
             <div className="grid2">
               <div className="field">
                 <label htmlFor="event-date">{t('eventsNewPage.dateLabel', 'Date')}</label>
-                <input id="event-date" onChange={(e) => setDate(e.target.value)} type="date" value={date} />
+                <input id="event-date" onChange={(e) => { setDate(e.target.value); setOverlap(''); }} type="date" value={date} />
               </div>
               <div className="field">
                 <label htmlFor="event-time">{t('eventsNewPage.doorsTimeLabel', 'Doors time')}</label>
-                <input id="event-time" onChange={(e) => setTime(e.target.value)} type="time" value={time} />
+                <input id="event-time" onChange={(e) => { setTime(e.target.value); setOverlap(''); }} type="time" value={time} />
               </div>
             </div>
-            <ProfilePicker label={t('eventsNewPage.venueLabel', 'Venue')} onChange={setVenueProfile} types={['VENUE']} value={venueProfile} />
+            <ProfilePicker label={t('eventsNewPage.venueLabel', 'Venue')} onChange={value => { setVenueProfile(value); setZoneConfirmed(false); }} types={['VENUE']} value={venueProfile} />
             <ProfilePicker label={t('eventsNewPage.artistsLabel', 'Artist(s)')} onChange={setHeadliner} types={['ARTIST']} value={headliner} />
+            <div className="field">
+              <label htmlFor="event-zone">{t('eventsNewPage.venueClock', 'Venue time zone')}</label>
+              <input id="event-zone" value={zone} list="event-zones" onChange={e => { setZone(e.target.value); setZoneConfirmed(false); setOverlap(''); }} dir="ltr" autoComplete="off" />
+              <datalist id="event-zones">{(Intl.supportedValuesOf?.('timeZone') ?? ['America/New_York','America/Chicago','America/Denver','America/Los_Angeles','Europe/London','UTC']).map(value => <option key={value} value={value} />)}</datalist>
+              <label className="event-clock-choice"><input id="event-zone-confirmed" type="checkbox" checked={zoneConfirmed} disabled={!validZone} onChange={e => setZoneConfirmed(e.target.checked)} /> {t('eventsNewPage.confirmVenueClock', 'I confirm this is the venue’s time zone.')}</label>
+              {!validZone && zone && <p role="status">{t('eventsNewPage.invalidVenueClock', 'Enter a valid time zone, such as America/New_York.')}</p>}
+              {date && time && validZone && !candidates.length && <p role="status">{t('eventsNewPage.nonexistentClock', 'This local time does not exist. Choose a different time.')}</p>}
+              {candidates.length > 1 && <fieldset><legend>{t('eventsNewPage.ambiguousClock', 'This local time occurs twice. Choose which one.')}</legend>{candidates.map(candidate => <label className="event-clock-choice" key={candidate.toISOString()}><input type="radio" name="event-overlap" value={candidate.toISOString()} checked={overlap===candidate.toISOString()} onChange={e=>setOverlap(e.target.value)} /> {formatDoorTime(locale,candidate,zone,{hour:'numeric',minute:'2-digit'})} ({candidate.toISOString().slice(11,16)} UTC)</label>)}</fieldset>}
+            </div>
             <button className="btn-primary" disabled={!s0Valid} onClick={() => setStep(1)} type="button">{t('eventsNewPage.continueCta', 'Continue →')}</button>
           </>
         )}
@@ -459,7 +546,7 @@ export default function EventsNewPage() {
             <div className="card">
               <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: '1.1rem', marginBottom: 4 }}>{title || t('eventsNewPage.untitledEvent', 'Untitled Event')}</div>
               <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.9375rem', color: 'var(--ink-3)', marginBottom: 14 }}>
-                {date || t('eventsNewPage.tbd', 'TBD')} · {venueProfile?.name ?? t('eventsNewPage.tbd', 'TBD')} · ${priceDollars || 0} · {cap || 0} {t('eventsNewPage.capAbbrev', 'cap')}
+                {selectedTime ? formatDoorTime(locale, selectedTime, zone) : t('eventsNewPage.tbd', 'TBD')} · {venueProfile?.name ?? t('eventsNewPage.tbd', 'TBD')} · ${priceDollars || 0} · {cap || 0} {t('eventsNewPage.capAbbrev', 'cap')}
               </div>
               <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.9375rem', color: 'var(--ink-3)' }}>
                 {fmt$(gross, locale)} {t('eventsNewPage.sellOutToVenue', 'sell-out to the venue')} · {fmt$(feeGross, locale)} {t('eventsNewPage.stripeFeeWord', 'Stripe fee')} · $0 iHYPE
@@ -541,6 +628,11 @@ export default function EventsNewPage() {
                 {savedAsDraft
                   ? t('eventsNewPage.openLineupOffer', 'Send the lineup offer →')
                   : t('eventsNewPage.viewEventPage', 'View event page →')}
+              </Link>
+            )}
+            {publishedSlug && !savedAsDraft && ownsVenue && (
+              <Link className="btn-ghost" href={`/app/me/shows/${publishedSlug}/lineup`} style={{ display: 'block', textAlign: 'center', minHeight: 48 }}>
+                {t('eventsNewPage.openLineupOffer', 'Send the lineup offer →')}
               </Link>
             )}
             <Link className="btn-ghost" href="/app/music/discover" style={{ display: 'block', textAlign: 'center', textDecoration: 'none' }}>

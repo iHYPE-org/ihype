@@ -11,7 +11,7 @@ import { notFound } from 'next/navigation';
 import { HypeButton } from '@/components/HypeButton';
 import { ReferralClickTracker } from '@/components/ReferralClickTracker';
 import { ReportButton } from '@/components/ReportButton';
-import { ShareButton } from '@/components/ShareButton';
+import { PublicShareButton } from '@/components/PublicShareButton';
 import { ShowSequencePlayer } from '@/components/ShowSequencePlayer';
 import { createAdPlayToken, marketplaceAdIdFromClipId } from '@/lib/ad-play-token';
 import { TicketSaleCard } from '@/components/TicketSaleCard';
@@ -36,7 +36,7 @@ import { ShowTabs } from '@/components/ShowTabs';
 import { ShowComments } from '@/components/ShowComments';
 /* Shared with the shell copy of this page — see the module header for what had
    already drifted between the two. */
-import { canViewShow, isTicketingOpen } from '@/lib/show-detail';
+import { canViewShow, canPublicShareShow, isTicketingOpen } from '@/lib/show-detail';
 import { readAgreementReadiness } from '@/lib/split-agreement-data';
 import { orderActsShareCents } from '@/lib/artist-share';
 import { buildShowJsonLd } from '@/lib/show-jsonld';
@@ -76,7 +76,7 @@ export async function generateMetadata(
   const { slug } = await params;
   const show = await getShowPage(slug);
 
-  if (!show) return { title: 'Show' };
+  if (!show || !canPublicShareShow(show)) return { title: 'Show', robots: { index: false, follow: false } };
 
   const locale = await getLocale();
   const dateStr = show.startsAt
@@ -110,6 +110,7 @@ export async function generateMetadata(
   return {
     title,
     description,
+    alternates: { canonical: `/shows/${slug}` },
     openGraph: {
       type: 'website',
       siteName: 'iHYPE',
@@ -513,7 +514,7 @@ export default async function ShowDetailPage({
                 {t('showsSlugPage.downloadPoster', 'Download poster')}
               </a>
             )}{' '}
-            <ShareButton className="button small secondary" path={`/shows/${slug}`} title={show.title} />
+            {canPublicShareShow(show) && <PublicShareButton path={`/shows/${slug}`} title={show.title} />}
             {session?.user?.id ? (
               <ReportButton entityLabel="show" targetId={show.id} targetType="show" />
             ) : null}

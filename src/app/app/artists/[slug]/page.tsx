@@ -9,13 +9,15 @@ import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { HypeButton } from '@/components/HypeButton';
 import { MusicRecommendAction } from '@/components/MusicRecommendAction';
+import { PublicShareButton } from '@/components/PublicShareButton';
+import { publicSiteSharePath, publicTrackSharePaths } from '@/lib/public-share-targets';
 import { MmmLikeButton } from '@/components/mmm/MmmLikeButton';
 import { FollowButton } from '@/components/FollowButton';
 import { ReportButton } from '@/components/ReportButton';
 import { MmmMissing } from '@/components/mmm/MmmMissing';
 import { MmmPlayHere } from '@/components/mmm/MmmPlayHere';
 import { getDemoCreatorExclusion, isDemoUser, shouldHideDemoContent } from '@/lib/runtime-flags';
-import { upcomingShowWhere } from '@/lib/profile-detail';
+import { loadArtistTourCalendar, upcomingShowWhere } from '@/lib/profile-detail';
 import { ProfileQuickActions } from '@/components/profile/ProfileQuickActions';
 import { ProfileTabs } from '@/components/profile/ProfileTabs';
 import { ARTIST_TABS, resolveTab } from '@/lib/profile-tabs';
@@ -26,6 +28,7 @@ import { ProfileCounters, ProfileRow } from '@/components/profile/ProfileRow';
 import { formatShowClock, formatTicketPrice, showRowTrail, type RowTrail } from '@/lib/show-row';
 import { TrackUploadPanel } from '@/components/TrackUploadPanel';
 import { ReleasePlayButton } from '@/components/profile/ReleasePlayButton';
+import { ArtistRadioButton } from '@/components/profile/ArtistRadioButton';
 import { ArtistRequestForm } from '@/components/ArtistRequestForm';
 
 export const dynamic = 'force-dynamic';
@@ -83,6 +86,8 @@ export default async function MmmArtistPage({
       stateRegion: true,
       hypeCount: true,
       verificationStatus: true,
+      discoverable: true,
+      siteConfig: true,
       /* The fixed subnav's content. All existing columns — this is a
          presentation change, not a schema one. */
       tourContent: true,
@@ -106,6 +111,7 @@ export default async function MmmArtistPage({
   const priceLabel = (value: string | null) => (value ? ticketPriceLabel(t, value) : null);
 
   const activeTab = resolveTab(ARTIST_TABS, requestedTab);
+  const siteSharePath = publicSiteSharePath(profile);
   const isOwner = profile.ownerId === session.user.id;
 
   const now = new Date();
@@ -115,7 +121,7 @@ export default async function MmmArtistPage({
      artist's "tonight" is still today at 3am UTC and dropping the gig while
      the band is on stage would be the wrong kind of precise. */
   const calendarFloor = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - 12 * 3_600_000);
-  const [userHype, upcomingRead, releasesRead, calendarRead, albumsRead, listeners, similarArtists] = await Promise.all([
+  const [userHype, upcomingRead, releasesRead, calendarRead, albumsRead, listeners, similarArtists, trackSharePaths] = await Promise.all([
     /* The four list reads go through `readList()` so a FAILED read reaches
        the render as `null` rather than as an empty array — the panels below
        must not tell a fan the artist has published nothing when the query
@@ -201,7 +207,7 @@ export default async function MmmArtistPage({
        schema has always said venues see on the public page and which, until
        this query, nothing rendered. Both are what the editor's hint promises
        will appear here. */
-    readList(
+    loadArtistTourCalendar(activeTab, () => readList(
       db.availabilityDate
       .findMany({
         where: { profileId: profile.id, date: { gte: calendarFloor } },
@@ -209,7 +215,7 @@ export default async function MmmArtistPage({
         take: 24,
         select: { id: true, date: true, note: true, kind: true },
       })
-    ),
+    )),
     /* The artist's album folders (2026-09-02). Tracks are grouped under them
        on the Albums tab; tracks in no folder list as singles below. A track's
        own cover wins; the album's fills in where a track has none. */
@@ -246,6 +252,8 @@ export default async function MmmArtistPage({
       ? getSimilarArtists(profile.slug, 6, { name: profile.name, genres: profile.genres, bio: profile.bio })
         .catch((): SimilarArtist[] => [])
       : Promise.resolve([] as SimilarArtist[]),
+    // The public share-path lookup is independent of the other pane reads.
+    activeTab === 'albums' && siteSharePath ? publicTrackSharePaths(profile) : Promise.resolve(new Map<string, string>()),
   ]);
   const upcoming = upcomingRead ?? [];
   const releases = releasesRead ?? [];
@@ -299,8 +307,6 @@ export default async function MmmArtistPage({
          would delete four panels' worth of content */
   return (
     <div className="mmm-show mmm-public-profile" data-profile-type="artist">
-      <Link className="mmm-show-back" href="/app/music/charts">← {t('artistPane.backMusic', 'Music')}</Link>
-
       <div className="mmm-profile-card" data-hero={profile.heroImage ? 'true' : 'false'}>
         <div className="mmm-profile-band">
           {/* The artist's own cover art still wins when they have uploaded one —
@@ -325,12 +331,10 @@ export default async function MmmArtistPage({
               <span className="mmm-show-eyebrow">
                 {profile.verificationStatus === 'VERIFIED' ? t('artistPane.eyebrowVerified', 'ARTIST · VERIFIED') : t('artistPane.eyebrow', 'ARTIST')}
               </span>
+              <h1 className="mmm-show-title">{profile.name}</h1>
+              {sub && <div className="mmm-profile-sub">{sub}</div>}
             </div>
-          </div>
-
-          <div>
-            <h1 className="mmm-show-title">{profile.name}</h1>
-            {sub && <div className="mmm-profile-sub">{sub}</div>}
+            <Link className="mmm-profile-return" href="/app/music/charts" title={t('artistPane.backMusic', 'Music')} aria-label={`← ${t('artistPane.backMusic', 'Music')}`}><span aria-hidden="true">←</span></Link>
           </div>
 
 
@@ -348,6 +352,7 @@ export default async function MmmArtistPage({
               targetType="profile"
             />
             <FollowButton profileId={profile.id} />
+            <PublicShareButton path={siteSharePath} title={profile.name} />
             {/* The third act: remember this artist. One like per account,
                 held until unliked — /api/likes holds the rule. */}
             <MmmLikeButton name={profile.name} targetId={profile.id} targetType="ARTIST" />
@@ -362,6 +367,7 @@ export default async function MmmArtistPage({
             ownerActions={isOwner ? { editHref: `/app/me/profiles?profile=${profile.id}`, editLabel: t('pagesHome.editPage', 'Edit page'), analyticsHref: `/app/me/artists/${profile.slug}/analytics`, analyticsLabel: t('pageRoleModules.analyticsTitle', 'Analytics') } : undefined}
           >
             {firstPlayable && <ReleasePlayButton label={firstPlayable.title} rows={playableRows} track={firstPlayable} variant="hero" />}
+            {firstPlayable && profile.discoverable && profile.verificationStatus === 'VERIFIED' && <ArtistRadioButton slug={profile.slug} />}
           </ProfileQuickActions>
 
           {(profile.headline || profile.bio) && (
@@ -427,7 +433,7 @@ export default async function MmmArtistPage({
                   : <span aria-hidden="true" className="profile-release-art" />}
                 <span className="profile-release-body">
                   <span className="profile-release-title">{album.title}</span>
-                  <MusicRecommendAction kind="album" id={album.id} title={album.title} sharePath={`/app/artists/${profile.slug}?tab=albums`} />
+                  <MusicRecommendAction kind="album" id={album.id} title={album.title} sharePath={null} />
                   <span className="profile-release-meta">
                     {[
                       album.releasedOn ? album.releasedOn.getUTCFullYear() : null,
@@ -456,7 +462,7 @@ export default async function MmmArtistPage({
                       </span>
                     </Link>
                     <ReleasePlayButton label={release.title} rows={playableRows} track={playableById.get(release.hexId)!} />
-                    <MusicRecommendAction kind="track" id={release.id} title={release.title} sharePath={`/app/tracks/${release.hexId}`} />
+                    <MusicRecommendAction kind="track" id={release.id} title={release.title} sharePath={trackSharePaths.get(release.hexId) ?? null} />
                   </li>
                 ))}
               </ul>
@@ -491,7 +497,7 @@ export default async function MmmArtistPage({
                       </span>
                     </Link>
                     <ReleasePlayButton label={release.title} rows={playableRows} track={playableById.get(release.hexId)!} />
-                    <MusicRecommendAction kind="track" id={release.id} title={release.title} sharePath={`/app/tracks/${release.hexId}`} />
+                    <MusicRecommendAction kind="track" id={release.id} title={release.title} sharePath={trackSharePaths.get(release.hexId) ?? null} />
                   </li>
                 ))}
               </ul>

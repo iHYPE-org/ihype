@@ -1,0 +1,31 @@
+.public-share-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+.public-share-button {
+  display: inline-grid;
+  place-items: center;
+  /* A real 393px scratch browser measured 43.99997px with the 44px
+     declaration. Give the icon the same 48px floor as adjacent actions. */
+  min-width: 48px;
+  min-height: 48px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg2);
+  color: var(--ink);
+  cursor: pointer;
+}
+.public-share-button:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+.public-share-copy {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 48px;
+}

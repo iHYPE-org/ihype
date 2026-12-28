@@ -90,6 +90,12 @@ export const siteConfigSchema = z.object({
   moduleBackgrounds: z.partialRecord(z.enum(siteSectionIds), z.enum(siteBackgrounds)).default({}),
   backgroundImages: z.partialRecord(z.enum(siteGraphicTargets), siteGraphicFile).default({}),
   backgroundFrames: z.partialRecord(z.enum(siteGraphicTargets), siteFrameSchema).default({}),
+  sectionGeometry: z.partialRecord(z.enum(siteSectionIds), z.object({
+    x: z.number().int().min(0).max(40),
+    width: z.number().int().min(60).max(100),
+    height: z.number().int().min(96).max(640),
+    gap: z.number().int().min(0).max(160),
+  }).strict().refine(rect => rect.x + rect.width <= 100)).default({}),
   sectionOrder: z.array(z.enum(siteSectionIds)).max(siteSectionIds.length)
     .refine((ids) => new Set(ids).size === ids.length).default([...siteSectionIds]),
   links: z.array(siteLinkSchema).max(MAX_SITE_LINKS).default([]),
@@ -141,6 +147,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   moduleBackgrounds: {},
   backgroundImages: {},
   backgroundFrames: {},
+  sectionGeometry: {},
   sectionOrder: [...siteSectionIds],
   links: [],
   sections: {
@@ -188,10 +195,33 @@ export function newProfileSite(type?: string): SiteConfig {
   };
 }
 
-export function readSiteWorkspace(raw: unknown, type?: string) {
+/** Only the first unsaved workspace receives an automatic composition.
+ * Never regenerate an existing draft/live config or copy private contact fields. */
+export function automaticProfileSite(profile: { type: string; heroImage?: string | null; links?: string | null }): SiteConfig {
+  const venue = profile.type === 'VENUE';
+  const layout = newProfileSite(profile.type);
+  const leading: SiteSectionId[] = venue
+    ? ['shows', 'venueSpecs', 'about', 'links', 'videos', 'merch']
+    : ['release', 'shows', 'music', 'about', 'links', 'videos', 'merch'];
+  const links = [...new Set((profile.links ?? '').split(/\r?\n/).map(line => line.trim()))]
+    .filter(url => url.length <= 2048 && isSafeSiteUrl(url))
+    .slice(0, MAX_SITE_LINKS)
+    .map(url => ({ label: new URL(url).hostname.replace(/^www\./, '').slice(0, 80), url }));
+  return {
+    ...layout,
+    heroLayout: profile.heroImage ? 'banner' : 'compact',
+    spacing: 'compact',
+    sectionOrder: [...new Set([...leading, ...siteSectionIds])],
+    moduleLayouts: { ...layout.moduleLayouts, shows: 'cards' },
+    sections: { ...layout.sections, venueSpecs: venue, contact: false, merch: true },
+    links,
+  };
+}
+
+export function readSiteWorkspace(raw: unknown, type?: string, profile?: { type: string; heroImage?: string | null; links?: string | null }) {
   const result = storedSiteSchema.safeParse(raw);
   if (!result.success) {
-    const live = newProfileSite(type);
+    const live = raw == null && profile ? automaticProfileSite(profile) : newProfileSite(type);
     return { live, draft: live, revision: null, hasPublished: false, previousLive: undefined, draftHistory: [], draftSavedAt: undefined };
   }
   const { draft, revision, hasPublished, previousLive, draftHistory, draftSavedAt, ...live } = result.data;
@@ -214,8 +244,12 @@ export function publishSiteSection(live: SiteConfig, draft: SiteConfig, section:
     backgroundImages: { ...live.backgroundImages },
     backgroundFrames: { ...live.backgroundFrames },
     moduleLayouts: { ...live.moduleLayouts },
+    sectionGeometry: { ...live.sectionGeometry },
     featureSchedules: { ...live.featureSchedules },
   };
+  delete next.sectionGeometry[section];
+  const geometry = draft.sectionGeometry[section];
+  if (geometry) next.sectionGeometry[section] = geometry;
   for (const key of ['moduleBackgrounds', 'backgroundImages', 'backgroundFrames'] as const) {
     delete next[key][section];
     const value = draft[key][section];

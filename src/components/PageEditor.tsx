@@ -19,6 +19,7 @@ import { MUSIC_GENRES } from '@/lib/genres';
 import { useI18n } from '@/components/I18nProvider';
 import { LoudnessMeasureButton } from '@/components/LoudnessMeasureButton';
 import { TrackUploadPanel } from '@/components/TrackUploadPanel';
+import { CreatorReadiness } from '@/components/CreatorReadiness';
 import './profile-editor-canvas.css';
 import { editorSectionLabel, statBoardHint, statBoardLabel, statOptionLabel } from '@/lib/i18n-enum-labels';
 
@@ -252,7 +253,7 @@ function ImageField({ label, value, onUpload, uploading, onRemove }: { label: st
  * long form since the full field set is large; role-specific fields
  * (tour dates vs. venue hours) only show for the relevant profile type.
  */
-export function PageEditor({ profileId, initialSection, onDirtyChange }: { profileId: string; initialSection?: string; onDirtyChange?: (dirty: boolean) => void }) {
+export function PageEditor({ profileId, initialSection, onDirtyChange, workspace, onWorkspaceChange }: { profileId: string; initialSection?: string; onDirtyChange?: (dirty: boolean) => void; workspace?: string; onWorkspaceChange?: (workspace: string) => void }) {
   const { locale, t } = useI18n();
   const [data, setData] = useState<EditorProfile | null>(null);
   /* The editor's own profile read FAILED. `data === null` used to be the only
@@ -269,6 +270,7 @@ export function PageEditor({ profileId, initialSection, onDirtyChange }: { profi
     : 'about';
   const [section, setSection] = useState<SectionId>(resolvedInitialSection);
   const canvasRef = useRef<HTMLDivElement>(null);
+  const pendingPanel = useRef<SectionId | null>(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const editVersion = useRef(0);
@@ -633,6 +635,17 @@ export function PageEditor({ profileId, initialSection, onDirtyChange }: { profi
      `/api/page-builder/import-website` are deleted with them; the profile is
      a fixed per-type schema filled in by hand. */
 
+  useEffect(() => {
+    const id = pendingPanel.current;
+    if (!id) return;
+    const panel = canvasRef.current?.querySelector<HTMLDetailsElement>(`[data-editor-panel="${id}"]`);
+    if (!panel) return;
+    pendingPanel.current = null;
+    panel.open = true;
+    panel.querySelector('summary')?.focus({ preventScroll: true });
+    panel.scrollIntoView({ block: 'start', behavior: 'auto' });
+  }, [workspace]);
+
   if (!data) {
     return (
       <div role={editorLoadFailed ? 'status' : undefined} style={{ textAlign: 'center', padding: '48px 0', color: 'var(--ink-a65)' }}>
@@ -652,14 +665,29 @@ export function PageEditor({ profileId, initialSection, onDirtyChange }: { profi
      longer overlap: a venue has no Media and an artist has no Contact, so
      ?editor=media on a venue used to be reachable and blank. */
   const visibleSections = sectionsForType(data.type);
-  const activeSection: SectionId = visibleSections.some((item) => item.id === section)
-    ? section
-    : visibleSections[0].id;
+  const activeSection: SectionId = workspace === 'about' ? isVenue && section === 'contact' ? 'contact' : 'about'
+    : workspace === 'media' ? isVenue || section === 'appearance' ? 'appearance' : 'media'
+    : workspace === 'stats' ? 'stats'
+    : workspace === 'tour' ? isVenue ? 'eventinfo' : 'about'
+    : workspace === 'presskit' ? 'presskit'
+    : visibleSections.some((item) => item.id === section) ? section : visibleSections[0].id;
+  const panelVisible = (id: SectionId) => !workspace || (workspace === 'about' && (id === 'about' || id === 'contact'))
+    || (workspace === 'media' && (id === 'media' || id === 'appearance'))
+    || (workspace === 'stats' && id === 'stats')
+    || (workspace === 'tour' && id === 'eventinfo')
+    || (workspace === 'presskit' && id === 'presskit');
 
+  const previewAvatar = isVenue ? data.logoImage || data.avatarImage : data.avatarImage || data.logoImage;
   const preset = getProfileDesignPreset(data.themePreset);
   const accentTone = getProfileAccentTone(data.themeAccentTone);
   const backdropTone = getProfileBackdropTone(data.themeBackdropTone);
   const openPanel = (id: SectionId) => {
+    if (workspace && !panelVisible(id)) {
+      pendingPanel.current = id;
+      onWorkspaceChange?.(id === 'appearance' || id === 'media' ? 'media' : id === 'eventinfo' ? 'tour' : id === 'stats' ? 'stats' : id === 'presskit' ? 'presskit' : 'about');
+      setSection(id);
+      return;
+    }
     const panel = canvasRef.current?.querySelector<HTMLDetailsElement>(`[data-editor-panel=\"${id}\"]`);
     if (!panel) return;
     panel.open = true;
@@ -667,139 +695,7 @@ export function PageEditor({ profileId, initialSection, onDirtyChange }: { profi
     panel.scrollIntoView({ block: 'start', behavior: 'auto' });
   };
 
-  return (
-    <div className="profile-editor-canvas" ref={canvasRef}>
-      <div className="profile-editor-savebar">
-        <div role="status" aria-live="polite">
-          {error || genresError ? <span className="profile-editor-error">{error || genresError}</span> : dirty
-            ? t('pageEditor.unsavedChanges', 'Unsaved changes')
-            : (savedAt || genresSavedAt) ? t('pageEditor.saved', 'Saved') : t('pagesHome.editingLabel', 'EDITING')}
-        </div>
-        <button className="settings-btn settings-btn-accent" disabled={saving || genresSaving} onClick={() => { void save(); if (dirtyGenres.current && !genresSaving) void saveGenres(); }} type="button">
-          {saving || genresSaving ? t('pageEditor.saving', 'Saving…') : t('pageEditor.saveChanges', 'Save changes')}
-        </button>
-      </div>
-      {!isFan && (
-        <div className="profile-editor-sheet" aria-label={t('pageEditor.draftCanvas', 'Draft page preview')} style={{ background: backdropTone.surface ?? preset.surface, color: preset.text, borderColor: preset.border }}>
-          <button className="profile-editor-artwork" type="button"
-            aria-label={t('pageStudio.hero', 'Hero banner (3:1 recommended)')}
-            onClick={() => openPanel('appearance')}
-            style={{ background: data.heroImage ? `url(${JSON.stringify(data.heroImage)}) center/cover` : backdropTone.hero ?? preset.hero }}>
-            <span>{t('pageEditor.editArtwork', 'Edit artwork')}</span>
-          </button>
-          <div className="profile-editor-identity">
-            <button type="button" className="profile-editor-avatar" aria-label={t('pageStudio.avatar', 'Square avatar (1:1 recommended)')} onClick={() => openPanel('appearance')} style={{ background: data.avatarImage ? `url(${JSON.stringify(data.avatarImage)}) center/cover` : preset.panel }}>
-              {!data.avatarImage && data.name.slice(0, 1)}
-            </button>
-            <button type="button" className="profile-editor-identity-copy" onClick={() => openPanel('about')}>
-              <strong style={{ color: accentTone.accent ?? preset.accent }}>{data.name}</strong>
-              {data.headline && <span>{data.headline}</span>}
-              {data.bio && <span>{data.bio}</span>}
-              <span className="profile-editor-edit-label">{t('pageEditor.editIdentity', 'Edit name, bio and links')}</span>
-            </button>
-          </div>
-          <div className="profile-editor-jump">
-            {visibleSections.filter(item => item.id !== 'about' && item.id !== 'appearance').map(item => (
-              <button key={item.id} type="button" onClick={() => openPanel(item.id)}>{editorSectionLabel(t, item.label)}</button>
-            ))}
-          </div>
-          <p className="profile-editor-preview-note">{t('pageEditor.draftPreviewNote', 'Draft preview of your artwork and identity. Save changes, then View as visitor to see the complete published page.')}</p>
-        </div>
-      )}
-
-      {visibleSections.some(item => item.id === 'about') && (
-        <details className="profile-editor-panel" data-editor-panel="about" open={activeSection === 'about'}>
-          <summary>{editorSectionLabel(t, 'About')}</summary>
-          <div className="sub-panel">
-          <Field label={t('pageEditor.nameLabel', 'Name')}><TextField maxLength={120} onChange={(v) => set('name', v)} value={data.name} /></Field>
-          <Field hint={t('pageEditor.headlineHint', 'A short one-liner shown near your name')} label={t('pageEditor.headlineLabel', 'Headline')}>
-            <TextField maxLength={180} onChange={(v) => set('headline', v ?? '')} placeholder={t('pageEditor.headlinePlaceholder', 'e.g. Indie rock from Portland')} value={data.headline ?? ''} />
-          </Field>
-
-          {isArtistOrDj && (
-            <>
-              <Field hint={t('pageEditor.genresHint', 'Comma-separated — shown on your public page and used for discovery')} label={t('pageEditor.genresLabel', 'Genre')}>
-                <input
-                  list="ihype-editor-genre-suggestions"
-                  onChange={(e) => { setGenresText(e.target.value); setGenresSavedAt(null); genreVersion.current += 1; dirtyGenres.current = true; reportDirty(); }}
-                  placeholder={t('pageEditor.genresPlaceholder', 'dream-pop, shoegaze, lo-fi')}
-                  style={inputStyle}
-                  type="text"
-                  value={genresText}
-                />
-                <datalist id="ihype-editor-genre-suggestions">
-                  {MUSIC_GENRES.map((g) => <option key={g} value={g} />)}
-                </datalist>
-                {/* Genres save through their own endpoint, so they keep their own
-                    button for individual saves — the sticky Save action includes dirty genres. */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 8 }}>
-                  <button className="settings-btn settings-btn-ghost" disabled={genresSaving} onClick={saveGenres} type="button">
-                    {genresSaving ? t('pageEditor.saving', 'Saving…') : t('pageEditor.saveGenres', 'Save genres')}
-                  </button>
-                  {genresError && <span style={{ color: 'var(--accent-text)', fontSize: '0.9375rem' }}>{genresError}</span>}
-                  {genresSavedAt && !genresError && <span style={{ color: 'var(--role-venue)', fontSize: '0.9375rem', fontFamily: 'var(--font-mono)' }}>✓ {t('pageEditor.saved', 'Saved')}</span>}
-                </div>
-              </Field>
-              <Field hint={t('pageEditor.originHint', 'Where the act is from — shown on your page and used for local discovery')} label={t('pageEditor.originLabel', 'Origin')}>
-                <TextField maxLength={120} onChange={(v) => set('hometown', v)} placeholder={t('pageEditor.originPlaceholder', 'Portland, ME')} value={data.hometown ?? ''} />
-              </Field>
-            </>
-          )}
-
-          <Field label={t('pageEditor.bioLabel', 'Bio')}><TextAreaField maxLength={1000} onChange={(v) => set('bio', v)} rows={3} value={data.bio ?? ''} /></Field>
-
-          {isArtistOrDj && (
-            <Field hint={t('pageEditor.membersHint', 'One per line — name, then instrument if you want')} label={t('pageEditor.membersLabel', 'Members')}>
-              <TextAreaField maxLength={2000} onChange={(v) => set('members', v)} placeholder={t('pageEditor.membersPlaceholder', 'Sam Reyes — vocals, guitar\nJo Okafor — bass')} rows={4} value={data.members ?? ''} />
-            </Field>
-          )}
-
-          {isVenue && (
-            <Field hint={t('pageEditor.capacityHint', 'Maximum room size — one event can still be capped lower')} label={t('pageEditor.capacityLabel', 'Capacity')}>
-              {/* capacity is an Int on Profile and the editor schema rejects a
-                  string, so the digits are parsed here rather than shipped raw.
-                  An emptied field means "not stated", which is null, not 0 — a
-                  venue with capacity 0 is a closed room. */}
-              <TextField
-                maxLength={6}
-                onChange={(v) => {
-                  const digits = v.replace(/[^0-9]/g, '');
-                  set('capacity', digits === '' ? null : Number(digits));
-                }}
-                placeholder="250"
-                value={data.capacity == null ? '' : String(data.capacity)}
-              />
-            </Field>
-          )}
-
-          <Field label={t('pageEditor.linksLabel', 'Links')} hint={t('pageEditor.linksHint', 'One per line — website, socials, streaming')}>
-            <TextAreaField maxLength={5000} onChange={(v) => set('links', v)} rows={3} value={data.links ?? ''} />
-          </Field>
-
-          <Field hint={t('pageEditor.aboutHint', 'The main story on your page — as long as you want')} label={t('pageEditor.aboutLabel', 'About')}>
-            <TextAreaField maxLength={5000} onChange={(v) => set('aboutContent', v)} rows={8} value={data.aboutContent ?? ''} />
-          </Field>
-
-          {isVenue && (
-            <>
-              <ImageField label={t('pageEditor.logoLabel', 'Logo')} onRemove={() => set('logoImage', null)} onUpload={(f) => uploadImage('logoImage', f)} uploading={uploadingField === 'logoImage'} value={data.logoImage} />
-              <ImageField label={t('pageEditor.heroBannerLabel', 'Hero banner')} onRemove={() => set('heroImage', null)} onUpload={(f) => uploadImage('heroImage', f)} uploading={uploadingField === 'heroImage'} value={data.heroImage} />
-              <ImageField label={t('pageEditor.galleryCoverLabel', 'Room photo')} onRemove={() => set('galleryImage', null)} onUpload={(f) => uploadImage('galleryImage', f)} uploading={uploadingField === 'galleryImage'} value={data.galleryImage} />
-            </>
-          )}
-
-          {/* ── The tour calendar ──────────────────────────────────────────
-              One calendar, two kinds of date. Both are AvailabilityDate rows
-              distinguished by `kind`, because "a date with a note on this
-              artist's calendar" is one shape whether the artist is playing
-              that night or free to be booked that night. A second model would
-              have duplicated the table, the ownership check and the route to
-              change one string.
-
-              The old free-text `tourContent` textarea is gone: a paragraph of
-              dates cannot be sorted, cannot expire, and cannot be read by
-              anything but a human. */}
-          {isArtistOrDj && (
+  const tourCalendar = isArtistOrDj && (
             /* The id is the anchor; the `page-editor-anchor-target` class
                beside it was answered by nothing. Note that nothing in the
                product links to `#tour-creator` either — the id stays because a
@@ -908,7 +804,139 @@ export function PageEditor({ profileId, initialSection, onDirtyChange }: { profi
                 )}
               </Field>
             </div>
+          );
+
+  return (
+    <div className="profile-editor-canvas" ref={canvasRef}>
+      {(!workspace || dirty || ['about', 'media', 'tour', 'presskit'].includes(workspace)) && <div className="profile-editor-savebar">
+        <div role="status" aria-live="polite">
+          {error || genresError ? <span className="profile-editor-error">{error || genresError}</span> : dirty
+            ? t('pageEditor.unsavedChanges', 'Unsaved changes')
+            : (savedAt || genresSavedAt) ? t('pageEditor.saved', 'Saved') : t('pagesHome.editingLabel', 'EDITING')}
+        </div>
+        <button className="settings-btn settings-btn-accent" disabled={saving || genresSaving} onClick={() => { void save(); if (dirtyGenres.current && !genresSaving) void saveGenres(); }} type="button">
+          {saving || genresSaving ? t('pageEditor.saving', 'Saving…') : t('pageEditor.saveChanges', 'Save changes')}
+        </button>
+      </div>}
+      {!isFan && (!workspace || workspace === 'about') && (
+        <div className="profile-editor-sheet" aria-label={t('pageEditor.draftCanvas', 'Draft page preview')} style={{ background: backdropTone.surface ?? preset.surface, color: preset.text, borderColor: preset.border }}>
+          <button className="profile-editor-artwork" type="button"
+            aria-label={t('pageStudio.hero', 'Hero banner (3:1 recommended)')}
+            onClick={() => openPanel('appearance')}
+            style={{ background: data.heroImage ? `url(${JSON.stringify(data.heroImage)}) center/cover` : backdropTone.hero ?? preset.hero }}>
+            <span>{t('pageEditor.editArtwork', 'Edit artwork')}</span>
+          </button>
+          <div className="profile-editor-identity">
+            <button type="button" className="profile-editor-avatar" aria-label={isVenue ? t('pageStudio.logo', 'Logo (transparent PNG or WebP recommended)') : t('pageStudio.avatar', 'Square avatar (1:1 recommended)')} onClick={() => openPanel('appearance')} style={{ background: previewAvatar ? `url(${JSON.stringify(previewAvatar)}) center/cover` : preset.panel }}>
+              {!previewAvatar && data.name.slice(0, 1)}
+            </button>
+            <button type="button" className="profile-editor-identity-copy" onClick={() => openPanel('about')}>
+              <strong style={{ color: accentTone.accent ?? preset.accent }}>{data.name}</strong>
+              {data.headline && <span>{data.headline}</span>}
+              {data.bio && <span>{data.bio}</span>}
+              <span className="profile-editor-edit-label">{t('pageEditor.editIdentity', 'Edit name, bio and links')}</span>
+            </button>
+          </div>
+          {!workspace && <div className="profile-editor-jump">
+            {visibleSections.filter(item => item.id !== 'about' && item.id !== 'appearance').map(item => (
+              <button key={item.id} type="button" onClick={() => openPanel(item.id)}>{editorSectionLabel(t, item.label)}</button>
+            ))}
+          </div>}
+          <p className="profile-editor-preview-note">{t('pageEditor.draftPreviewNote', 'Draft preview of your artwork and identity. Save changes, then View as visitor to see the complete published page.')}</p>
+        </div>
+      )}
+
+      {workspace === 'dashboard' && (
+        <div className="creator-workspace-highlights">
+          {Array.isArray(statBoard) ? <div className="creator-workspace-metrics">{statBoard.slice(0, 3).map(stat => <div key={stat.key}><strong>{stat.value === null ? '—' : formatNumber(locale, stat.value)}</strong><span>{statBoardLabel(t, stat.label)}</span></div>)}</div>
+            : <p role="status">{statBoard === 'unavailable' ? t('pageEditor.statBoardUnavailable', 'Stats could not be loaded. Reload to try again.') : t('pageEditor.loading', 'Loading…')}</p>}
+          <CreatorReadiness draft={data} tracks={tracks} mediaFailed={mediaLoadFailed} dirty={dirty} onEdit={openPanel} />
+        </div>
+      )}
+      {!workspace && (isArtistOrDj || isVenue) && <CreatorReadiness draft={data} tracks={tracks} mediaFailed={mediaLoadFailed} dirty={dirty} onEdit={openPanel} />}
+
+      {panelVisible('about') && visibleSections.some(item => item.id === 'about') && (
+        <details className="profile-editor-panel" data-editor-panel="about" open={activeSection === 'about'}>
+          <summary>{editorSectionLabel(t, 'About')}</summary>
+          <div className="sub-panel">
+          <Field label={t('pageEditor.nameLabel', 'Name')}><TextField maxLength={120} onChange={(v) => set('name', v)} value={data.name} /></Field>
+          <Field hint={t('pageEditor.headlineHint', 'A short one-liner shown near your name')} label={t('pageEditor.headlineLabel', 'Headline')}>
+            <TextField maxLength={180} onChange={(v) => set('headline', v ?? '')} placeholder={t('pageEditor.headlinePlaceholder', 'e.g. Indie rock from Portland')} value={data.headline ?? ''} />
+          </Field>
+
+          {isArtistOrDj && (
+            <>
+              <Field hint={t('pageEditor.genresHint', 'Comma-separated — shown on your public page and used for discovery')} label={t('pageEditor.genresLabel', 'Genre')}>
+                <input
+                  list="ihype-editor-genre-suggestions"
+                  onChange={(e) => { setGenresText(e.target.value); setGenresSavedAt(null); genreVersion.current += 1; dirtyGenres.current = true; reportDirty(); }}
+                  placeholder={t('pageEditor.genresPlaceholder', 'dream-pop, shoegaze, lo-fi')}
+                  style={inputStyle}
+                  type="text"
+                  value={genresText}
+                />
+                <datalist id="ihype-editor-genre-suggestions">
+                  {MUSIC_GENRES.map((g) => <option key={g} value={g} />)}
+                </datalist>
+                {/* Genres save through their own endpoint, so they keep their own
+                    button for individual saves — the sticky Save action includes dirty genres. */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 8 }}>
+                  <button className="settings-btn settings-btn-ghost" disabled={genresSaving} onClick={saveGenres} type="button">
+                    {genresSaving ? t('pageEditor.saving', 'Saving…') : t('pageEditor.saveGenres', 'Save genres')}
+                  </button>
+                  {genresError && <span style={{ color: 'var(--accent-text)', fontSize: '0.9375rem' }}>{genresError}</span>}
+                  {genresSavedAt && !genresError && <span style={{ color: 'var(--role-venue)', fontSize: '0.9375rem', fontFamily: 'var(--font-mono)' }}>✓ {t('pageEditor.saved', 'Saved')}</span>}
+                </div>
+              </Field>
+              <Field hint={t('pageEditor.originHint', 'Where the act is from — shown on your page and used for local discovery')} label={t('pageEditor.originLabel', 'Origin')}>
+                <TextField maxLength={120} onChange={(v) => set('hometown', v)} placeholder={t('pageEditor.originPlaceholder', 'Portland, ME')} value={data.hometown ?? ''} />
+              </Field>
+            </>
           )}
+
+          <Field label={t('pageEditor.bioLabel', 'Bio')}><TextAreaField maxLength={1000} onChange={(v) => set('bio', v)} rows={3} value={data.bio ?? ''} /></Field>
+
+          {isArtistOrDj && (
+            <Field hint={t('pageEditor.membersHint', 'One per line — name, then instrument if you want')} label={t('pageEditor.membersLabel', 'Members')}>
+              <TextAreaField maxLength={2000} onChange={(v) => set('members', v)} placeholder={t('pageEditor.membersPlaceholder', 'Sam Reyes — vocals, guitar\nJo Okafor — bass')} rows={4} value={data.members ?? ''} />
+            </Field>
+          )}
+
+          {isVenue && (
+            <Field hint={t('pageEditor.capacityHint', 'Maximum room size — one event can still be capped lower')} label={t('pageEditor.capacityLabel', 'Capacity')}>
+              {/* capacity is an Int on Profile and the editor schema rejects a
+                  string, so the digits are parsed here rather than shipped raw.
+                  An emptied field means "not stated", which is null, not 0 — a
+                  venue with capacity 0 is a closed room. */}
+              <TextField
+                maxLength={6}
+                onChange={(v) => {
+                  const digits = v.replace(/[^0-9]/g, '');
+                  set('capacity', digits === '' ? null : Number(digits));
+                }}
+                placeholder="250"
+                value={data.capacity == null ? '' : String(data.capacity)}
+              />
+            </Field>
+          )}
+
+          <Field label={t('pageEditor.linksLabel', 'Links')} hint={t('pageEditor.linksHint', 'One per line — website, socials, streaming')}>
+            <TextAreaField maxLength={5000} onChange={(v) => set('links', v)} rows={3} value={data.links ?? ''} />
+          </Field>
+
+          <Field hint={t('pageEditor.aboutHint', 'The main story on your page — as long as you want')} label={t('pageEditor.aboutLabel', 'About')}>
+            <TextAreaField maxLength={5000} onChange={(v) => set('aboutContent', v)} rows={8} value={data.aboutContent ?? ''} />
+          </Field>
+
+          {isVenue && !workspace && (
+            <>
+              <ImageField label={t('pageEditor.logoLabel', 'Logo')} onRemove={() => set('logoImage', null)} onUpload={(f) => uploadImage('logoImage', f)} uploading={uploadingField === 'logoImage'} value={data.logoImage} />
+              <ImageField label={t('pageEditor.heroBannerLabel', 'Hero banner')} onRemove={() => set('heroImage', null)} onUpload={(f) => uploadImage('heroImage', f)} uploading={uploadingField === 'heroImage'} value={data.heroImage} />
+              <ImageField label={t('pageEditor.galleryCoverLabel', 'Room photo')} onRemove={() => set('galleryImage', null)} onUpload={(f) => uploadImage('galleryImage', f)} uploading={uploadingField === 'galleryImage'} value={data.galleryImage} />
+            </>
+          )}
+
+          {!workspace && tourCalendar}
 
           {isFan && (
             <>
@@ -922,7 +950,9 @@ export function PageEditor({ profileId, initialSection, onDirtyChange }: { profi
         </details>
       )}
 
-      {visibleSections.some(item => item.id === 'appearance') && (
+      {workspace === 'tour' && isArtistOrDj && <section className="profile-editor-panel"><div className="sub-panel">{tourCalendar}</div></section>}
+
+      {panelVisible('appearance') && visibleSections.some(item => item.id === 'appearance') && (
         <details className="profile-editor-panel" data-editor-panel="appearance" open={activeSection === 'appearance'}>
           <summary>{editorSectionLabel(t, 'Appearance')}</summary>
           <div className="sub-panel">
@@ -953,6 +983,7 @@ export function PageEditor({ profileId, initialSection, onDirtyChange }: { profi
           <ImageField label={t('pageStudio.hero', 'Hero banner (3:1 recommended)')} value={data.heroImage} uploading={uploadingField === 'heroImage'} onUpload={(file) => uploadImage('heroImage', file)} onRemove={() => set('heroImage', null)} />
           <ImageField label={t('pageStudio.avatar', 'Square avatar (1:1 recommended)')} value={data.avatarImage} uploading={uploadingField === 'avatarImage'} onUpload={(file) => uploadImage('avatarImage', file)} onRemove={() => set('avatarImage', null)} />
           <ImageField label={t('pageStudio.logo', 'Logo (transparent PNG or WebP recommended)')} value={data.logoImage} uploading={uploadingField === 'logoImage'} onUpload={(file) => uploadImage('logoImage', file)} onRemove={() => set('logoImage', null)} />
+          {workspace && isVenue && <ImageField label={t('pageEditor.galleryCoverLabel', 'Room photo')} onRemove={() => set('galleryImage', null)} onUpload={(f) => uploadImage('galleryImage', f)} uploading={uploadingField === 'galleryImage'} value={data.galleryImage} />}
           <h3>{t('pageStudio.aiTitle', 'Ask AI to design your artwork')}</h3>
           <p>{t('pageStudio.aiGuide', 'Copy this ready-made prompt into your preferred image generator. Upload the resulting image above after checking it meets the specifications.')}</p>
           <textarea readOnly aria-label={t('pageStudio.aiPrompt', 'Suggested AI artwork prompt')} rows={5} style={inputStyle} value={`Create an original 1920x640 pixel hero banner for an iHYPE creator page named "${data.name}". Style: ${preset.label}. Mood: ${data.headline || 'expressive, contemporary music'}. Make a cinematic composition with a clear center safe area for overlaid interface text. Do not include words, logos, celebrity likenesses or copyrighted characters. Use high contrast and accessible colors. Export as optimized sRGB WebP or PNG.`} />
@@ -964,7 +995,7 @@ export function PageEditor({ profileId, initialSection, onDirtyChange }: { profi
         </details>
       )}
 
-      {visibleSections.some(item => item.id === 'media') && (
+      {panelVisible('media') && visibleSections.some(item => item.id === 'media') && (
         <details className="profile-editor-panel" data-editor-panel="media" open={activeSection === 'media'}>
           <summary>{editorSectionLabel(t, 'Media')}</summary>
           <div className="sub-panel">
@@ -1288,7 +1319,7 @@ export function PageEditor({ profileId, initialSection, onDirtyChange }: { profi
         </details>
       )}
 
-      {visibleSections.some(item => item.id === 'eventinfo') && (
+      {panelVisible('eventinfo') && visibleSections.some(item => item.id === 'eventinfo') && (
         <details className="profile-editor-panel" data-editor-panel="eventinfo" open={activeSection === 'eventinfo'}>
           <summary>{editorSectionLabel(t, 'Event Info')}</summary>
           <div className="sub-panel">
@@ -1325,7 +1356,7 @@ export function PageEditor({ profileId, initialSection, onDirtyChange }: { profi
         </details>
       )}
 
-      {visibleSections.some(item => item.id === 'contact') && (
+      {panelVisible('contact') && visibleSections.some(item => item.id === 'contact') && (
         <details className="profile-editor-panel" data-editor-panel="contact" open={activeSection === 'contact'}>
           <summary>{editorSectionLabel(t, 'Contact')}</summary>
           <div className="sub-panel">
@@ -1339,7 +1370,7 @@ export function PageEditor({ profileId, initialSection, onDirtyChange }: { profi
         </details>
       )}
 
-      {visibleSections.some(item => item.id === 'presskit') && (
+      {panelVisible('presskit') && visibleSections.some(item => item.id === 'presskit') && (
         <details className="profile-editor-panel" data-editor-panel="presskit" open={activeSection === 'presskit'}>
           <summary>{editorSectionLabel(t, 'Press kit')}</summary>
           <div className="sub-panel">
@@ -1374,7 +1405,7 @@ export function PageEditor({ profileId, initialSection, onDirtyChange }: { profi
         </details>
       )}
 
-      {visibleSections.some(item => item.id === 'stats') && (
+      {panelVisible('stats') && visibleSections.some(item => item.id === 'stats') && (
         <details className="profile-editor-panel" data-editor-panel="stats" open={activeSection === 'stats'}>
           <summary>{editorSectionLabel(t, 'Stats')}</summary>
           <div className="sub-panel">

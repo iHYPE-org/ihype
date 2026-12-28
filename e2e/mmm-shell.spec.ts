@@ -1,5 +1,6 @@
 import { test, expect, type APIRequestContext, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { createHmac } from 'node:crypto';
 import { PrismaClient, Prisma } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { newProfileSite } from '../src/lib/profile-site';
@@ -101,8 +102,8 @@ function radioHasAudio(request: APIRequestContext): Promise<boolean> {
   radioAudio ??= (async () => {
     const list = await request.get('/api/stations');
     if (!list.ok()) return false;
-    const stations = ((await list.json()) as { stations?: { slug?: string }[] }).stations ?? [];
-    const slug = stations.find((station) => station.slug)?.slug;
+    const stations = ((await list.json()) as { stations?: { slug?: string; trackCount?: number | null }[] }).stations ?? [];
+    const slug = stations.find((station) => station.slug && typeof station.trackCount === 'number' && station.trackCount > 0)?.slug;
     if (!slug) return false;
     const tracks = await request.get(`/api/stations/${slug}/tracks`);
     if (!tracks.ok()) return false;
@@ -483,8 +484,8 @@ test.describe('Music · Map · Me shell', () => {
     await page.setViewportSize({ width: 393, height: 600 });
     await page.goto('/app/music/discover');
     const section = page.getByRole('button', { name: /Sections in MUSIC: Discover/i });
-    const search = page.getByRole('button', { name: 'Search artists, tracks, venues, cities and playlists' });
-    const field = page.getByRole('searchbox', { name: 'Search artists, tracks, venues, cities and playlists' });
+    const search = page.getByRole('button', { name: 'Search artists, tracks, venues, events, cities and playlists' });
+    const field = page.getByRole('searchbox', { name: 'Search artists, tracks, venues, events, cities and playlists' });
     await expect(search).toBeVisible();
     await expect(field).toHaveCount(0);
     const sectionBox = await section.boundingBox(), searchBox = await search.boundingBox();
@@ -497,10 +498,12 @@ test.describe('Music · Map · Me shell', () => {
     await expect(field).toBeFocused();
     await field.fill('Portland');
     await page.keyboard.press('Tab');
-    await expect(page.getByRole('button', { name: 'Everything', exact: true })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Clear search', exact: true })).toBeFocused();
     await page.keyboard.press('Tab');
-    await page.keyboard.press('Enter');
-    await expect(page.getByRole('button', { name: 'Artists', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    const filter = page.getByRole('combobox', { name: 'Filter results' });
+    await expect(filter).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(filter).toHaveValue('artists');
     await page.keyboard.press('Escape');
     await expect(search).toBeFocused();
     await expect(field).toHaveCount(0);
@@ -734,14 +737,14 @@ test.describe('Music · Map · Me shell', () => {
   test('swipe opens the player and preserves the loaded audio and queue across navigation', async ({ page, context }) => {
     const listener = await applySessionCookie(context, 'e2e-mmm-player-retention@ihype.org', { profiles: [] });
     const warmed = await seedPlayableStation({ fanUserId: listener.user.id, key: 'player-retention', includeNeighbour: true });
-    await context.addInitScript(() => {
+    await context.addInitScript((accountId) => {
       try {
         localStorage.setItem('ihype_cookie_consent', 'accepted');
         // Repeat the existing one-second chime to avoid racing its natural
         // end. The test never enables radio autoplay.
-        localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+        localStorage.setItem(`ihype-global-media-player:${accountId}`, JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
       } catch { /* storage may be unavailable */ }
-    });
+    }, listener.user.id);
     await page.setViewportSize({ width: 393, height: 852 });
     await page.goto(`/app/playlists/${warmed.playlistId}`);
     await expect(page.locator('.mmm-frame:visible')).toHaveCount(1);
@@ -787,21 +790,86 @@ test.describe('Music · Map · Me shell', () => {
     await open.click();
     await full.getByRole('tab', { name: /Up next/ }).click();
     await expect(full.getByRole('region', { name: 'Up next' }).getByText(warmed.neighbourTitle)).toBeVisible();
-    // Selecting the remaining track from the queue must use the same provider.
+    // Selecting a distinct queue entry backed by the same checked-in
+    // chime URL must reset playback, without remounting or replaying old time.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await expect.poll(() => audio.evaluate(el => {
+        const a = el as HTMLAudioElement;
+        return !a.paused && a.currentTime > .2 && a.currentTime < a.duration - .15;
+      })).toBe(true);
+      await full.getByRole('button', { name: 'Pause', exact: true }).click();
+      if (await audio.evaluate(el => (el as HTMLAudioElement).currentTime) > .1) break;
+      await full.getByRole('button', { name: 'Play', exact: true }).click();
+    }
+    await expect.poll(() => audio.evaluate(el => (el as HTMLAudioElement).paused && (el as HTMLAudioElement).currentTime > .1)).toBe(true);
+    await audio.evaluate(el => {
+      el.addEventListener('seeking', () => {
+        (el as HTMLAudioElement).dataset.transitionSeek = String((el as HTMLAudioElement).currentTime);
+      }, { once: true });
+    });
     await full.getByRole('region', { name: 'Up next' }).getByRole('button', { name: new RegExp(warmed.neighbourTitle) }).click();
+    await expect.poll(async () => Number(await audio.getAttribute('data-transition-seek') ?? 'NaN')).toBeLessThan(.1);
     await expect(full.locator('.mmm-full-title')).toHaveText(warmed.neighbourTitle);
     await expect(full.getByRole('region', { name: 'Up next' }).getByText('Queue is empty.')).toBeVisible();
     await expect(audio).toHaveAttribute('data-retention-probe', 'same-element');
   });
 
+  test('music queue resumes paused for its own account and never follows another account', async ({ page, context }) => {
+    const stamp = Date.now();
+    const email = `e2e-player-resume-${stamp}@ihype.test`;
+    const listener = await applySessionCookie(context, email);
+    const warmed = await seedPlayableStation({ fanUserId: listener.user.id, key: `resume-${stamp}`, includeNeighbour: true });
+    await context.addInitScript((id) => {
+      localStorage.setItem('ihype_cookie_consent', 'accepted');
+      const key = `ihype-global-media-player:${id}`;
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+    }, listener.user.id);
+    await page.setViewportSize({ width: 320, height: 600 });
+    await page.goto(`/app/playlists/${warmed.playlistId}`);
+    await page.getByRole('button', { name: `Play ${warmed.title}`, exact: true }).click();
+    const audio = page.locator('audio').first();
+    const pill = page.locator('.mmm-mini:visible');
+    await expect.poll(() => audio.evaluate(a => !(a as HTMLAudioElement).paused)).toBe(true);
+    await expect.poll(() => page.evaluate(id => JSON.parse(localStorage.getItem(`ihype-global-media-player:${id}`) ?? '{}').queue?.length, listener.user.id)).toBe(2);
+    await page.reload();
+    await expect(pill.locator('.mmm-mini-title')).toHaveText(warmed.title);
+    await expect.poll(() => audio.evaluate(a => (a as HTMLAudioElement).paused)).toBe(true);
+    await pill.locator('.mmm-mini-open').click();
+    await page.locator('.mmm-full:visible').getByRole('tab', { name: /Up next/ }).click();
+    await expect(page.getByRole('region', { name: 'Up next' }).getByText(warmed.neighbourTitle)).toBeVisible();
+    await page.locator('.mmm-full:visible').getByRole('button', { name: 'Shrink back to the mini player' }).click();
+    await pill.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect.poll(() => audio.evaluate(a => !(a as HTMLAudioElement).paused)).toBe(true);
+    // The synthetic cookie replacement is out-of-band, not the app's hard
+    // sign-out. NextAuth refreshes only a visible document. Establish the real
+    // new authenticated identity before judging the account boundary, without
+    // navigating or mocking session/UI state. No old player may survive it.
+    await page.bringToFront();
+    await expect.poll(() => page.evaluate(() => document.visibilityState)).toBe('visible');
+    await page.evaluate(() => { document.documentElement.dataset.queueSessionProbe = 'same-document'; });
+    const other = await applySessionCookie(context, `e2e-player-other-${stamp}@ihype.test`);
+    const sessionRefresh = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/session' && response.request().method() === 'GET', { timeout: 5000 });
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    const confirmedSession = await sessionRefresh;
+    expect(confirmedSession.ok()).toBe(true);
+    expect((await confirmedSession.json()).user.id).toBe(other.user.id);
+    await expect(page.locator('html')).toHaveAttribute('data-queue-session-probe', 'same-document');
+    await expect(pill).toHaveCount(0);
+    await expect.poll(() => audio.evaluate(a => (a as HTMLAudioElement).paused)).toBe(true);
+    await applySessionCookie(context, email);
+    await page.goto('/app/me');
+    await expect(pill.locator('.mmm-mini-title')).toHaveText(warmed.title);
+    await expect.poll(() => audio.evaluate(a => (a as HTMLAudioElement).paused)).toBe(true);
+  });
+
   test('a late first-run guide waits for the immersive player and restores its opener after dismissal', async ({ page, context }) => {
     const listener = await applySessionCookie(context, `e2e-guide-player-${Date.now()}@ihype.org`);
     const warmed = await seedPlayableStation({ fanUserId: listener.user.id, key: 'guide-player' });
-    await context.addInitScript(() => {
+    await context.addInitScript((accountId) => {
       Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false });
       localStorage.setItem('ihype_cookie_consent', 'accepted');
-      localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
-    });
+      localStorage.setItem(`ihype-global-media-player:${accountId}`, JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+    }, listener.user.id);
     // Hold the real, authenticated guide response, not a fabricated payload.
     let release = () => {};
     const hold = new Promise<void>(resolve => { release = resolve; });
@@ -862,8 +930,6 @@ test.describe('Music · Map · Me shell', () => {
       // and settings link; Escape dismisses it without losing the seen marker.
       await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Me', exact: true }).click();
       await expect(page).toHaveURL(/\/app\/me(?:[?/#]|$)/);
-      const meSections = page.getByRole('button', { name: /Sections in ME:/i });
-      await meSections.click();
       await page.getByRole('tablist', { name: /Sections in ME/i }).getByRole('tab', { name: 'Info', exact: true }).click();
       await page.getByRole('link', { name: 'How to use iHYPE' }).click();
       await expect(guide).toBeVisible();
@@ -887,7 +953,7 @@ test.describe('Music · Map · Me shell', () => {
     try {
       // Reuse the exact existing track-lyrics unit-test string, not a song
       // transcription or generated music. The app icon is fixture artwork.
-      await prisma.artistMediaAsset.update({ where: { id: track.id }, data: { lyrics: 'First verse\n\nSecond verse' } });
+      await prisma.artistMediaAsset.update({ where: { id: track.id }, data: { lyrics: 'First verse\n\nSecond verse', artworkUrl: '/icons/icon-512.png' } });
       await prisma.fanPlaylistItem.update({ where: { id: playlist.id }, data: { artworkUrl: '/icons/icon-512.png' } });
       await prisma.profile.update({ where: { id: profile.id }, data: {
         verificationStatus: 'VERIFIED', discoverable: true,
@@ -933,12 +999,12 @@ test.describe('Music · Map · Me shell', () => {
         videoRequests.push(route.request().url());
         await route.fulfill({ status: 200, contentType: 'text/html', body: '<html><body>QA fixture only</body></html>' });
       });
-      await context.addInitScript(() => {
+      await context.addInitScript((accountId) => {
         try {
           localStorage.setItem('ihype_cookie_consent', 'accepted');
-          localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+          localStorage.setItem(`ihype-global-media-player:${accountId}`, JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
         } catch { /* storage unavailable */ }
-      });
+      }, listener.user.id);
       await page.setViewportSize({ width: 393, height: 852 });
       const shellDocument = await page.goto(`/app/playlists/${warmed.playlistId}`);
       const policy = shellDocument?.headers()['content-security-policy'];
@@ -1056,7 +1122,7 @@ test.describe('Music · Map · Me shell', () => {
     } finally {
       await prisma.profileVideo.deleteMany({ where: { id: { in: clipIds } } });
       await prisma.profile.update({ where: { id: profile.id }, data: { verificationStatus: profile.verificationStatus, siteConfig: profile.siteConfig === null ? Prisma.DbNull : JSON.parse(JSON.stringify(profile.siteConfig)), discoverable: profile.discoverable } });
-      await prisma.artistMediaAsset.update({ where: { id: track.id }, data: { lyrics: track.lyrics } });
+      await prisma.artistMediaAsset.update({ where: { id: track.id }, data: { lyrics: track.lyrics, artworkUrl: track.artworkUrl } });
       await prisma.fanPlaylistItem.update({ where: { id: playlist.id }, data: { artworkUrl: playlist.artworkUrl } });
       await prisma.$disconnect();
     }
@@ -1065,14 +1131,14 @@ test.describe('Music · Map · Me shell', () => {
   test('document navigation rescue restores the same seek position paused, never autoplaying', async ({ page, context }) => {
     const listener = await applySessionCookie(context, 'e2e-mmm-player-rescue@ihype.org', { profiles: [] });
     const warmed = await seedPlayableStation({ fanUserId: listener.user.id, key: 'player-rescue' });
-    await context.addInitScript(() => {
+    await context.addInitScript((accountId) => {
       try {
         localStorage.setItem('ihype_cookie_consent', 'accepted');
-        if (!localStorage.getItem('ihype-global-media-player')) {
-          localStorage.setItem('ihype-global-media-player', JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
+        if (!localStorage.getItem(`ihype-global-media-player:${accountId}`)) {
+          localStorage.setItem(`ihype-global-media-player:${accountId}`, JSON.stringify({ repeatMode: 'one', isAutoplay: false }));
         }
       } catch { /* storage may be unavailable */ }
-    });
+    }, listener.user.id);
 
     // The checked-in chime is the existing fixture, not a new generated
     // recording. Supply standards-correct byte ranges explicitly because the
@@ -1185,6 +1251,15 @@ test.describe('Music · Map · Me shell', () => {
       throw error;
     }
     await expect.poll(() => audio.evaluate((element) => (element as HTMLAudioElement).paused)).toBe(true);
+    // The mini indicator follows the actual restored paused position, not an
+    // independent timer, and is decorative rather than a second seek control.
+    const miniProgress = pill.locator('.mmm-mini-progress');
+    await expect(miniProgress).toHaveAttribute('aria-hidden', 'true');
+    await expect.poll(async () => {
+      const fraction = await miniProgress.locator('span').evaluate(el => Number((el as HTMLElement).style.transform.match(/scaleX\(([^)]+)\)/)?.[1]));
+      const expected = await audio.evaluate(el => (el as HTMLAudioElement).currentTime / (el as HTMLAudioElement).duration);
+      return Math.abs(fraction - expected);
+    }).toBeLessThan(0.05);
     expect(await page.evaluate(() => sessionStorage.getItem('ihype-player-navigation-rescue'))).toBeNull();
     await pill.getByRole('button', { name: 'Play', exact: true }).click();
     await expect.poll(() => audio.evaluate((element) => !(element as HTMLAudioElement).paused)).toBe(true);
@@ -1213,9 +1288,9 @@ test.describe('Music · Map · Me shell', () => {
     const warmed = await warmListener(context);
     const presser = await applySessionCookie(context, 'e2e-mmm-hype-listener@ihype.org', { profiles: [], hypeBalance: 5 });
     await openHypeWindow({ fanUserId: presser.user.id, profileSlug: warmed.artistSlug });
-    await context.addInitScript(() => {
-      try { window.localStorage.setItem('ihype-global-media-player', JSON.stringify({ isAutoplay: false })); } catch { /* storage may be unavailable */ }
-    });
+    await context.addInitScript((accountId) => {
+      try { window.localStorage.setItem(`ihype-global-media-player:${accountId}`, JSON.stringify({ isAutoplay: false })); } catch { /* storage may be unavailable */ }
+    }, presser.user.id);
 
     await page.setViewportSize({ width: 393, height: 852 });
     await page.goto(`/app/tracks/${warmed.trackHexId}`);
@@ -1570,6 +1645,149 @@ test.describe('Music · Map · Me shell', () => {
   // three. Asserted on the CONTROL rather than on results: results depend on
   // what is inside the test viewport's bbox, and a test that needs seeded pins
   // to prove a placeholder swapped would fail for reasons that are not this.
+  test('map event list offers chronological real shows and honest lookup failure', async ({ page, context }) => {
+    const stamp = Date.now().toString(36);
+    const member = await applySessionCookie(context, 'e2e-map-list-' + stamp + '@ihype.test');
+    const seed = (key:string, hours:number) => seedShowWithTicket({
+      buyerUserId: member.user.id, buyerEmail: member.user.email, key,
+      startsAt: new Date(Date.now() + hours * 3600000),
+    });
+    const later = await seed('map-list-later-' + stamp, 48);
+    const earlier = await seed('map-list-earlier-' + stamp, 24);
+    const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+    try {
+      await prisma.profile.updateMany({ where: { slug: { in: [later.venueSlug,earlier.venueSlug] } },
+        data: { latitude: 43.6565, longitude: -70.2568, discoverable: true } });
+    } finally { await prisma.$disconnect(); }
+    // Keep the third-party cartography out of the scratch journey. MapLibre
+    // itself and all bounded event API reads remain real.
+    await page.route('https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json?*', route => route.fulfill({
+      json: { version: 8, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#eeeeee' } }] },
+      headers: { 'access-control-allow-origin': '*' },
+    }));
+    await page.setViewportSize({ width: 320, height: 600 });
+    await page.goto('/app/map');
+    const results = page.locator('details.mmm-map-event-results:visible');
+    await expect(results).toHaveCount(1);
+    await expect(results).not.toHaveAttribute('open','');
+    const summary = results.locator('summary');
+    const box = await summary.boundingBox();
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+    await summary.click();
+    const rows = results.getByRole('button');
+    const names = await rows.allTextContents();
+    expect(names.findIndex(n => n.includes(earlier.title))).toBeGreaterThanOrEqual(0);
+    expect(names.findIndex(n => n.includes(later.title))).toBeGreaterThan(names.findIndex(n => n.includes(earlier.title)));
+    const earlyRow = rows.filter({hasText: earlier.title});
+    await expect(earlyRow).toHaveCount(1);
+    await earlyRow.click();
+    await expect(page.getByRole('dialog').getByText(earlier.title,{exact:true})).toBeVisible();
+    const close = page.getByRole('dialog').getByRole('button',{name:'Close details'});
+    await expect(close).toBeFocused();
+    const closeBox = await close.boundingBox();
+    expect(closeBox!.width).toBeGreaterThanOrEqual(44);
+    expect(closeBox!.height).toBeGreaterThanOrEqual(44);
+    await close.click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(earlyRow).toBeFocused();
+    await page.route('**/api/map/events?*', route => route.fulfill({ status:500, json:{error:'scratch failure'} }));
+    await page.reload();
+    await expect(page.getByText('Shows could not be loaded in this map area.')).toBeVisible();
+    await expect(page.locator('.mmm-map-event-list button')).toHaveCount(0);
+  });
+
+  test('private night-out saves from the event map, exports calendar and hides withdrawn shows', async ({ page, context, browser }) => {
+    const stamp = Date.now().toString(36);
+    const member = await applySessionCookie(context, 'e2e-night-out-' + stamp + '@ihype.test');
+    const seed = (key: string, hours: number) => seedShowWithTicket({
+      buyerUserId: member.user.id, buyerEmail: member.user.email, key,
+      startsAt: new Date(Date.now() + hours * 3600000),
+    });
+    const later = await seed('night-out-later-' + stamp, 48);
+    const earlier = await seed('night-out-earlier-' + stamp, 24);
+    const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+    try {
+      await prisma.profile.updateMany({ where: { slug: { in: [later.venueSlug, earlier.venueSlug] } }, data: { latitude: 43.6565, longitude: -70.2568, discoverable: true } });
+      await page.route('https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json?*', route => route.fulfill({
+        json: { version: 8, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#eeeeee' } }] },
+        headers: { 'access-control-allow-origin': '*' },
+      }));
+      await page.setViewportSize({ width: 320, height: 600 });
+      await page.goto('/app/map');
+      const results = page.locator('details.mmm-map-event-results:visible');
+      await expect(results).toBeVisible();
+      await results.locator('summary').click();
+      for (const show of [later, earlier]) {
+        await results.getByRole('button').filter({ hasText: show.title }).click();
+        const dialog = page.getByRole('dialog');
+        const save = dialog.getByRole('button', { name: 'Save show', exact: true });
+        await expect(save).toBeEnabled();
+        const box = await save.boundingBox();
+        expect(box!.height).toBeGreaterThanOrEqual(44);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+        await save.click();
+        await expect(dialog.getByRole('button', { name: 'Saved', exact: true })).toHaveAttribute('aria-pressed', 'true');
+        if (show.showId === earlier.showId) await dialog.getByRole('link', { name: 'View saved shows' }).click();
+        else await dialog.getByRole('button', { name: 'Close details' }).click();
+      }
+      await expect(page).toHaveURL(/\/app\/tickets#saved-shows$/);
+      const planner = page.locator('#saved-shows');
+      await expect(planner).toHaveAttribute('open', '');
+      await expect(planner.locator('li')).toHaveCount(2);
+      await expect(planner.locator('li').first()).toContainText(earlier.title);
+      await expect(planner.locator('li').last()).toContainText(later.title);
+      expect(await planner.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      const bound = { headers: { 'x-ihype-saved-viewer': member.user.id } };
+      const download = page.waitForEvent('download');
+      await planner.locator('li').first().getByRole('button', { name: 'Calendar file' }).click();
+      expect((await download).suggestedFilename()).toBe('ihype-show.ics');
+      const calendar = await page.request.get('/api/saved-shows?calendar=' + earlier.showId, bound);
+      expect(calendar.status()).toBe(200);
+      expect(calendar.headers()['content-type']).toContain('text/calendar');
+      expect(await calendar.text()).toContain('SUMMARY:' + earlier.title);
+      expect(await prisma.showRsvp.count({ where: { userId: member.user.id, showId: { in: [earlier.showId, later.showId] } } })).toBe(0);
+      const outsider = await browser.newContext({ baseURL: new URL(page.url()).origin });
+      try {
+        const other = await applySessionCookie(outsider, 'e2e-night-out-outsider-' + stamp + '@ihype.test');
+        const otherBound = { headers: { 'x-ihype-saved-viewer': other.user.id } };
+        expect((await outsider.request.get('/api/saved-shows?calendar=' + earlier.showId, otherBound)).status()).toBe(404);
+        expect((await (await outsider.request.get('/api/saved-shows', otherBound)).json()).shows).toEqual([]);
+      } finally { await outsider.close(); }
+      const origin = new URL(page.url()).origin;
+      await prisma.show.update({ where: { id: earlier.showId }, data: { startsAt: new Date(Date.now() + 72 * 3600000) } });
+      await page.reload();
+      await expect(planner.locator('li').first()).toContainText(later.title);
+      await prisma.show.update({ where: { id: earlier.showId }, data: { status: 'CANCELED' } });
+      expect((await page.request.get('/api/saved-shows?calendar=' + earlier.showId, bound)).status()).toBe(404);
+      expect((await page.request.put('/api/saved-shows', { headers: { Origin: origin, ...bound.headers }, data: { showId: earlier.showId, saved: true } })).status()).toBe(404);
+      await prisma.profile.update({ where: { slug: later.venueSlug }, data: { discoverable: false } });
+      expect((await page.request.get('/api/saved-shows?calendar=' + later.showId, bound)).status()).toBe(404);
+      await prisma.profile.update({ where: { slug: later.venueSlug }, data: { discoverable: true } });
+      await page.reload();
+      await expect(planner.locator('li')).toHaveCount(1);
+      await planner.getByRole('button', { name: 'Remove' }).click();
+      await expect(planner.getByText('Save a show on the map to start your plans.')).toBeVisible();
+      // Keep an actual private save in the old page while another tab signs out.
+      expect((await page.request.put('/api/saved-shows', { headers: { Origin: origin, ...bound.headers }, data: { showId: later.showId, saved: true } })).status()).toBe(200);
+      await page.reload();
+      await expect(planner.locator('li')).toHaveCount(1);
+      const signout = await context.newPage();
+      await signout.goto('/app/me/settings');
+      const logout = signout.waitForResponse(r => new URL(r.url()).pathname === '/api/auth/signout');
+      await signout.getByRole('link', { name: 'Sign out', exact: true }).click();
+      expect((await logout).status()).toBe(307);
+      await signout.waitForURL(url => url.pathname === '/');
+      await expect(planner).toHaveCount(0);
+      const switched = await applySessionCookie(context, 'e2e-night-out-switched-' + stamp + '@ihype.test');
+      expect((await page.request.get('/api/saved-shows', bound)).status()).toBe(403);
+      expect((await (await page.request.get('/api/saved-shows', { headers: { 'x-ihype-saved-viewer': switched.user.id } })).json()).shows).toEqual([]);
+      await signout.close();
+    } finally {
+      await prisma.savedShow.deleteMany({ where: { userId: member.user.id } });
+      await prisma.$disconnect();
+    }
+  });
+
   test('map search follows the layer, on every layer', async ({ page }) => {
     await page.goto('/app/map');
     /* Settled, and the settle repeats after each layer switch below: the
@@ -1619,6 +1837,12 @@ test.describe('Music · Map · Me shell', () => {
 
     // Six rows of seven, always, so the popover cannot change height as it pages.
     await expect(pop.locator('.mmm-datepick-day')).toHaveCount(42);
+    await page.setViewportSize({width:320,height:600});
+    for (const cell of await pop.locator('.mmm-datepick-day').all()) {
+      const rect = await cell.boundingBox();
+      expect(rect!.width).toBeGreaterThanOrEqual(44); expect(rect!.height).toBeGreaterThanOrEqual(44);
+      expect(await cell.getAttribute('aria-label')).toMatch(/\w.*\d/);
+    }
 
     // Two selectable days, deliberately not adjacent.
     const selectable = pop.locator('.mmm-datepick-day:not([disabled])');
@@ -1734,11 +1958,10 @@ test.describe('Music · Map · Me shell', () => {
        what keeps the old deep links working. */
     await expect(page).toHaveURL(/panel=info/);
 
-    /* Deliberately NOT asserting Back here. The section lives in component
-       state and the two panels in the URL, so the history between them is not
-       one sequence — and the soft-navigation commit problem recorded in
-       DESIGN_SYNC row 309 makes what Back does from an /app route its own
-       question. Moving on is what this test is about. */
+    await page.goBack();
+    await expect.poll(labels).toEqual(['Profiles']);
+    await page.goForward();
+    await expect.poll(labels).toEqual(['Info']);
     await strip.getByRole('tab', { name: 'Settings', exact: true }).click();
     await expect.poll(labels).toEqual(['Settings']);
     await expect(page).toHaveURL(/panel=settings/);
@@ -1803,6 +2026,154 @@ test.describe('Music · Map · Me shell', () => {
    * among them. The unit test holds every route; this holds the one thing a
    * pure function cannot say, which is that nothing is painted.
    */
+  test('FAN notifications show a red unread star, read safely and reveal new vote events', async ({ page, context, browser }) => {
+    const stamp = Date.now().toString(36);
+    const member = await applySessionCookie(context, `e2e-notifications-${stamp}@ihype.test`);
+    const outsider = await browser.newContext({ baseURL: process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3000' });
+    const other = await applySessionCookie(outsider, `e2e-notification-outsider-${stamp}@ihype.test`);
+    const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+    await context.addInitScript(() => {
+      localStorage.setItem('ihype-accessibility-settings', JSON.stringify({ textScale: 1.4 }));
+    });
+    try {
+      const first = await prisma.notification.create({
+        data: { userId: member.user.id, type: 'SYSTEM', body: 'Scratch system notice' },
+      });
+      const foreign = await prisma.notification.create({
+        data: { userId: other.user.id, type: 'COMMUNITY_VOTE', body: 'Private other account notice' },
+      });
+      const proposal = await prisma.featureRequest.create({
+        data: { userId: member.user.id, title: 'Scratch community change', description: 'Scratch voting proposal', quorumRequired: 1 },
+      });
+      for (const width of [320, 393]) {
+        await page.setViewportSize({ width, height: 852 });
+        await page.goto('/app/me?role=fan&panel=profiles');
+        const star = page.getByRole('link', { name: 'Notifications · Unread' });
+        await expect(star).toBeVisible();
+        const bounds = await star.boundingBox();
+        expect(bounds!.width).toBeGreaterThanOrEqual(48);
+        expect(bounds!.height).toBeGreaterThanOrEqual(48);
+        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
+        const inbox = page.locator('.mmm-me-section:visible').getByRole('link', { name: 'Notifications', exact: true });
+        await expect(inbox).toBeVisible();
+        const box = await inbox.boundingBox();
+        expect(box!.height).toBeGreaterThanOrEqual(48);
+      }
+      // Alice cannot read or mark Bob's private rows, even by guessing the ID.
+      const wrong = await page.request.post('/api/me/notifications', { data: { ids: [foreign.id], expectedUserId: member.user.id } });
+      expect((await wrong.json()).updated).toBe(0);
+      expect((await page.request.get(`/api/me/notifications?cursor=${foreign.id}`)).status()).toBe(404);
+      await page.locator('.mmm-me-section:visible').getByRole('link', { name: 'Notifications', exact: true }).click();
+      await expect(page.getByText('Scratch system notice')).toBeVisible();
+      await expect(page.getByText('Private other account notice')).toHaveCount(0);
+      await page.getByRole('button', { name: 'Mark all read' }).click();
+      await expect(page.getByRole('link', { name: 'Notifications · Unread' })).toHaveCount(0);
+      expect((await prisma.notification.findUnique({ where: { id: first.id } }))?.read).toBe(true);
+      expect((await prisma.notification.findUnique({ where: { id: foreign.id } }))?.read).toBe(false);
+      // A real community vote crosses the actual proposal's quorum.
+      const vote = await outsider.request.post('/api/feedback', { data: { action: 'vote', id: proposal.id } });
+      expect(vote.ok()).toBe(true);
+      const newFeed = await page.request.get('/api/me/notifications');
+      expect(newFeed.ok()).toBe(true);
+      const quorumNotices = (await newFeed.json()).notifications.filter((row: { type: string; body: string }) =>
+        row.type === 'COMMUNITY_VOTE' && /Scratch community change.*reached its voting quorum/.test(row.body));
+      expect(quorumNotices).toHaveLength(1);
+      await page.getByRole('link', { name: 'Me', exact: true }).click();
+      await expect(page.getByRole('link', { name: 'Notifications · Unread' })).toBeVisible();
+      await page.getByRole('link', { name: 'Notifications · Unread' }).click();
+      await expect(page).toHaveURL(/\/app\/me\/notifications$/);
+      await expect(page.getByText(/Scratch community change.*reached its voting quorum/)).toBeVisible();
+      // Wrong session-bound read-all cannot touch the other account.
+      expect((await outsider.request.post('/api/me/notifications', { data: { all: true, expectedUserId: member.user.id } })).status()).toBe(409);
+      expect((await prisma.notification.findUnique({ where: { id: foreign.id } }))?.read).toBe(false);
+      await prisma.featureRequest.delete({ where: { id: proposal.id } });
+    } finally {
+      await outsider.close();
+      await prisma.$disconnect();
+    }
+  });
+
+  test('legacy global email opt-outs survive migration and duplicate newsletter addresses stay suppressed', async ({ context, browser }) => {
+    const stamp = Date.now().toString(36);
+    const creator = await applySessionCookie(context, `e2e-email-owner-${stamp}@ihype.test`, {
+      profiles: [{ type: 'ARTIST', name: 'Scratch follower mail', verified: true }],
+    });
+    const anonymous = await browser.newContext({ baseURL: process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3000' });
+    const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+    const profileId = creator.profiles[0].id;
+    const ids: string[] = [];
+    try {
+      // Apply the actual migration's statements to a transaction-confined
+      // temporary copy of the old column shape, not the real scratch table.
+      const migration = readFileSync('prisma/migrations/20261227110000_follower_email_preference/migration.sql', 'utf8')
+        .replace(/^--.*$/gm, '').split(';').map(statement => statement.trim()).filter(Boolean);
+      expect(migration).toHaveLength(2);
+      await prisma.$transaction(async tx => {
+        await tx.$executeRawUnsafe('CREATE TEMP TABLE "NotificationPreference" ("id" text PRIMARY KEY, "newShows" boolean NOT NULL, "milestones" boolean NOT NULL, "weeklyDigest" boolean NOT NULL) ON COMMIT DROP');
+        await tx.$executeRawUnsafe(`INSERT INTO pg_temp."NotificationPreference" VALUES ('muted', false, false, false), ('partial', false, true, false), ('enabled', true, true, true)`);
+        // Because a temporary relation shadows the persistent relation, the
+        // unchanged unqualified migration targets only this temp table.
+        expect(await tx.$queryRawUnsafe(`SELECT to_regclass('pg_temp."NotificationPreference"') IS NOT NULL AS ready`)).toEqual([{ ready: true }]);
+        for (const statement of migration) await tx.$executeRawUnsafe(statement);
+        const rows = await tx.$queryRawUnsafe<Array<{ id: string; newShows: boolean; milestones: boolean; weeklyDigest: boolean; followerEmail: boolean }>>('SELECT * FROM pg_temp."NotificationPreference" ORDER BY id');
+        expect(rows).toEqual([
+          { id: 'enabled', newShows: true, milestones: true, weeklyDigest: true, followerEmail: true },
+          { id: 'muted', newShows: false, milestones: false, weeklyDigest: false, followerEmail: false },
+          { id: 'partial', newShows: false, milestones: true, weeklyDigest: false, followerEmail: true },
+        ]);
+      });
+
+      const optedOut = await prisma.user.create({
+        data: { username: `e2e-old-uns-${stamp}`, name: 'Scratch one-click unsubscribe', email: `e2e-old-uns-${stamp}@ihype.test`, emailVerified: new Date() },
+      });
+      ids.push(optedOut.id);
+      const bounced = await prisma.user.create({
+        data: { username: `e2e-old-bounce-${stamp}`, name: 'Scratch suppressed address', email: `e2e-old-bounce-${stamp}@ihype.test`, emailBounced: true },
+      });
+      ids.push(bounced.id);
+      await prisma.notificationPreference.create({
+        data: { userId: optedOut.id, newShows: true, milestones: true, weeklyDigest: true, followerEmail: true },
+      });
+      const secret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET;
+      if (!secret) throw new Error('Scratch authentication secret missing');
+      // Same HMAC contract as links in emails issued before this release.
+      const token = `${optedOut.id}.${createHmac('sha256', secret).update(`${optedOut.id}:email-unsubscribe`).digest('hex')}`;
+      const unsub = await anonymous.request.post(`/api/email/unsubscribe?token=${encodeURIComponent(token)}`);
+      expect(unsub.status()).toBe(200);
+      const preference = await prisma.notificationPreference.findUnique({ where: { userId: optedOut.id } });
+      expect(preference).toMatchObject({ followerEmail: false, newShows: true, milestones: true, weeklyDigest: true });
+      await prisma.follow.create({ data: { followerId: optedOut.id, followeeProfileId: profileId, notifyShows: true } });
+      // These confirmed public subscriptions may predate the account. The
+      // bounced account intentionally does NOT follow the creator, exercising
+      // the real case-insensitive SQL query across independently stored emails.
+      await prisma.newsletterSubscription.createMany({ data: [
+        { email: optedOut.email!.toUpperCase(), profileId, confirmedAt: new Date() },
+        { email: bounced.email!.toUpperCase(), profileId, confirmedAt: new Date() },
+        { email: `unconfirmed-${stamp}@ihype.test`, profileId },
+      ] });
+      const before = await prisma.profile.findUnique({ where: { id: profileId }, select: { fanMailLastSentAt: true } });
+      const send = await context.request.post(`/api/profile/${profileId}/fan-mail`, {
+        data: { subject: 'Synthetic suppression test', content: 'No recipient may receive this message.' },
+      });
+      expect(send.status()).toBe(200);
+      expect(await send.json()).toEqual({ ok: true, sent: 0, recipients: 0 });
+      expect(await prisma.profile.findUnique({ where: { id: profileId }, select: { fanMailLastSentAt: true } })).toEqual(before);
+      // Retired direct cron/admin endpoints cannot deliver even with a stale request.
+      for (const path of ['/api/cron/weekly-digest', '/api/cron/welcome-sequence', '/api/cron/artist-earnings']) {
+        expect((await anonymous.request.get(path)).status()).toBe(404);
+      }
+    } finally {
+      await prisma.newsletterSubscription.deleteMany({ where: { profileId } });
+      await prisma.follow.deleteMany({ where: { followeeProfileId: profileId } });
+      await prisma.notificationPreference.deleteMany({ where: { userId: { in: ids } } });
+      await prisma.user.deleteMany({ where: { id: { in: ids } } });
+      await prisma.profile.deleteMany({ where: { id: profileId, ownerId: creator.user.id } });
+      await prisma.user.deleteMany({ where: { id: creator.user.id } });
+      await anonymous.close();
+      await prisma.$disconnect();
+    }
+  });
+
   test('a ME sub-page draws no section strip, and a panel route still does', async ({ page }) => {
     await page.goto('/app/me/notifications');
     await expect(page.locator('.mmm-strip')).toHaveCount(0);
@@ -1815,15 +2186,19 @@ test.describe('Music · Map · Me shell', () => {
        profile editor's strip is the EDITOR's, never ME's panel list. Measured
        — the first draft of this test asserted no strip here and failed. */
     await page.goto('/app/me/profiles');
-    const own = page.locator('.mmm-strip');
+    const own = page.locator('.mmm-profile-loop');
     await expect(own).toBeVisible();
+    await expect(page.locator('.mmm-strip')).toHaveCount(0);
     await expect(own.getByRole('tab', { name: 'Settings', exact: true })).toHaveCount(0);
 
     // The panel routes are sections, and keep theirs.
     await page.goto('/app/me/settings');
-    const strip = page.locator('.mmm-strip');
+    const strip = page.locator('.mmm-profile-loop');
     await expect(strip).toBeVisible();
-    await expect(strip.locator('[role="tab"][aria-selected="true"]')).toHaveText('Settings');
+    await expect(page.locator('.mmm-strip')).toHaveCount(0);
+    await expect(strip.locator('[data-carousel-position="center"] button[aria-selected="true"]')).toHaveText('Settings');
+    await strip.getByRole('tab', { name: 'Profiles', exact: true }).click();
+    await expect(page).toHaveURL(/\/app\/me\?panel=profiles/);
   });
 
   /**
@@ -2026,53 +2401,78 @@ test.describe('ME with a real profile', () => {
     await signIn(context, ARTIST_EMAIL, [{ type: 'ARTIST', name: 'E2E MMM Artist' }]);
   });
 
-  test('mobile web ME exposes all account roles and sections in one current-context disclosure', async ({ page, context }, testInfo) => {
+  test('mobile ME uses one infinite section rail and a compact native role switcher', async ({ page, context }, testInfo) => {
     await applySessionCookie(context, 'e2e-compact-me@ihype.test', {
       profiles: [{ type: 'ARTIST', name: 'E2E Compact Artist', verified: true }, { type: 'VENUE', name: 'E2E Compact Venue', verified: true }],
       advertiser: { companyName: 'E2E Compact Advertiser' },
     });
+    await context.addInitScript(() => localStorage.setItem('ihype-accessibility-settings', JSON.stringify({ textScale: 1.4 })));
     await page.setViewportSize({ width: 393, height: 600 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/app/me?role=fan&section=profiles');
-    const trigger = page.getByRole('button', { name: /Sections in ME:/i });
-    const roleGroup = page.getByRole('group', { name: 'View as' });
-    const strip = page.getByRole('tablist', { name: /Sections in ME/i });
-    await expect(trigger).toHaveText('Profiles · Fan');
-    await expect(roleGroup).toHaveCount(0);
-    await expect(strip).toHaveCount(0);
+    const rail = page.getByRole('navigation', { name: 'Sections in ME' });
+    const center = rail.locator('[data-carousel-position="center"] button');
+    const rolePicker = page.getByRole('combobox', { name: 'View as' });
+    await expect(center).toHaveText('Profiles');
+    await expect(rolePicker).toHaveValue('fan');
+    await expect(rolePicker.locator('option')).toHaveCount(4);
+    await expect(page.locator('.mmm-strip')).toHaveCount(0);
     await expect(page.locator('.mmm-hype-link')).toBeVisible();
-    await page.evaluate(() => document.documentElement.classList.add('a11y-large-text'));
-    await expect(page.locator('html')).toHaveClass(/a11y-large-text/);
-    await testInfo.attach('compact-me-web-393x600', { body: await page.screenshot(), contentType: 'image/png' });
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ihype-text-scale').trim())).toBe('1.4');
+    for (const width of [393, 320]) {
+      await page.setViewportSize({ width, height: 600 });
+      for (const role of ['artist', 'venue', 'advertiser', 'fan']) {
+        await rolePicker.selectOption(role);
+        await expect(page).toHaveURL(new RegExp(`role=${role}`));
+        await expect(rolePicker).toHaveValue(role);
+        const box = (await rolePicker.boundingBox())!;
+        expect(box.width).toBeGreaterThanOrEqual(44);
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+      }
+      await testInfo.attach(`loop-me-${width}x600`, { body: await page.screenshot(), contentType: 'image/png' });
+      for (const [key, label] of [['ArrowLeft', 'Settings'], ['ArrowLeft', 'Info'], ['ArrowLeft', 'Profiles']] as const) {
+        await center.press(key);
+        await expect(center).toHaveText(label);
+        await expect(center).toHaveAttribute('aria-selected', 'true');
+        await expect(page.locator('.mmm-me-section:visible')).toHaveAttribute('aria-label', label);
+        await expect(rolePicker).toHaveCount(label === 'Profiles' ? 1 : 0);
+        const box = (await center.boundingBox())!;
+        expect(box.width).toBeGreaterThanOrEqual(44);
+        expect(box.height).toBeGreaterThanOrEqual(44);
+      }
+      await page.goBack();
+      await expect(center).toHaveText('Info');
+      await expect(rolePicker).toHaveCount(0);
+      await page.goForward();
+      await expect(center).toHaveText('Profiles');
+      await expect(rolePicker).toHaveValue('fan');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+  });
 
-    for (const [role, label] of [['artist', 'Artist'], ['venue', 'Venue'], ['advertiser', 'Advertiser'], ['fan', 'Fan']] as const) {
-      await trigger.click();
-      await expect(roleGroup.getByRole('button')).toHaveCount(4);
-      const next = roleGroup.getByRole('button', { name: label, exact: true });
-      await next.scrollIntoViewIfNeeded();
-      const box = await next.boundingBox();
-      expect(box!.width).toBeGreaterThanOrEqual(44);
-      expect(box!.height).toBeGreaterThanOrEqual(44);
-      expect(box!.x).toBeGreaterThanOrEqual(0);
-      expect(box!.x + box!.width).toBeLessThanOrEqual(393);
-      await next.click();
-      await expect(page).toHaveURL(new RegExp(`role=${role}`));
-      await expect(trigger).toHaveText(`Profiles · ${label}`);
-      await expect(roleGroup).toHaveCount(0);
-      await expect(page.locator('.mmm-hype-link')).toBeVisible();
+  test('ordinary My Pages tabs loop on one rail and preserve deep-link history', async ({ page, context }) => {
+    await applySessionCookie(context, 'e2e-ordinary-pages-loop@ihype.test');
+    await context.addInitScript(() => localStorage.setItem('ihype-accessibility-settings', JSON.stringify({ textScale: 1.4 })));
+    await page.setViewportSize({ width: 320, height: 600 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/app/me/profiles?tab=creator');
+    const rail = page.getByRole('navigation', { name: 'Pages sections' });
+    const center = rail.locator('[data-carousel-position="center"] button');
+    await expect(center).toHaveText('Creator');
+    await expect(page.locator('.mmm-strip')).toHaveCount(0);
+    for (const [label, id] of [['Search', 'search'], ['My Page', 'mypage'], ['Network', 'network'], ['Creator', 'creator']] as const) {
+      await center.press('ArrowRight');
+      await expect(center).toHaveText(label);
+      await expect(center).toHaveAttribute('aria-selected', 'true');
+      await expect(page).toHaveURL(new RegExp(`tab=${id}`));
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     }
-    for (const panel of ['Info', 'Settings']) {
-      await trigger.focus();
-      await page.keyboard.press('Space');
-      await strip.getByRole('tab', { name: panel, exact: true }).click();
-      await expect(trigger).toHaveText(panel);
-      await trigger.click();
-      await expect(roleGroup).toHaveCount(0);
-      await expect(strip.getByRole('tab', { name: panel, exact: true })).toHaveAttribute('aria-selected', 'true');
-      await page.keyboard.press('Escape');
-      await expect(trigger).toBeFocused();
-    }
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(393);
+    await page.goBack();
+    await expect(center).toHaveText('Network');
+    await page.goForward();
+    await expect(center).toHaveText('Creator');
   });
 
   /* SETTLE BEFORE MATCHING TEXT, and the count assertion is what does it.
@@ -2087,20 +2487,19 @@ test.describe('ME with a real profile', () => {
      Asserting ONE visible card first is both the settle and a real check: a
      genuine double render is two cards and fails here, so the `.first()` below
      can no longer absorb one. */
-  test('the HYPE link card renders and states that sharing needs no role', async ({ page }) => {
+  test('the HYPE link card invites friends with optional referral details', async ({ page }) => {
     await page.goto('/app/me');
     await expect(page.locator('.mmm-me-section:visible')).toHaveCount(1);
-    /* Same streaming anchor. The count assertion is also the genuine-double
-       -render guard this test's own preamble asks for, so it replaces nothing. */
-    await expect(page.locator('.mmm-hype-link')).toHaveCount(1);
-    await expect(page.locator('.mmm-hype-link')).toBeVisible();
-    /* The claim moved behind a disclosure when the card was made compact
-       (2026-09-03) — it sits above every ME panel, so its resting height is a
-       tax on all of them. The LINK stays visible; only the explanation folds.
-       Asserting it after opening keeps the claim pinned without pinning the
-       340px card back into place. */
-    await page.getByRole('group').filter({ hasText: 'How this works' }).locator('summary').first().click();
-    await expect(page.getByText(/Sharing needs no role and no signup/i).first()).toBeVisible();
+    const card = page.locator('.mmm-hype-link:visible');
+    await expect(card).toHaveCount(1);
+    await expect(card.getByRole('button', { name: 'Share: Your HYPE link' })).toBeVisible();
+    await expect(card.getByText('Invite friends to iHYPE', {exact:true})).toBeVisible();
+    const details = card.getByRole('button', {name:'How this works'});
+    await expect(details).toHaveAttribute('aria-expanded', 'false');
+    await details.click();
+    await expect(card.getByText('Invite friends to iHYPE. Eligible signups can earn you HYPE and eligible ticket referrals are credited to you, with no cash payout.')).toBeVisible();
+    await expect(card.getByText(/Referral attribution can last up to 30 days in the same browser/)).toBeVisible();
+    await expect(card.getByText(/This is not a playlist or a show-specific link/)).toBeVisible();
   });
 
   // The fan page creator was removed; Artist and Venue keep theirs. The role
@@ -2115,8 +2514,9 @@ test.describe('ME with a real profile', () => {
     const card = page.locator('.mmm-me-section:visible');
     await expect(card).toHaveCount(1);
     await expect(card.getByText(/Your page/i).first()).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Fan', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Artist', exact: true })).toBeVisible();
+    const rolePicker = page.getByRole('combobox', { name: 'View as' });
+    await expect(rolePicker).toHaveValue('artist');
+    await expect(rolePicker.locator('option')).toHaveText(['Fan', 'Artist']);
   });
 
   /* THE SWITCHER IS PROFILES-ONLY, and nothing measured that until an owner
@@ -2128,7 +2528,7 @@ test.describe('ME with a real profile', () => {
   test('the role switcher is on Profiles and on no other ME section', async ({ page }) => {
     await page.goto('/app/me?role=artist&section=profiles');
     await expect(page.locator('.mmm-me-section:visible')).toHaveCount(1);
-    await expect(page.getByRole('button', { name: 'Artist', exact: true })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'View as' })).toHaveValue('artist');
 
     for (const panel of ['settings', 'info']) {
       await page.goto(`/app/me?role=artist&panel=${panel}`);
@@ -2140,8 +2540,7 @@ test.describe('ME with a real profile', () => {
          the document twice for a frame while React swaps the streamed segment
          in, the same trap `e2e/admin-console.spec.ts` records. */
       await expect(page.locator('.mmm-hype-link')).toHaveCount(1);
-      await expect(page.getByRole('button', { name: 'Artist', exact: true })).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Fan', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('combobox', { name: 'View as' })).toHaveCount(0);
     }
   });
 
@@ -2317,6 +2716,53 @@ test.describe('bounded map queries', () => {
     const payload = await response.json();
     expect(payload.layer).toBe('events');
     expect(typeof payload.total).toBe('number');
+  });
+
+  test('venue calendar dates filter real events before result caps and clustering', async ({ request, context }) => {
+    const member = await applySessionCookie(context, 'e2e-local-map-days-'+Date.now()+'@ihype.test');
+    // Use the same UTC instant on neighboring clocks, near local midnight.
+    const day = new Date(Date.now()+14*86400000).toISOString().slice(0,10);
+    const next = new Date(Date.parse(day+'T12:00Z')+86400000).toISOString().slice(0,10);
+    const at = new Date(next+'T01:00Z');
+    const east = await seedShowWithTicket({buyerUserId:member.user.id,buyerEmail:member.user.email,key:'east-day',startsAt:at});
+    const london = await seedShowWithTicket({buyerUserId:member.user.id,buyerEmail:member.user.email,key:'london-day',startsAt:at});
+    const prisma = new PrismaClient({adapter:new PrismaPg({connectionString:databaseUrl()})});
+    try {
+      await prisma.profile.updateMany({where:{slug:{in:[east.venueSlug,london.venueSlug]}},data:{latitude:43.6565,longitude:-70.2568,discoverable:true}});
+      await prisma.show.update({where:{id:london.showId},data:{timeZone:'Europe/London'}});
+      const tag='scratch-local-date-'+member.user.id.slice(-8);
+      const original=await prisma.show.findUniqueOrThrow({where:{id:london.showId},select:{creatorId:true,venueProfileId:true}});
+      await prisma.show.updateMany({where:{id:{in:[east.showId,london.showId]}},data:{tags:[tag]}});
+      const endpoint = '/api/map/events?bbox=-70.4,43.5,-70.1,43.8&zoom=13&dates=';
+      const ids = async (dates:string) => {
+        const res=await request.get(endpoint+dates);
+        expect(res.ok()).toBe(true);
+        return (await res.json()).pins.map((pin:{id:string})=>pin.id);
+      };
+      expect(await ids(day)).toContain(east.showId);
+      expect(await ids(day)).not.toContain(london.showId);
+      expect(await ids(next)).toContain(london.showId);
+      expect(await ids(next)).not.toContain(east.showId);
+      expect(await ids(day+','+next)).toEqual(expect.arrayContaining([east.showId,london.showId]));
+      // Fill more than the map cap with high-HYPE shows inside the broad UTC
+      // candidate window but on the wrong civil day. The actual matching
+      // lower-HYPE event must survive, not get filtered after the cap.
+      await prisma.show.createMany({data:Array.from({length:241},(_,index)=>({
+        slug:`${tag}-cap-${index}`,title:'Wrong-day cap fixture',status:'SCHEDULED' as const,
+        creatorId:original.creatorId,venueProfileId:original.venueProfileId,startsAt:at,
+        timeZone:'Europe/London',tags:[tag],hypeCount:10000,moderationStatus:'APPROVED',
+      }))});
+      try { expect(await ids(day)).toContain(east.showId); }
+      finally { await prisma.show.deleteMany({where:{slug:{startsWith:tag+'-cap-'}}}); }
+      const clustered = await request.get('/api/map/events?bbox=-180,-80,180,80&zoom=2&genre='+tag+'&dates='+day);
+      expect(clustered.ok()).toBe(true);
+      expect(await clustered.json()).toMatchObject({clustered:true,total:1});
+      await prisma.profile.update({where:{slug:east.venueSlug},data:{discoverable:false}});
+      expect(await ids(day)).not.toContain(east.showId);
+      expect((await request.get(endpoint+'2027-02-30')).status()).toBe(400);
+      const tooMany=Array.from({length:32},(_,i)=>new Date(Date.parse(day+'T12:00Z')+i*86400000).toISOString().slice(0,10)).join(',');
+      expect((await request.get(endpoint+tooMany)).status()).toBe(400);
+    } finally { await prisma.$disconnect(); }
   });
 
   // A global-zoom request must come back aggregated, not as 10,000 rows.

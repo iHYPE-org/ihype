@@ -2,6 +2,9 @@
 
 import { useCallback, useRef } from 'react';
 import { usePlayIntent } from '@/components/mmm/MmmPlayIntent';
+import { useDataSavingPlayback } from '@/lib/playback-data-saving';
+import { useMediaPlayerClock } from '@/components/GlobalMediaPlayer';
+import './music-map-improvements.css';
 import { useI18n } from '@/components/I18nProvider';
 
 /**
@@ -83,9 +86,18 @@ function SkipGlyph({ dir }: { dir: 'prev' | 'next' }) {
 export type MmmNowPlayingTrack = {
   title: string;
   artist: string;
+  isAd?: boolean;
   initial: string;
   artworkUrl: string | null;
 };
+
+/** Clock ticks update only this tiny decorative indicator, never the map or shell. */
+function MiniProgress() {
+  const { currentTime, duration } = useMediaPlayerClock();
+  if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(currentTime)) return null;
+  const fraction = Math.max(0, Math.min(1, currentTime / duration));
+  return <span aria-hidden="true" className="mmm-mini-progress"><span style={{ transform: `scaleX(${fraction})` }} /></span>;
+}
 
 export function MmmNowPlaying({
   canTogglePlay,
@@ -95,6 +107,7 @@ export function MmmNowPlaying({
   onPrev,
   onTogglePlay,
   playing,
+  playbackError,
   track,
 }: {
   canTogglePlay: boolean;
@@ -105,10 +118,12 @@ export function MmmNowPlaying({
   onPrev: () => void;
   onTogglePlay: () => void;
   playing: boolean;
+  playbackError?: string | null;
   /** What the pill shows. Null means nothing is loaded, and nothing renders. */
   track: MmmNowPlayingTrack | null;
 }) {
   const { t } = useI18n();
+  const dataSaving = useDataSavingPlayback();
 
   /* Pause the current track, start what this surface offers, or turn the radio
      on — in that order. See MmmPlayIntent.tsx for why the registration is a
@@ -136,7 +151,7 @@ export function MmmNowPlaying({
   return (
     <div className="mmm-mini" role="region" aria-label={t('mmmNowPlaying.region', 'Now playing')}>
       <button
-        aria-label={t('mmmNowPlaying.openPlayer', 'Now playing: {title} by {artist}. Open the player.').replace('{title}', track.title).replace('{artist}', track.artist)}
+        aria-label={t('mmmNowPlaying.openPlayer', 'Now playing: {title} by {artist}. Open the player.').replace('{title}', track.title).replace('{artist}', track.isAd ? t('globalMediaPlayer.advertisement', 'Advertisement') : track.artist)}
         className="mmm-mini-open"
         aria-haspopup="dialog"
         onClick={onExpand}
@@ -157,18 +172,19 @@ export function MmmNowPlaying({
         type="button"
       >
         <span className="mmm-mini-art">
-          {track.artworkUrl
+          {dataSaving === false && track.artworkUrl
             ? <img alt="" src={track.artworkUrl} />
             : <span aria-hidden="true">{track.initial}</span>}
         </span>
         <span className="mmm-mini-meta">
-          <span className="mmm-mini-title">{track.title}</span>
-          <span className="mmm-mini-artist">{track.artist}</span>
+          <span className="mmm-mini-title">{track.isAd ? `${t('globalMediaPlayer.advertisement', 'Advertisement')}: ` : ''}{track.title}</span>
+          <span className="mmm-mini-artist" role={playbackError ? 'status' : undefined}>{playbackError || (track.isAd ? t('globalMediaPlayer.advertisement', 'Advertisement') : track.artist)}</span>
         </span>
         <svg aria-hidden="true" className="mmm-mini-expand" fill="none" height="16" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 16 16" width="16">
           <path d="M3 10l5-5 5 5" />
         </svg>
       </button>
+      <MiniProgress />
       <div className="mmm-mini-transport">
         <button
           aria-label={t('mmmNowPlaying.previous', 'Previous')}

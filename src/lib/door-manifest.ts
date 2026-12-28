@@ -15,8 +15,7 @@
  *    a list of every ticket to the show, ready to be copied. The manifest
  *    carries a SHA-256 of each code instead, domain-separated by the show, so
  *    the phone can recognise a code it is shown and cannot produce one. A
- *    stolen phone gives up the holder names on the list and nothing that
- *    opens a door.
+ *    stolen phone gives up only fingerprints, no holder names or credentials.
  *
  * 2. THE SERVER'S ANSWER WINS. An offline admission is provisional: the phone
  *    records it, admits the fan, and posts it when it can. If the server then
@@ -43,14 +42,11 @@ const TICKET_CODE = /^[A-Za-z0-9][A-Za-z0-9_-]{5,63}$/;
 
 /** The manifest format. Bump when an entry's shape changes so a stale copy on
  *  a phone is discarded rather than misread. */
-export const DOOR_MANIFEST_VERSION = 1;
+export const DOOR_MANIFEST_VERSION = 2;
 
 export type DoorManifestEntry = {
   /** `hashTicketCode(showId, serializedId)`. Never the code itself. */
   h: string;
-  /** Who the ticket was issued to, so the door can greet them and so a
-   *  refused code can be told apart from a wrong name. */
-  name: string;
 };
 
 export type DoorManifest = {
@@ -62,6 +58,7 @@ export type DoorManifest = {
   /** When the server built it. An old manifest is missing every ticket sold
    *  since, and the scanner says so beside the count. */
   fetchedAt: string;
+  expiresAt: string;
   /** Tickets that can still be admitted. */
   valid: DoorManifestEntry[];
   /** Hashes of tickets ALREADY scanned when the manifest was built, so a
@@ -84,7 +81,7 @@ export type LocalDoorScan = {
 };
 
 export type OfflineVerdict =
-  | { kind: 'admit'; name: string }
+  | { kind: 'admit'; name: null }
   | { kind: 'duplicate'; name: string | null; at: string | null }
   | { kind: 'already-scanned' }
   | { kind: 'unknown' };
@@ -167,7 +164,7 @@ export function judgeOffline(
   if (!manifest) return { kind: 'unknown' };
   if (manifest.scanned.includes(hash)) return { kind: 'already-scanned' };
   const entry = manifest.valid.find((row) => row.h === hash);
-  if (entry) return { kind: 'admit', name: entry.name };
+  if (entry) return { kind: 'admit', name: null };
   return { kind: 'unknown' };
 }
 
@@ -195,5 +192,14 @@ export function resolveScanTimestamp(claimed: unknown, now: Date = new Date()): 
 export function isUsableManifest(value: unknown, showId: string): value is DoorManifest {
   if (!value || typeof value !== 'object') return false;
   const m = value as Partial<DoorManifest>;
-  return m.v === DOOR_MANIFEST_VERSION && m.showId === showId && Array.isArray(m.valid) && Array.isArray(m.scanned);
+  return m.v === DOOR_MANIFEST_VERSION && m.showId === showId && typeof m.fetchedAt === 'string' && typeof m.expiresAt === 'string' && Array.isArray(m.valid) && m.valid.every(entry => entry != null && /^[a-f0-9]{64}$/.test(entry.h)) && Array.isArray(m.scanned) && m.scanned.every(hash => typeof hash === 'string' && /^[a-f0-9]{64}$/.test(hash));
+}
+
+
+export const DOOR_DOWNLOAD_TTL_MS = 24 * 60 * 60 * 1000;
+
+export function isFreshManifest(manifest: DoorManifest | null, now = Date.now()): boolean {
+  if (!manifest) return false;
+  const fetched = Date.parse(manifest.fetchedAt), expires = Date.parse(manifest.expiresAt);
+  return Number.isFinite(fetched) && Number.isFinite(expires) && fetched <= now && expires > now && expires - fetched <= DOOR_DOWNLOAD_TTL_MS;
 }

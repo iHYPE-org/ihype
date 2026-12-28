@@ -1,3 +1,6 @@
+import { publicProfileCopy } from '@/lib/profile-copy';
+import type { OwnerEditTarget } from '@/lib/site-owner-edit';
+import { geometryStyle } from '@/lib/site-geometry';
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { cache, type CSSProperties } from 'react';
@@ -13,13 +16,16 @@ import { SiteRecommend } from '@/components/SiteRecommend';
 import { HypeButton } from '@/components/HypeButton';
 import { SitePitchForm } from '@/components/SitePitchForm';
 import { SiteQuickDock } from '@/components/SiteQuickDock';
-import { getLocale } from '@/lib/i18n/server';
+import { getLocale, getServerT } from '@/lib/i18n/server';
 import { formatCalendarDay, formatDate, formatDoorTime, formatNumber } from '@/lib/format-locale';
 import { notFound } from 'next/navigation';
 import { db } from '@/lib/db';
 import { siteHeroImage, siteHeroPosition, siteGraphicKey, siteVideoEmbed, activeSiteFeatures, readProfileSiteConfig, readSiteWorkspace, isSafeSiteContactUrl, isSafeSiteUrl, parseHousePlaylistUrl, isPublicSiteEligible, orderedSiteSections, resolveSitePrimaryAction, profileSiteShareCard, siteSectionLabels, type SiteSectionId } from '@/lib/profile-site';
 import { shouldHideDemoContent, isDemoUser } from '@/lib/runtime-flags';
 import { SiteMusicPlayer } from '@/components/SiteMusicPlayer';
+import { SitePublicFragment } from '@/components/SitePublicFragment';
+import { PublicShareButton } from '@/components/PublicShareButton';
+import { publicTrackAnchor } from '@/lib/public-share';
 import { SiteVideoPlayer } from './SiteVideoPlayer';
 import './site.css';
 
@@ -31,7 +37,7 @@ const getSiteProfile = cache(async (slug: string) => {
     where: { slug },
     select: {
       id: true, slug: true, name: true, type: true, headline: true, bio: true,
-      aboutContent: true, city: true, stateRegion: true, heroImage: true,
+      aboutContent: true, links: true, city: true, stateRegion: true, heroImage: true, avatarImage: true,
       hypeCount: true, merchUrl: true, merchContent: true,
       capacity: true, roomType: true, addressLine1: true, postalCode: true, country: true, hoursText: true,
       ownerId: true, siteConfig: true, verificationStatus: true, discoverable: true,
@@ -55,12 +61,12 @@ async function getDraftPreview(slug: string) {
   if (!session?.user?.id) return null;
   const profile = await getSiteProfile(slug);
   if (!profile || !canManageOwnedResource(session, profile.ownerId)) return null;
-  return { profile, site: readSiteWorkspace(profile.siteConfig, profile.type).draft };
+  return { profile, site: readSiteWorkspace(profile.siteConfig, profile.type, profile).draft };
 }
 
 type SitePageProps = {
   params: Promise<{ slug: string }>;
-  searchParams?: Promise<{ preview?: string; audience?: string; via?: string }>;
+  searchParams?: Promise<{ preview?: string; embedded?: string; edit?: string; audience?: string; via?: string }>;
 };
 
 export async function generateMetadata({ params, searchParams }: SitePageProps): Promise<Metadata> {
@@ -76,6 +82,7 @@ export async function generateMetadata({ params, searchParams }: SitePageProps):
     openGraph: {
       title: share.title,
       description: share.description,
+      url: `/site/${page.profile.slug}`,
       images: share.image ? [{ url: share.image }] : undefined,
     },
     twitter: {
@@ -91,11 +98,31 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
   const { slug } = await params;
   const query = await searchParams;
   const preview = query?.preview === 'draft';
+  const embedded = preview && query?.embedded === '1';
+  const ownerEditing = embedded && query?.edit === '1';
   const audience = preview ? query?.audience : undefined;
   const signedInPreview = audience === 'follower' || audience === 'creator';
   const result = preview ? await getDraftPreview(slug) : await getPublishedSite(slug);
   if (!result) notFound();
   const { profile, site } = result;
+  // The edit capability is only emitted after the owner-authorized draft
+  // lookup above. The parent additionally verifies this exact frame/document.
+  const t = ownerEditing ? await getServerT() : null;
+  const editLabels: Record<OwnerEditTarget, string> | null = t ? {
+    artwork: t('siteOwnerEdit.artwork', 'Edit artwork'),
+    bio: t('siteOwnerEdit.bio', 'Edit bio'),
+    tracks: t('siteOwnerEdit.tracks', 'Edit tracks'),
+    gallery: t('siteOwnerEdit.gallery', 'Edit gallery'),
+    externalVideo: t('siteOwnerEdit.externalVideo', 'Edit video links'),
+    videos: t('siteOwnerEdit.videos', 'Edit videos'),
+  } : null;
+  function editControl(target: OwnerEditTarget) {
+    if (!editLabels) return null;
+    return <button type="button" className="ih-site-owner-edit" data-site-owner-edit={target}>
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 5 4 4M4 20l5-1L20 8a2.8 2.8 0 0 0-4-4L5 15z" /></svg>
+      <span>{editLabels[target]}</span>
+    </button>;
+  }
   const features = activeSiteFeatures(site);
   const [locale, { events, tracks, videos, release, featuredShowId }, session] = await Promise.all([
     getLocale(),
@@ -117,8 +144,9 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
   }) : [];
   const audio = site.stickyAudio && profile.type === 'ARTIST' && site.sections.music ? tracks[0] : undefined;
   const contactUrl = site.sections.contact && isSafeSiteContactUrl(site.contactUrl) ? site.contactUrl : '';
-  const about = site.sections.about ? site.bio || profile.aboutContent || profile.bio : null;
-  const tagline = site.tagline || profile.headline;
+  const copy = publicProfileCopy(profile);
+  const about = site.sections.about ? site.bio || copy.about : null;
+  const tagline = site.tagline || copy.headline;
   const location = [profile.city, profile.stateRegion].filter(Boolean).join(', ');
   const venueAddress = profile.addressLine1 ? [profile.addressLine1, profile.city, profile.stateRegion, profile.postalCode, profile.country].filter(Boolean).join(', ') : '';
   const merchUrl = isSafeSiteUrl(profile.merchUrl) ? profile.merchUrl : null;
@@ -161,8 +189,8 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
 
   return (
     <main className={`ih-site ih-site--${site.theme}`} data-custom-accent={site.accentColor || undefined} data-site-background={site.pageBackground}
-      data-typography={site.typography} data-align={site.textAlign} data-spacing={site.spacing} style={{ ...micrositeThemeVars(site.theme), '--site-custom-accent': site.accentColor || undefined } as CSSProperties}>
-      {!preview && <SiteVisitTracker profileId={profile.id} viaShareCard={query?.via === 'share-card'} />}
+      data-embedded-preview={embedded || undefined} data-owner-edit-profile={ownerEditing ? profile.id : undefined} data-typography={site.typography} data-align={site.textAlign} data-spacing={site.spacing} style={{ ...micrositeThemeVars(site.theme), '--site-custom-accent': site.accentColor || undefined } as CSSProperties}>
+      {!preview && <><SiteVisitTracker profileId={profile.id} viaShareCard={query?.via === 'share-card'} /><SitePublicFragment /></>}
       <SiteBackgroundArt site={site} profile={profile} target="page" />
       <div className="ih-site-inner">
         <nav className="ih-site-nav" aria-label="Website navigation">
@@ -180,21 +208,29 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
           {hero && <img className="ih-site-hero-image" src={hero} alt="" style={siteHeroPosition(site)} fetchPriority="high" />}
           <div className="ih-site-hero-shade" />
           <div className="ih-site-hero-text">
+            {!hero && profile.avatarImage && site.heroLayout === 'compact' && <img className="ih-site-hero-avatar" src={profile.avatarImage} alt="" />}
             <span className="ih-site-eyebrow">{profile.type === 'VENUE' ? 'Live music venue' : 'Independent artist'}{location ? ` · ${location}` : ''}</span>
             <h1>{name}</h1>
             {tagline && <p>{tagline}</p>}
-            {primary && (
+            {(primary || !preview) && (
               <div className="ih-site-hero-actions">
-                <SitePrimaryLink destination={primary} profileId={preview ? undefined : profile.id} className="ih-site-button" href={primaryLinks[primary].href}
+                {primary && <SitePrimaryLink destination={primary} profileId={preview ? undefined : profile.id} className="ih-site-button" href={primaryLinks[primary].href}
                   target={primary === 'merch' || (preview && primary === 'contact') ? '_blank' : undefined}
-                  rel="noopener noreferrer">{primaryLinks[primary].label}</SitePrimaryLink>
+                  rel="noopener noreferrer">{primaryLinks[primary].label}</SitePrimaryLink>}
+                {!preview && <PublicShareButton path={`/site/${profile.slug}`} title={name} />}
               </div>
             )}
+            {ownerEditing && <div className="ih-site-owner-edit-row">
+              {editControl('artwork')}
+              {!visible.about && editControl('bio')}
+              {profile.type === 'ARTIST' && !visible.music && !visible.release && editControl('tracks')}
+              {profile.type === 'VENUE' && !visible.gallery && !visible.videos && editControl('gallery')}
+            </div>}
           </div>
         </header>
 
         {audience === 'creator' && visible.request && <p className="ih-site-copy">Use Recommend to suggest a booking.</p>}
-        {preview && orderedSiteSections(site.sectionOrder, profile.type).some(id => site.sections[id] && !visible[id]) && (
+        {preview && !embedded && orderedSiteSections(site.sectionOrder, profile.type).some(id => site.sections[id] && !visible[id]) && (
           <details>
             <summary>Hidden empty sections</summary>
             <ul>{orderedSiteSections(site.sectionOrder, profile.type).filter(id => site.sections[id] && !visible[id])
@@ -203,15 +239,16 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
         )}
         {order.map((id) => {
           return (
-            <section key={id} id={id} data-site-background={site.moduleBackgrounds[id] ?? 'theme'} className={id === 'merch' || id === 'contact' ? 'ih-site-section ih-site-contact' : 'ih-site-section'}>
+            <section key={id} id={id} style={geometryStyle(site.sectionGeometry[id])} tabIndex={id === 'release' ? -1 : undefined} data-site-background={site.moduleBackgrounds[id] ?? 'theme'} className={id === 'merch' || id === 'contact' ? 'ih-site-section ih-site-contact' : 'ih-site-section'}>
               <SiteBackgroundArt site={site} profile={profile} target={id} />
               {id === 'about' && (<>
                   <h2>About {profile.name}</h2>
+                  {editControl('bio')}
                   <p className="ih-site-copy">{about}</p>
               </>)}
 
               {id === 'shows' && (
-                <details className="ih-site-tour" open={profile.type === 'VENUE' || primary === 'shows' || Boolean(features.featuredShowId && featuredShowId === features.featuredShowId)}>
+                <details className="ih-site-tour" open={profile.type === 'VENUE' || site.moduleLayouts.shows === 'cards' || primary === 'shows' || Boolean(features.featuredShowId && featuredShowId === features.featuredShowId)}>
                   <summary><h2>{profile.type === 'ARTIST' ? 'Upcoming tour' : siteSectionLabels.shows}</h2></summary>
                   <div className="ih-site-show-list" data-layout={site.moduleLayouts.shows}>
                     {events.map(show => {
@@ -248,14 +285,15 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
 
               {id === 'music' && (<>
                   <h2>Music</h2>
-                  {audio ? <SiteMusicPlayer tracks={tracks} quickActions={{ hype: visible.hype, shows: visible.shows, tickets: events.some(event => event.kind === 'show' && event.isTicketed), contact: visible.contact }} /> : <div className="ih-site-track-list">
+                  {editControl('tracks')}
+                  {audio ? <SiteMusicPlayer privatePreview={preview} tracks={tracks} quickActions={{ hype: visible.hype, shows: visible.shows, tickets: events.some(event => event.kind === 'show' && event.isTicketed), contact: visible.contact }} /> : <div className="ih-site-track-list">
                     {tracks.map(track => (
-                      <div key={track.hexId} className="ih-site-track">
+                      <div key={track.hexId} id={publicTrackAnchor(track.hexId) ?? undefined} tabIndex={-1} className="ih-site-track">
                         <div className="ih-site-track-heading">
                           {track.artworkUrl ? <img src={track.artworkUrl} alt="" loading="lazy" /> : <span className="ih-site-track-placeholder" aria-hidden="true">♫</span>}
                           <strong>{track.title}</strong>
                         </div>
-                        <audio controls preload="none" src={`/api/public-media/${track.hexId}`} aria-label={`Play ${track.title}`} />
+                        <audio controls preload="none" src={preview ? `/api/media/${track.hexId}` : `/api/public-media/${track.hexId}`} aria-label={`Play ${track.title}`} />
                       </div>
                     ))}
                   </div>}
@@ -263,6 +301,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
 
               {id === 'videos' && (<>
                   <h2>Videos</h2>
+                  {editControl(videos.length ? 'videos' : 'externalVideo')}
                   <div className="ih-site-video-grid">
                     {externalVideos.map((src, index) => (
                       <figure className="ih-site-video" key={`external-${index}`}>
@@ -280,6 +319,7 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
 
               {id === 'gallery' && (<>
                   <h2>{siteSectionLabels.gallery}</h2>
+                  {editControl('gallery')}
                   <div className="ih-site-gallery">
                     {site.galleryImages.map((file, index) => (
                       <figure key={index}>
@@ -305,7 +345,8 @@ export default async function ProfileSite({ params, searchParams }: SitePageProp
               {id === 'release' && release && (
                 <>
                   <h2>{siteSectionLabels.release}</h2>
-                  <SiteFeaturedRelease key={release.hexId} track={release} layout={site.moduleLayouts.release}
+                  {editControl('tracks')}
+                  <SiteFeaturedRelease privatePreview={preview} key={release.hexId} track={release} layout={site.moduleLayouts.release}
                     date={formatDate(locale, release.publishAt ?? release.createdAt, { dateStyle: 'long' })} />
                 </>
               )}

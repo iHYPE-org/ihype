@@ -1,11 +1,13 @@
 import { ImageResponse } from 'next/og';
 import { db } from '@/lib/db';
+import { canPublicShareShow } from '@/lib/show-detail';
 import { getServerT } from '@/lib/i18n/server';
 import { formatDoorTime } from '@/lib/format-locale';
 import { BrandMarkImage } from '@/components/brand/BrandMarkImage';
 import { OG, OG_FRAME, OG_KICKER } from '@/app/api/og/palette';
 
 export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 export const alt = 'Show on iHYPE';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
@@ -16,13 +18,17 @@ export default async function OgImage({ params }: { params: Promise<{ slug: stri
   const show = await db.show.findUnique({
     where: { slug },
     select: {
-      title: true, startsAt: true, timeZone: true, status: true,
+      title: true, startsAt: true, timeZone: true, status: true, creatorId: true, moderationStatus: true,
       venueProfile: { select: { name: true, city: true, stateRegion: true } },
       headlinerProfile: { select: { name: true } },
     },
   });
 
-  const title = show?.title ?? t('showsSlugOpengraphImage.show', 'Show');
+  // Never publish the metadata of a draft or moderation-held event.
+  if (!show || !canPublicShareShow(show)) {
+    return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
+  }
+  const title = show.title || t('showsSlugOpengraphImage.show', 'Show');
   const date = show?.startsAt
     ? formatDoorTime('en', show.startsAt, show.timeZone, { month: 'short', day: 'numeric', year: 'numeric' })
     : '';
@@ -58,6 +64,6 @@ export default async function OgImage({ params }: { params: Promise<{ slug: stri
         {`ihype.org/shows/${slug}`}</div>
       </div>
     ),
-    { ...size }
+    { ...size, headers: { 'Cache-Control': 'public, max-age=0, must-revalidate' } }
   );
 }

@@ -8,6 +8,7 @@ import { createPortal } from 'react-dom';
 import { useI18n } from '@/components/I18nProvider';
 import {
   GUIDE_OPEN_PARAM,
+  WELCOME_TASK_PARAM,
   guideSeenKey,
   guideHiddenKey,
   guideProgress,
@@ -35,7 +36,7 @@ function stepCopy(t: T, step: GuideStep): { title: string; body: string } {
     };
     case 'advertiser-dashboard': return {
       title: t('gettingStarted.advertiserDashboardTitle', 'Manage your campaigns'),
-      body: t('gettingStarted.advertiserDashboardBody', 'Find your advertiser profile, campaign status, delivery reports and billing details. No campaign is required.'),
+      body: t('gettingStarted.advertiserDashboardBody', "Review campaign status, confirmed delivery and billing. Radio ads are labeled and counted when audio actually plays. Buying a campaign is optional."),
     };
     case 'advertiser-terms': return {
       title: t('gettingStarted.advertiserTermsTitle', 'Read the terms and privacy policy'),
@@ -43,7 +44,7 @@ function stepCopy(t: T, step: GuideStep): { title: string; body: string } {
     };
     case 'artist-about': return {
       title: t('gettingStarted.artistAboutTitle', 'Add a photo and a short bio'),
-      body: t('gettingStarted.artistAboutBody', 'Fans and venues see this first. Two sentences about who you are and where you play is plenty.'),
+      body: t('gettingStarted.artistAboutBody', "Add a photo and bio. Preview the site made from your profile, tap a section to edit its draft, then explicitly publish when ready."),
     };
     case 'artist-track': return {
       title: t('gettingStarted.artistTrackTitle', 'Upload a track'),
@@ -55,11 +56,11 @@ function stepCopy(t: T, step: GuideStep): { title: string; body: string } {
     };
     case 'artist-show': return {
       title: t('gettingStarted.artistShowTitle', 'Add a show'),
-      body: t('gettingStarted.artistShowBody', 'Pick the venue and the date. If you do not run the room, it goes to the venue as a draft to confirm.'),
+      body: t('gettingStarted.artistShowBody', "From your profile Dashboard or Tour / events, create an event or request a venue. Private drafts stay separate. Review and sign the split; download your signed copy and check delivery status."),
     };
     case 'venue-about': return {
       title: t('gettingStarted.venueAboutTitle', 'Add your logo and a short description'),
-      body: t('gettingStarted.venueAboutBody', 'What kind of room it is and what nights you run. This is what fans and artists read first.'),
+      body: t('gettingStarted.venueAboutBody', "Add a logo and description. Preview the site made from your profile, tap a section to edit its draft, then explicitly publish when ready."),
     };
     case 'venue-details': return {
       title: t('gettingStarted.venueDetailsTitle', 'Add your address and capacity'),
@@ -71,7 +72,7 @@ function stepCopy(t: T, step: GuideStep): { title: string; body: string } {
     };
     case 'venue-event': return {
       title: t('gettingStarted.venueEventTitle', 'Publish your first event'),
-      body: t('gettingStarted.venueEventBodyAgreement', 'Date, lineup and ticket price. Send each act a split to sign; tickets go on sale once every act has signed.'),
+      body: t('gettingStarted.venueEventBodyAgreement', "Use Dashboard or Tour / events to create an event. Private drafts stay separate. Review and sign each act’s split before ticket sales; check copy status and assign door staff for that event. Authorized door staff can prepare an offline list; admissions are provisional until synced."),
     };
     case 'venue-demand': return {
       title: t('gettingStarted.venueDemandTitle', 'See who fans want you to book'),
@@ -79,15 +80,27 @@ function stepCopy(t: T, step: GuideStep): { title: string; body: string } {
     };
     case 'fan-listen': return {
       title: t('gettingStarted.fanListenTitle', 'Find music'),
-      body: t('gettingStarted.fanListenBody', 'Listen has discovery, radio, charts and your playlists. Search is at the top.'),
+      body: t('gettingStarted.fanListenBody', "In Listen, play local music, start Artist radio or search and open your library. Tap the player for artwork, lyrics and Up next. Radio ads are labeled. Saved queues belong to your account; restored playback stays paused. Data-saving is in Me → Settings. Discover highlights recent releases, nearby shows and followed artists with no automatic playback."),
     };
     case 'fan-map': return {
       title: t('gettingStarted.fanMapTitle', 'Find shows near you'),
-      body: t('gettingStarted.fanMapBody', 'The map starts where you are. Tap a pin to see a venue or an event.'),
+      body: t('gettingStarted.fanMapBody', "Open Map for events, choose a date or pin. Listen also shows Tonight’s shows when available. Save a show or open its calendar file; location is optional."),
     };
     case 'fan-hype': return {
       title: t('gettingStarted.fanHypeTitle', 'HYPE the artists you back'),
-      body: t('gettingStarted.fanHypeBody', 'A HYPE tells venues who their city wants to see. You can also ask a venue to book an act.'),
+      body: t('gettingStarted.fanHypeBody', 'HYPE artists you support so venues can see demand, or ask a venue to book an act. Artist, venue and show share links point to that content. Use Share in the player for eligible tracks.'),
+    };
+    case 'fan-share': return {
+      title: t('gettingStarted.fanShareTitle', 'Invite friends with your HYPE link'),
+      body: t('gettingStarted.fanShareBody', 'In Me, use your HYPE sharing tile when available. Eligible signups can earn HYPE and eligible ticket referrals are credited, not paid. This is your personal invite, not a content link.'),
+    };
+    case 'artist-workspace': return {
+      title: t('gettingStarted.creatorWorkspaceTitle', 'Explore your profile workspace'),
+      body: t('gettingStarted.artistWorkspaceBody', 'Me → Profiles: select your owned page. Swipe the section rail: Dashboard, About, Stats & analytics, Media, Tour / events, Page creator and Press kit. Dashboard has quick actions; your last owned page and section can resume on this device.'),
+    };
+    case 'venue-workspace': return {
+      title: t('gettingStarted.creatorWorkspaceTitle', 'Explore your profile workspace'),
+      body: t('gettingStarted.venueWorkspaceBody', 'Me → Profiles: select your owned page. Swipe the section rail: Dashboard, About, Stats & analytics, Media, Tour / events and Page creator. Dashboard has quick actions; your last owned page and section can resume on this device.'),
     };
     case 'fan-quiz': return {
       title: t('gettingStarted.fanQuizTitle', 'Try music trivia'),
@@ -95,11 +108,11 @@ function stepCopy(t: T, step: GuideStep): { title: string; body: string } {
     };
     case 'fan-experience': return {
       title: t('gettingStarted.fanExperienceTitle', 'Make iHYPE yours'),
-      body: t('gettingStarted.fanExperienceBody', 'Explore appearance presets and simplify navigation in Me → Settings. You can always restore the original layout.'),
+      body: t('gettingStarted.fanExperienceBody', 'Explore appearance presets and simplify navigation in Me → Settings. You can always restore the original layout. Open Notifications below Fan stats, or tap the red star next to Me when new notifications arrive.'),
     };
     case 'fan-tickets': return {
       title: t('gettingStarted.fanTicketsTitle', 'Keep your tickets here'),
-      body: t('gettingStarted.fanTicketsBody', 'Tickets show a QR code at the door and still open with no signal.'),
+      body: t('gettingStarted.fanTicketsBody', "Open Tickets for saved shows and calendar files. For admission, download your ticket while online before going to the door."),
     };
   }
 }
@@ -150,6 +163,7 @@ export function MmmGettingStarted({ suspended = false }: { suspended?: boolean }
   const pathname = usePathname();
   const router = useRouter();
   const forced = searchParams.get(GUIDE_OPEN_PARAM) === '1';
+  const fromWelcome = searchParams.get(WELCOME_TASK_PARAM) === '1';
 
   const [open, setOpen] = useState(false);
   const [guides, setGuides] = useState<NamedGuide[]>([]);
@@ -172,6 +186,7 @@ export function MmmGettingStarted({ suspended = false }: { suspended?: boolean }
     const seenKey = guideSeenKey(userId);
     const hidden = readStorage('local', guideHiddenKey(userId)) === '1';
     if (!forced) {
+      if (fromWelcome) { writeStorage('session', seenKey, '1'); return; }
       if (hidden || readStorage('session', seenKey) === '1') return;
       // An automated browser is not a new member. Every browser spec and both
       // layout instruments (measure:layout, the tap census) start as a fresh
@@ -203,7 +218,7 @@ export function MmmGettingStarted({ suspended = false }: { suspended?: boolean }
         else writeStorage('session', seenKey, null);
       });
     return () => { cancelled = true; };
-  }, [userId, forced]);
+  }, [userId, forced, fromWelcome]);
 
   // Seen means actually presented, not merely fetched while another
   // modal was on screen. Preserve per-account dismissal.

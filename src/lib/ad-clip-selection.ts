@@ -1,4 +1,5 @@
 import { db } from '@/lib/db';
+import { canDeliverAdWithinBudget } from '@/lib/ad-pricing';
 import { SCOPE_ORDER, allocateScopeSlots } from '@/lib/ad-scope-mix';
 import { buildAutoAdBreak, type AdvertisingScope, type ShowAdClip } from '@/lib/show-composer';
 
@@ -28,7 +29,7 @@ type ScopedAd = {
  * impressions first so delivery spreads across campaigns rather than pinning
  * to whichever was created first.
  *
- * Prisma cannot compare two columns (`spentCents < budgetCents`) in a WHERE
+ * Prisma cannot compare two columns (`spentCents <= budgetCents - legacy price`) in a WHERE
  * without raw SQL, so a batch is fetched and exhausted rows are dropped in JS.
  * Shared by both resolvers below — eligibility is one definition, or the
  * single-scope and weighted paths would disagree about what is airable.
@@ -53,7 +54,7 @@ async function viableAdsForScope(scope: AdvertisingScope): Promise<ScopedAd[]> {
      budgets, and it is the date window above that decides everything else.
      Do not reintroduce a spend check for sponsorships: going dark mid-term is
      precisely the failure the flat model exists to remove. */
-  return candidates.filter((ad) => ad.pricingModel !== 'METERED' || ad.budgetCents === 0 || ad.spentCents < ad.budgetCents);
+  return candidates.filter(canDeliverAdWithinBudget);
 }
 
 function toClip(ad: ScopedAd, scope: AdvertisingScope): ShowAdClip {

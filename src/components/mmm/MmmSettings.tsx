@@ -1,13 +1,17 @@
 'use client';
 
+import { shareHypeLink } from '@/lib/share-hype-link';
+
 import { useEffect, useState } from 'react';
 import { clearPrivateCaches } from '@/lib/private-cache';
+import { hasPendingDoorScans } from '@/lib/door-local-storage';
 import { QuizNotificationSetting } from '@/components/mmm/QuizNotificationSetting';
 import { unregisterNativePushDevice } from '@/lib/native-push-device';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { PasskeyManager } from '@/components/AuthScreens';
 import { useI18n } from '@/components/I18nProvider';
+import { setDataSavingPlayback, useDataSavingPlayback } from '@/lib/playback-data-saving';
 import { openExternalUrl } from '@/lib/open-external';
 import { MoneyTermsDisclosure } from '@/components/MoneyTermsDisclosure';
 import { MONEY_TERMS_VERSION, isMoneyTermsRole } from '@/lib/money-terms';
@@ -16,7 +20,7 @@ import { SETTLEMENT_DAYS_AFTER_SHOW } from '@/lib/split-agreement';
 interface Prefs {
   newShows: boolean;
   milestones: boolean;
-  weeklyDigest: boolean;
+  followerEmail: boolean;
   crateUploads: boolean;
   bookingRequests: boolean;
 }
@@ -169,12 +173,13 @@ function Row({ label, detail, action }: { label: string; detail: string; action?
 
 export function MmmSettings() {
   const { t } = useI18n();
+  const dataSaving = useDataSavingPlayback();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [emailVerified, setEmailVerified] = useState(true);
   const [role, setRole] = useState('FAN');
   const [prefs, setPrefs] = useState<Prefs>({
-    newShows: true, milestones: true, weeklyDigest: true,
+    newShows: true, milestones: true, followerEmail: true,
     crateUploads: true, bookingRequests: true,
   });
   const [discoverable, setDiscoverable] = useState(true);
@@ -382,24 +387,18 @@ export function MmmSettings() {
   /* One sentence, used by the OS share sheet and by the three channel links
      below it, so a member's link never arrives bare with no idea what it is. */
   const hypeLinkShareText = inviteHexId
-    ? t('settingsPage.hypeLinkShareTextFee', 'Come find live music with me on iHYPE — face-value tickets and a 0% platform fee: https://ihype.org/invite/{code}').replace('{code}', inviteHexId)
+    ? t('settingsPage.hypeLinkShareTextFee', 'Come discover local music with me on iHYPE: {link}').replace('{link}', `https://ihype.org/h/${inviteHexId}`)
     : '';
 
   async function shareInviteLink() {
     if (!inviteHexId) return;
-    const link = `https://ihype.org/invite/${inviteHexId}`;
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: t('settingsPage.shareTitle', 'Join me on iHYPE'), text: t('settingsPage.shareText', 'Join me on iHYPE — music discovery, tickets, and more.'), url: link });
-      } else if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(link);
-        setInviteCopied(true);
-        setTimeout(() => setInviteCopied(false), 1800);
-      } else {
-        window.prompt(t('settingsPage.copyInviteLinkPrompt', 'Copy your invite link'), link);
-      }
-    } catch {
-      // Ignore canceled shares / clipboard failures.
+    const link = `https://ihype.org/h/${inviteHexId}`;
+    const result = await shareHypeLink(link, t('settingsPage.shareTitle', 'Join me on iHYPE'), t('settingsPage.shareText', 'Join me on iHYPE — music discovery, tickets, and more.'));
+    if (result === 'copied') {
+      setInviteCopied(true);
+      setTimeout(() => setInviteCopied(false), 1800);
+    } else if (result === 'manual') {
+      window.prompt(t('settingsPage.copyInviteLinkPrompt', 'Copy your invite link'), link);
     }
   }
 
@@ -509,6 +508,14 @@ export function MmmSettings() {
       <Link className="mmm-charter-back" href="/app/me?panel=settings">‹ Me</Link>
       <h1>{t('settingsPage.title', 'Settings')}</h1>
       <p><Link href="/app/me/settings/experience">{t('myExperience.title', 'Appearance & Experience')} →</Link></p>
+      <section className="settings-section" aria-label={t('settingsPage.playback', 'Playback')}>
+        <h2 className="settings-section-title">{t('settingsPage.playback', 'Playback')}</h2>
+        <Row label={t('settingsPage.dataSavingPlayback', 'Data-saving playback')}
+          detail={t('settingsPage.dataSavingPlaybackDetail', 'On this browser, skip next-track preloads and show lightweight artwork placeholders in music shelves and players. Load full covers and artist videos when you choose. Audio quality and autoplay settings stay the same.')}
+          action={<button type="button" role="switch" aria-label={t('settingsPage.dataSavingPlayback', 'Data-saving playback')} aria-checked={dataSaving === true} disabled={dataSaving === null}
+            className={`settings-btn settings-data-saving-toggle ${dataSaving === true ? 'settings-btn-accent' : 'settings-btn-ghost'}`}
+            onClick={() => setDataSavingPlayback(dataSaving !== true)}>{dataSaving === true ? t('settingsPage.dataSavingOn', 'On') : t('settingsPage.dataSavingOff', 'Off')}</button>} />
+      </section>
 
       {loading ? (
         <p style={{ color: 'var(--ink-a65)', fontFamily: 'var(--font-mono)', fontSize: '0.9375rem' }}>{t('settingsPage.loading', 'Loading…')}</p>
@@ -520,10 +527,9 @@ export function MmmSettings() {
             </p>
           )}
           {/* The HYPE link, first (owner, 2026-08-24: "put HYPE link at top —
-              it does a lot"). One link, four jobs: shares liked playlists,
-              shares events, helps new members join iHYPE, and records
-              the tickets it helps sell (a referral, not a share, since
-              2026-09-25). The scoreboard below is
+              it does a lot"). The canonical personal referral link invites
+              new members and records eligible referrals, not ticket commissions.
+              The scoreboard below is
               /api/me/hype-link-stats — every figure a real table, an em dash
               where one could not be read. */}
           {inviteHexId && (
@@ -536,8 +542,8 @@ export function MmmSettings() {
                       {inviteCopied ? t('settingsPage.copied', 'Copied ✓') : t('settingsPage.share', 'Share')}
                     </button>
                   }
-                  detail={`ihype.org/invite/${inviteHexId}`}
-                  label={t('settingsPage.yourHypeLink', 'Share everything through it')}
+                  detail={`ihype.org/h/${inviteHexId}`}
+                  label={t('settingsPage.yourHypeLink', 'Invite friends to iHYPE')}
                 />
                 {/* Somewhere to send it. "Share" is the OS sheet, which is the
                     right default on a phone and nothing at all on a desktop
@@ -566,7 +572,7 @@ export function MmmSettings() {
                   </a>
                 </div>
                 <p className="settings-invite-note">
-                  {t('settingsPage.hypeLinkNoteTracks', 'Your HYPE link shares liked playlists and events, helps new members join iHYPE, and records every ticket it helps sell as your referral.')}
+                  {t('settingsPage.hypeLinkNoteTracks', 'Eligible signups can earn you HYPE and eligible ticket referrals are credited to you, with no cash payout.')}
                 </p>
                 <div className="settings-hype-stats">
                   {([
@@ -592,7 +598,7 @@ export function MmmSettings() {
           {/* Money methods — BOTH, for every role (owner, 2026-08-24:
               "Settings needs payment method AND payout method"). A payment
               method buys tickets; a payout method receives an artist's or a
-              venue's share. A HYPE link earns nothing since 2026-09-25, so the
+              venue's share. A HYPE link earns no ticket share since 2026-09-25, so the
               payout card tells a member with no creator page that they do not
               need one. Both run through Stripe's hosted pages. */}
           <div className="settings-section">
@@ -708,7 +714,7 @@ export function MmmSettings() {
             <div className="settings-group">
               <Row action={<Toggle checked={prefs.newShows} label={t('settingsPage.ticketDrops', 'Ticket drops')} onChange={(v) => setPrefs((p) => ({ ...p, newShows: v }))} />} detail={t('settingsPage.ticketDropsDetail', 'When artists you follow announce shows')} label={t('settingsPage.ticketDrops', 'Ticket drops')} />
               <Row action={<Toggle checked={prefs.milestones} label={t('settingsPage.hypeMilestones', 'Hype milestones')} onChange={(v) => setPrefs((p) => ({ ...p, milestones: v }))} />} detail={t('settingsPage.hypeMilestonesDetail', 'When your tracks hit hype thresholds')} label={t('settingsPage.hypeMilestones', 'Hype milestones')} />
-              <Row action={<Toggle checked={prefs.weeklyDigest} label={t('settingsPage.weeklyDigest', 'Weekly digest')} onChange={(v) => setPrefs((p) => ({ ...p, weeklyDigest: v }))} />} detail={t('settingsPage.weeklyDigestDetail', 'A weekly summary of upcoming shows and activity')} label={t('settingsPage.weeklyDigest', 'Weekly digest')} />
+              <Row action={<Toggle checked={prefs.followerEmail} label={t('settingsPage.followerEmail', 'Follower email')} onChange={(v) => setPrefs((p) => ({ ...p, followerEmail: v }))} />} detail={t('settingsPage.followerEmailDetail', 'Email messages from artists and venues you follow')} label={t('settingsPage.followerEmail', 'Follower email')} />
               {role === 'ARTIST' && (
                 <Row action={<Toggle checked={prefs.crateUploads} label={t('settingsPage.trackUploads', 'Track uploads')} onChange={(v) => setPrefs((p) => ({ ...p, crateUploads: v }))} />} detail={t('settingsPage.crateUploadsDetailRelease', 'When a release you scheduled goes live')} label={t('settingsPage.trackUploads', 'Track uploads')} />
               )}
@@ -791,6 +797,7 @@ export function MmmSettings() {
                      in `finally`, because signing out of a shared device must
                      never depend on a cache operation succeeding. */
                   event.preventDefault();
+                  if (hasPendingDoorScans() && !window.confirm(t('doorStaff.signoutWarning', 'Offline check-ins are waiting to sync. Reconnect before signing out, or continue and preserve fingerprint evidence only for venue-owner reconciliation.'))) return;
                   void Promise.allSettled([clearPrivateCaches(), unregisterNativePushDevice()]).finally(() => { window.location.href = '/api/auth/signout'; });
                 }}
               >{t('settingsPage.signOut', 'Sign out')}</a>} detail={t('settingsPage.signOutDetail', 'Sign out of iHYPE on this device')} label={t('settingsPage.signOutLabel', 'Sign out')} />
@@ -905,6 +912,7 @@ export function MmmSettings() {
         .settings-toggle input:checked ~ .settings-toggle-thumb { background: var(--bg); transform: translateX(18px); }
 
         .settings-btn { min-height: 44px; padding: 9px 18px; border-radius: 9px; font-size: 0.9375rem; font-weight: 600; cursor: pointer; transition: all 150ms; border: none; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+        .settings-btn.settings-data-saving-toggle { min-height: 48px; min-width: 48px; flex-shrink: 0; }
         .settings-btn-ghost { background: rgba(var(--surface-tint-rgb), .08); color: var(--ink); }
         .settings-btn-ghost:hover { background: rgba(var(--surface-tint-rgb), .14); }
         .settings-btn-danger { background: rgba(239,68,68,.12); color: var(--danger-text); }

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useI18n } from '@/components/I18nProvider';
 
 /**
@@ -19,12 +19,14 @@ export function LineupSplitResponder({
   showId,
   agreementText,
   agreementHash,
+  profileId,
   hasPayoutMethod,
   payoutSettingsHref,
 }: {
   showId: string;
   agreementText: string;
   agreementHash: string;
+  profileId: string;
   hasPayoutMethod: boolean;
   payoutSettingsHref: string;
 }) {
@@ -34,15 +36,18 @@ export function LineupSplitResponder({
   const [error, setError] = useState<string | null>(null);
   const [signerName, setSignerName] = useState('');
   const [agreed, setAgreed] = useState(false);
+  const [ready, setReady] = useState(false);
+  useEffect(() => { setReady(true); }, []);
 
   async function respond(status: 'ACCEPTED' | 'DECLINED') {
+    if (!ready || busy || (status === 'ACCEPTED' && (!agreed || signerName.trim().length < 2))) return;
     setBusy(status === 'ACCEPTED' ? 'accept' : 'decline');
     setError(null);
     try {
       const res = await fetch(`/api/shows/${showId}/lineup/respond`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(status === 'ACCEPTED' ? { status, agreementHash, signerName: signerName.trim() } : { status }),
+        body: JSON.stringify(status === 'ACCEPTED' ? { status, profileId, agreementHash, electronicConsent: agreed, signerName: signerName.trim() } : { status, profileId, agreementHash }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -68,25 +73,26 @@ export function LineupSplitResponder({
       ) : (
         <>
           <div className="lsr-field">
-            <label htmlFor={`lsr-signer-${showId}`}>{t('lineupSplitResponder.signerLabel', 'Your full legal name')}</label>
-            <input autoComplete="name" id={`lsr-signer-${showId}`} onChange={(e) => setSignerName(e.target.value)} value={signerName} />
+            <label htmlFor={`lsr-signer-${showId}-${profileId}`}>{t('lineupSplitResponder.signerLabel', 'Your full legal name')}</label>
+            <input autoComplete="name" id={`lsr-signer-${showId}-${profileId}`} disabled={!ready || busy !== null} onChange={(e) => setSignerName(e.target.value)} value={signerName} />
           </div>
           <label className="lsr-check">
-            <input checked={agreed} onChange={(e) => setAgreed(e.target.checked)} type="checkbox" />
+            <input checked={agreed} disabled={!ready || busy !== null} onChange={(e) => setAgreed(e.target.checked)} type="checkbox" />
             <span>{t('lineupSplitResponder.signCheck', 'I have read this agreement, I am authorized to accept it for the act, and I sign it electronically.')}</span>
           </label>
         </>
       )}
+      <p className="lsr-note">{t('agreementDelivery.copyDisclosure', 'When both parties sign, the completed agreement is queued separately to both signers’ verified addresses and iHYPE.')}</p>
       <div className="lsr-actions">
         <button
           className="lsr-btn lsr-btn-accept"
-          disabled={busy !== null || !hasPayoutMethod || !agreed || signerName.trim().length < 2}
+          disabled={!ready || busy !== null || !hasPayoutMethod || !agreed || signerName.trim().length < 2}
           onClick={() => respond('ACCEPTED')}
           type="button"
         >
           {busy === 'accept' ? t('lineupSplitResponder.signing', 'Signing…') : t('lineupSplitResponder.acceptAndSign', 'Accept and sign')}
         </button>
-        <button className="lsr-btn lsr-btn-decline" disabled={busy !== null} onClick={() => respond('DECLINED')} type="button">
+        <button className="lsr-btn lsr-btn-decline" disabled={!ready || busy !== null} onClick={() => respond('DECLINED')} type="button">
           {busy === 'decline' ? t('lineupSplitResponder.declining', 'Declining…') : t('lineupSplitResponder.decline', 'Decline')}
         </button>
       </div>

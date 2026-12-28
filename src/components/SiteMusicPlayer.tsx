@@ -4,11 +4,12 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useI18n } from '@/components/I18nProvider';
 import { TrackLyrics } from '@/components/TrackLyrics';
 import { SiteQuickDock } from '@/components/SiteQuickDock';
+import { publicTrackAnchor } from '@/lib/public-share';
 
 type Track = { hexId: string; title: string; artworkUrl: string | null };
 
 /** A single audio element keeps the public site's queue and controls in sync. */
-export function SiteMusicPlayer({ tracks, quickActions }: { tracks: Track[]; quickActions: { hype: boolean; shows: boolean; tickets: boolean; contact: boolean } }) {
+export function SiteMusicPlayer({ tracks, quickActions, privatePreview = false }: { tracks: Track[]; privatePreview?: boolean; quickActions: { hype: boolean; shows: boolean; tickets: boolean; contact: boolean } }) {
   const { t } = useI18n();
   const queueId = useId();
   const [index, setIndex] = useState(0);
@@ -36,7 +37,7 @@ export function SiteMusicPlayer({ tracks, quickActions }: { tracks: Track[]; qui
   }
   return <>
     <div className="ih-site-track-list">
-      {tracks.map((item, i) => <button className="ih-site-music-card" type="button" key={item.hexId}
+      {tracks.map((item, i) => <button className="ih-site-music-card" id={publicTrackAnchor(item.hexId) ?? undefined} type="button" key={item.hexId}
         aria-label={`${t('globalMediaPlayer.play', 'Play')} ${item.title}`} onClick={() => select(i)}>
         {item.artworkUrl ? <img src={item.artworkUrl} alt="" loading="lazy" /> : <span className="ih-site-music-placeholder" aria-hidden="true">♪</span>}
         <span><strong>{item.title}</strong><small>{i === index && playing ? t('siteMusicPlayer.nowPlaying', 'Now playing') : t('siteMusicPlayer.playTrack', 'Play track')} ▶︎</small></span>
@@ -47,7 +48,7 @@ export function SiteMusicPlayer({ tracks, quickActions }: { tracks: Track[]; qui
       onTouchEnd={event => { const touch = event.changedTouches[0]; const origin = start.current; start.current = null; if (!origin || !touch) return; const dy = touch.clientY - origin.y; const dx = touch.clientX - origin.x; if (Math.abs(dy) > 60 && Math.abs(dy) > Math.abs(dx) * 1.5) setExpanded(Math.sign(dy) === -1); }}>
         {track.artworkUrl && <img src={track.artworkUrl} alt="" />}<span><small>{playing ? t('siteMusicPlayer.nowPlaying', 'Now playing') : t('siteMusicPlayer.selectedTrack', 'Selected track')} · {expanded ? t('siteMusicPlayer.close', 'Close') : t('siteMusicPlayer.open', 'Open player')}</small><strong>{track.title}</strong></span>
       </button>
-      <audio ref={audio} controls preload="none" src={`/api/public-media/${track.hexId}`} aria-label={`${t('globalMediaPlayer.play', 'Play')} ${track.title}`}
+      <audio ref={audio} controls preload="none" src={privatePreview ? `/api/media/${track.hexId}` : `/api/public-media/${track.hexId}`} aria-label={`${t('globalMediaPlayer.play', 'Play')} ${track.title}`}
         onTimeUpdate={event => setCurrentTime(event.currentTarget.currentTime)} onPlay={() => { setPlaybackError(false); setPlaying(true); }} onError={() => { setPlaying(false); setPlaybackError(true); }} onPause={() => setPlaying(false)} onEnded={() => { if (index + 1 < tracks.length) select(index + 1); else setPlaying(false); }}
         />
       {playbackError && <p role="status" className="ih-site-player-error">{t('siteMusicPlayer.playbackError', 'Playback could not start. Try again or choose another track.')}</p>}

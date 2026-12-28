@@ -78,11 +78,22 @@
   overflow-wrap: anywhere;
 }
 .mmm-immersive [hidden] { display: none; }
-.mmm-immersive-stage { min-width: 0; }
+.mmm-immersive-stage { min-width: 0; touch-action: pan-y pinch-zoom; }
 .mmm-immersive .mmm-full-art {
   width: min(100%, 49vh, 34rem);
   width: min(100%, 49dvh, 34rem);
   margin: 0 auto;
+}
+.mmm-immersive .mmm-data-saving-action {
+  min-height: 48px;
+  justify-content: center;
+  padding-inline: 12px;
+  margin-block-start: 8px;
+  border: 1px solid var(--hair-100);
+  border-radius: var(--radius-card);
+  background: var(--bg-2);
+  color: var(--ink);
+  overflow-wrap: anywhere;
 }
 .mmm-immersive .mmm-full-title { overflow-wrap: anywhere; font-size: clamp(1.375rem, 5vw, 2rem); }
 .mmm-immersive .mmm-full-titles { margin-top: 12px; }
@@ -120,3 +131,8 @@
   .mmm-immersive .mmm-full-play,
   .mmm-immersive .mmm-full-step { transition: none; }
 }
+
+.mmm-player-scene { border: 1px solid var(--rule-on-walnut); border-radius: var(--radius-card); padding: 8px; color: var(--ink-on-walnut); }
+.mmm-player-scene summary { min-height: 48px; align-content: center; cursor: pointer; }
+.mmm-player-scene .follow-btn { min-height: 48px; }
+.mmm-player-scene-show { display: grid; gap: 4px; padding: 8px; min-height: 48px; color: var(--ink-on-walnut); overflow-wrap: anywhere; }

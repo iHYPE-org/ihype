@@ -37,6 +37,13 @@
  * needs to keep.
  */
 
+/** The retired price remains in force only for historical METERED contracts. */
+export const LEGACY_AD_IMPRESSION_CENTS = 9;
+
+export function canDeliverAdWithinBudget(ad: { pricingModel: string; budgetCents: number; spentCents: number }): boolean {
+  return ad.pricingModel !== 'METERED' || ad.budgetCents === 0 || ad.spentCents <= ad.budgetCents - LEGACY_AD_IMPRESSION_CENTS;
+}
+
 export type AdScope = 'LOCAL' | 'REGIONAL' | 'NATIONAL' | 'GLOBAL';
 
 export const AD_SCOPES: AdScope[] = ['LOCAL', 'REGIONAL', 'NATIONAL', 'GLOBAL'];

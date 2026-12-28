@@ -974,6 +974,7 @@ html:has(.mmm-frame) {
   scroll-snap-type: x proximity;
 }
 .mmm-shelf-rail::-webkit-scrollbar { display: none; }
+.mmm-shelf-rail:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
 /* Only when it really overflows — the same rule as the section strip. A fade on
    a shelf that fits says "truncated" about a complete collection. */
 .mmm-shelf-rail[data-overflow='true'] {
@@ -1247,16 +1248,11 @@ html:has(.mmm-frame) {
 .mmm-datepick-pop {
   position: absolute;
   top: calc(100% + 8px);
-  right: 0;
+  inset-inline-end: 0;
   z-index: 30;
-  /* Sized so a day cell clears MOBILE.md's 44x44, which is the whole reason
-     this is not narrower: seven columns plus 6x1px of gap plus 2x12px of
-     padding needs 338px to give each cell 44. At 375px — MOBILE.md's design
-     width — `100vw - 28px` is 347, so the cells land at 44.7px; below that the
-     popover tracks the viewport and the floor gives way rather than the popover
-     running off the pane. The 1px gap (not the 2px the rest of this file uses)
-     is bought back to make 44 fit at 375. */
-  width: min(338px, calc(100vw - 28px));
+  /* Seven 44px targets plus gaps and border fit above the narrow-list
+     breakpoint. The list below it keeps the same multi-day selections. */
+  width: min(342px, calc(100vw - 28px));
   padding: 12px;
   border: 1px solid var(--material-line);
   border-radius: var(--radius-panel);
@@ -1279,8 +1275,8 @@ html:has(.mmm-frame) {
 }
 .mmm-datepick-page {
   flex: 0 0 auto;
-  width: 30px;
-  height: 30px;
+  min-width: 44px;
+  min-height: 44px;
   display: grid;
   place-items: center;
   border: 1px solid var(--line-2);
@@ -1309,26 +1305,7 @@ html:has(.mmm-frame) {
   color: var(--ink-3);
 }
 .mmm-datepick-day {
-  /* A square cell, with the touch floor as its own minimum rather than
-     mobile-fit.css's — the floors there are a coarse-pointer media query, and a
-     calendar cell is the one control here whose width is set by a grid track
-     and so cannot be grown by padding. */
-  aspect-ratio: 1;
-  /* MOBILE.md's 44x44, as this control's OWN minimum rather than
-     mobile-fit.css's — the floors there are a coarse-pointer media query, and a
-     calendar cell is the one control here whose width comes from a grid track
-     and so cannot be grown by padding.
-     
-     Capped rather than flat, because `aspect-ratio` makes a too-narrow popover
-     fail in the other direction: the cell holds its 44px and the ROW spills
-     instead, which clipped the whole Saturday column at 320px. The second term
-     is the track width actually available — the popover is
-     `min(338px, 100vw - 28px)` less 24px of padding and 6px of gaps, over seven
-     columns — so the cell asks for the floor and takes what there is. It
-     resolves above 44px from 366px up, which puts the full floor everywhere
-     from MOBILE.md's 375px design width and lets only the sizes below it give
-     way. Same place the station name's exception sits. */
-  min-height: min(44px, calc((100vw - 58px) / 7));
+  min-height: 44px;
   display: grid;
   place-items: center;
   border: 1px solid transparent;
@@ -1338,6 +1315,16 @@ html:has(.mmm-frame) {
   font-family: var(--f-b);
   font-size: 0.9375rem;
   cursor: pointer;
+}
+.mmm-datepick-number { display: block; }
+.mmm-datepick-full { display: none; }
+.mmm-datepick-limit { font-size: .9375rem; margin: 8px 0 0; }
+@media (max-width: 370px) {
+  .mmm-datepick-dows { display: none; }
+  .mmm-datepick-grid { grid-template-columns: repeat(2,minmax(0,1fr)); max-height: 35vh; overflow-y: auto; gap: 4px; }
+  .mmm-datepick-number { display: none; }
+  .mmm-datepick-full { display: block; }
+  .mmm-datepick-day { padding: 4px; }
 }
 .mmm-datepick-day:hover:not(:disabled) { background: var(--bg); }
 /* A day in the neighbouring month keeps its place in the grid — the six-row
@@ -1367,6 +1354,7 @@ html:has(.mmm-frame) {
   text-transform: none;
   border-radius: var(--radius-pill);
   padding: 7px 12px;
+  min-height: 44px; min-width: 44px;
   cursor: pointer;
 }
 .mmm-datepick-clear {
@@ -2093,79 +2081,23 @@ input.mmm-row-title { min-height: 44px; }
 }
 .mmm-like[data-active] { color: var(--accent-text); }
 
-.mmm-link-copy { flex-shrink: 0; padding: 10px 14px; }
-/* THE HYPE LINK, COMPACT. It sits above every ME panel, so its resting height
-   is a tax on Info, Settings and Tickets alike — it used to be ~340px whose
-   working part is one line. The link and Copy stay on one row at every width;
-   the explanation is a `<details>` that costs a 44px summary when shut.
-   Painted here rather than inline so themes reach it and `audit:retro` can see
-   it. */
-.mmm-hype-link { padding: 11px 12px; margin-bottom: 12px; }
-
-.mmm-hype-link-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 9px;
-  border-radius: 9px;
-  background: var(--bg-3);
-  border: 1px solid var(--hair-100);
+/* Primary HYPE share and optional explanation sit on one compact row. */
+.mmm-hype-link { padding: 6px; margin-bottom: 12px; }
+.mmm-hype-link-row { display: flex; align-items: center; gap: 6px; }
+.mmm-hype-link-label { flex: 1; min-width: 0; margin: 0; }
+.mmm-hype-share.mmm-btn-primary {
+  min-height: 48px; width: 100%; display: flex; align-items: center; gap: 10px;
+  padding: 8px 12px; text-align: start; text-transform: none; letter-spacing: normal;
+  white-space: normal; overflow-wrap: anywhere; line-height: 1.25;
 }
-/* The label is metadata on the row, not a heading above it — that heading was
-   a whole line of vertical space for two words. It drops below 360px, where
-   the URL and the button need the width more than the reader needs the name. */
-.mmm-hype-link-label {
-  flex: 0 0 auto;
-  /* 11px under DS8's mono-eyebrow exemption, which needs the mono family AND
-     tracking >= .14em declared together — `.mmm-eyebrow` tracks at .12em, so
-     inheriting alone puts this below the content floor. */
-  font-family: var(--font-mono);
-  font-size: 0.6875rem;
-  letter-spacing: .16em;
-}
-@media (max-width: 360px) { .mmm-hype-link-label { display: none; } }
-
-.mmm-hype-link-meta {
-  margin: 8px 2px 0;
-  font-size: 0.9375rem;
-  color: var(--ink-2);
-  font-variant-numeric: tabular-nums;
-}
-
-.mmm-hype-link-more { margin-top: 4px; }
-.mmm-hype-link-more > summary {
-  display: flex;
-  align-items: center;
-  /* The 44px floor holds on desktop too — this is a control. */
-  min-height: 44px;
-  padding: 0 2px;
-  font-family: var(--font-body);
-  font-size: 0.9375rem;
-  letter-spacing: 0.01em;
-  text-transform: none;
-  color: var(--ink-3);
-  cursor: pointer;
-  list-style: none;
-}
-.mmm-hype-link-more > summary::-webkit-details-marker { display: none; }
-.mmm-hype-link-more > summary::after {
-  content: '\25be';
-  margin-left: 6px;
-  transition: transform var(--duration-fast, .15s) var(--ease, ease);
-}
-.mmm-hype-link-more[open] > summary::after { transform: rotate(180deg); }
-.mmm-hype-link-more > summary:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 4px;
-}
-.mmm-hype-link-body p {
-  margin: 0 2px 8px;
-  font-size: 0.9375rem;
-  line-height: 1.5;
-  color: var(--ink-3);
-}
-.mmm-hype-link-body p:last-child { margin-bottom: 4px; }
+.mmm-hype-share svg { flex: 0 0 24px; }
+.mmm-hype-share-title { display: block; font-size: 1rem; font-weight: 700; }
+.mmm-hype-share-sub { display: block; font-size: .9375rem; }
+.mmm-hype-info.mmm-btn-ghost { flex: 0 0 48px; min-width: 48px; min-height: 48px; padding: 0; font-size: 1.25rem; }
+.mmm-hype-copy.mmm-btn-ghost { min-width: 48px; min-height: 48px; }
+.mmm-hype-link-meta { margin: 6px 4px 0; font-size: .9375rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.mmm-hype-link-body p { margin: 8px 6px; font-size: .9375rem; line-height: 1.5; color: var(--ink-2); overflow-wrap: anywhere; }
+.mmm-hype-link-body .mmm-link-value { white-space: normal; user-select: all; overflow-wrap: anywhere; }
 
 .mmm-link-value {
   flex: 1;
@@ -2736,6 +2668,39 @@ input.mmm-row-title { min-height: 44px; }
   cursor: pointer;
 }
 
+/* A held ticket is the primary action at the door. At phone widths the
+   action column otherwise competes with the identity for every pixel (and
+   enlarged type can reduce the title to a few letters per line). Give the
+   date and title the entire first row; wrap the status/time and action
+   independently below it. The desktop list stays in its original layout. */
+@media (max-width: 600px) {
+  .mmm-ticket-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 10px 12px;
+  }
+  .mmm-ticket-date { width: auto; min-width: 34px; }
+  .mmm-ticket-title, .mmm-ticket-where { overflow-wrap: anywhere; }
+  .mmm-ticket-actions {
+    grid-column: 2;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    text-align: left;
+    min-width: 0;
+    gap: 6px 12px;
+  }
+  .mmm-ticket-checkin { overflow-wrap: anywhere; min-width: 0; }
+  .mmm-ticket-view {
+    flex: 1 1 100%;
+    min-width: 44px;
+    min-height: 48px;
+    max-width: 100%;
+    white-space: normal;
+  }
+}
+
 /* ── The ticket sheet ─────────────────────────────────────────────────── */
 .mmm-ticket-scrim {
   position: fixed;
@@ -2762,12 +2727,15 @@ input.mmm-row-title { min-height: 44px; }
   text-align: center;
   margin-bottom: var(--mmm-safe-bottom, 0px);
 }
+.mmm-ticket-sheet-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
 .mmm-ticket-close {
-  position: absolute;
-  top: 14px;
-  right: 14px;
-  width: 32px;
-  height: 32px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
   border: 1px solid var(--line-2);
   background: var(--hair-30);
@@ -2776,6 +2744,7 @@ input.mmm-row-title { min-height: 44px; }
   line-height: 1;
 }
 .mmm-ticket-eyebrow {
+  overflow-wrap: anywhere;
   font-family: var(--font-body);
   font-size: 0.9375rem;
   letter-spacing: 0.01em;
@@ -2784,6 +2753,7 @@ input.mmm-row-title { min-height: 44px; }
   text-align: left;
 }
 .mmm-ticket-sheet-title {
+  overflow-wrap: anywhere;
   margin: 8px 0 2px;
   font-family: var(--font-display);
   font-weight: 800;
@@ -2792,7 +2762,7 @@ input.mmm-row-title { min-height: 44px; }
   color: var(--ink);
   text-align: left;
 }
-.mmm-ticket-sheet-where { font-size: 0.9375rem; color: var(--ink-3); text-align: left; }
+.mmm-ticket-sheet-where { overflow-wrap: anywhere; font-size: 0.9375rem; color: var(--ink-3); text-align: left; }
 /* The QR keeps a white quiet zone whatever the theme: a scanner reads contrast,
    not tokens. design-exempt: a QR quiet zone is not themed. */
 .mmm-ticket-qr {
@@ -2804,6 +2774,7 @@ input.mmm-row-title { min-height: 44px; }
 }
 .mmm-ticket-qr img { display: block; width: 100%; height: auto; }
 .mmm-ticket-code {
+  overflow-wrap: anywhere;
   margin-top: 12px;
   font-family: var(--font-mono);
   font-size: 0.9375rem;
@@ -4281,4 +4252,26 @@ input.mmm-row-title { min-height: 44px; }
   color: var(--ink-3);
   font-size: 0.9375rem;
   line-height: 1.4;
+}
+
+/* Viewer identity: one compact row, with real cover artwork above it when present.
+   Keep the specific Map/Charts return available without a second breadcrumb. */
+.mmm-public-profile .mmm-profile-card .mmm-profile-head { align-items: center; gap: 8px; margin-top: 8px; }
+.mmm-public-profile .mmm-profile-head-label { flex: 1; min-width: 0; padding-bottom: 0; overflow-wrap: anywhere; }
+.mmm-public-profile .mmm-profile-art { width: 56px; height: 56px; }
+.mmm-public-profile .mmm-profile-card .mmm-show-title { font-size: clamp(1.25rem, 4vw, 1.75rem); line-height: 1.2; margin-block-start: 4px; overflow-wrap: anywhere; }
+.mmm-profile-return { display: inline-flex; align-items: center; justify-content: center; min-width: 48px; min-height: 48px; flex-shrink: 0; border: 1px solid var(--line); border-radius: 8px; color: var(--accent-text); text-decoration: none; }
+@media (max-width: 520px) {
+  .mmm-public-profile .mmm-profile-body { padding: 0 8px 12px; gap: 8px; }
+}
+
+/* Narrow enlarged-text titles need the full card width, not a tall sliver
+   between avatar and return. Keep the artwork/role/return row compact. */
+@media (max-width: 360px) {
+  .mmm-public-profile .mmm-profile-card .mmm-profile-head { display: grid; gap: 4px; grid-template-columns: 56px minmax(0, 1fr) 48px; grid-template-rows: auto auto auto; }
+  .mmm-public-profile .mmm-profile-head-label { display: contents; }
+  .mmm-public-profile .mmm-profile-head .mmm-show-eyebrow { grid-row: 1; grid-column: 2; justify-self: start; white-space: normal; }
+  .mmm-public-profile .mmm-profile-card .mmm-show-title { grid-row: 2; grid-column: 1 / -1; margin-block-start: 0; }
+  .mmm-public-profile .mmm-profile-sub { grid-row: 3; grid-column: 1 / -1; margin: 0; }
+  .mmm-public-profile .mmm-profile-return { grid-row: 1; grid-column: 3; }
 }

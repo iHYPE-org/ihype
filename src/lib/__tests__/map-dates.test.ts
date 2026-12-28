@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeDayKeys, formatDayKey, monthGrid, shiftMonth, toDatesParam, toDayKey, toggleDay } from '@/lib/map-dates';
+import { describeDayKeys, formatDayKey, mapDayCandidateWindows, parseMapDays, monthGrid, shiftMonth, toDatesParam, toDayKey, toggleDay } from '@/lib/map-dates';
 
 describe('toDayKey', () => {
   it('formats the LOCAL calendar day, not the UTC one', () => {
@@ -139,5 +139,21 @@ describe('toDatesParam', () => {
 
   it('is empty when nothing is selected', () => {
     expect(toDatesParam(new Set())).toBe('');
+  });
+});
+
+describe('bounded map date requests', () => {
+  it('rejects invalid calendar days and >31 unique days rather than broadening or truncating', () => {
+    expect(parseMapDays('2027-02-29')).toBeNull();
+    expect(parseMapDays('2028-02-29')).toEqual(['2028-02-29']);
+    expect(parseMapDays('2027-01-03,2027-01-01,2027-01-03')).toEqual(['2027-01-01','2027-01-03']);
+    expect(parseMapDays(Array.from({length:32},(_,i)=>new Date(Date.UTC(2027,0,i+1)).toISOString().slice(0,10)).join(','))).toBeNull();
+  });
+  it('bounds sparse candidate windows and covers adjacent UTC-zone/DST dates', () => {
+    const windows = mapDayCandidateWindows(['2027-01-08','2027-01-09','2027-03-14']);
+    expect(windows).toHaveLength(2);
+    expect(windows[0].from.toISOString()).toBe('2027-01-07T00:00:00.000Z');
+    expect(windows[0].to.toISOString()).toBe('2027-01-11T00:00:00.000Z');
+    expect(+windows[0].to).toBeGreaterThan(Date.parse('2027-01-09T01:00:00Z'));
   });
 });

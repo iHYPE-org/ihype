@@ -182,6 +182,7 @@ export async function GET() {
       passkeys: true,
       showComments: true,
       showRsvps: true,
+      savedShows: { select: { showId: true, createdAt: true } },
       notificationPreference: true,
       follows: true,
       notifications: true,
@@ -193,6 +194,8 @@ export async function GET() {
       setlistVotes: true,
       sentBookingRequests: true,
       advertisedAds: true,
+      doorScannerGrants: { select: { showId: true, createdAt: true } },
+      grantedDoorScannerAccess: { select: { showId: true, createdAt: true } },
       /* The advertiser's own identity record — company, contact, website,
          category and pitch. The campaigns were already exported through
          `advertisedAds`, which made the omission easy to miss: the subject

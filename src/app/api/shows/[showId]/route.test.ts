@@ -20,7 +20,9 @@ const orderCount = vi.fn().mockResolvedValue(0);
 const slotUpdateMany = vi.fn().mockResolvedValue({ count: 0 });
 vi.mock('@/lib/db', () => {
   const tx = {
-    showSplitAgreement: { updateMany: (...a: unknown[]) => agreementUpdateMany(...a) },
+    showSplitAgreement: { updateMany: (...a: unknown[]) => agreementUpdateMany(...a), count: (...a: unknown[]) => agreementCount(...a) },
+    ticketOrder: { count: (...a: unknown[]) => orderCount(...a) },
+    show: { update: (...a: unknown[]) => showUpdate(...a) },
     showLineupSlot: { updateMany: (...a: unknown[]) => slotUpdateMany(...a) },
   };
   return {

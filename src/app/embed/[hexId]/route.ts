@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { canReadPublicArtistMedia, publicArtistMediaProfileSelect, publicArtistMediaProfileWhere, publicPlayableMediaWhere } from '@/lib/public-media-access';
 import { db } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
@@ -8,16 +9,18 @@ export async function GET(
   { params }: { params: Promise<{ hexId: string }> },
 ) {
   const { hexId } = await params;
+  if (!/^0x[a-f0-9]{1,128}$/i.test(hexId)) return new NextResponse('No track found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'private, no-store' } });
   const nonce = request.headers.get('x-nonce') ?? '';
+  const now = new Date();
 
   let track: { title: string; artistName: string; audioUrl: string; artworkUrl: string | null } | null = null;
 
   const asset = await db.artistMediaAsset.findFirst({
-    where: { hexId, isPublished: true },
-    select: { hexId: true, title: true, profile: { select: { name: true } } },
+    where: { hexId, ...publicPlayableMediaWhere(now) },
+    select: { hexId: true, title: true, profile: { select: { name: true, ...publicArtistMediaProfileSelect } } },
   });
 
-  if (asset) {
+  if (asset && canReadPublicArtistMedia(asset.profile)) {
     track = {
       title: asset.title,
       artistName: asset.profile.name,
@@ -25,12 +28,12 @@ export async function GET(
       artworkUrl: null,
     };
   } else {
-    const profile = await db.profile.findUnique({
-      where: { hexId },
+    const profile = await db.profile.findFirst({
+      where: { hexId, ...publicArtistMediaProfileWhere() },
       select: {
-        name: true,
+        name: true, ...publicArtistMediaProfileSelect,
         mediaUploads: {
-          where: { isPublished: true },
+          where: publicPlayableMediaWhere(now),
           orderBy: { createdAt: 'desc' },
           take: 1,
           select: { hexId: true, title: true },
@@ -38,7 +41,7 @@ export async function GET(
       },
     });
     const latest = profile?.mediaUploads[0];
-    if (profile && latest) {
+    if (profile && latest && canReadPublicArtistMedia(profile)) {
       track = {
         title: latest.title,
         artistName: profile.name,
@@ -51,7 +54,7 @@ export async function GET(
   if (!track) {
     return new NextResponse('<html><body style="background:var(--bg);color:#666;font-family:monospace;display:flex;align-items:center;justify-content:center;height:80px;margin:0">No track found</body></html>', {
       status: 404,
-      headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'private, no-store' },
     });
   }
 
@@ -106,7 +109,7 @@ a.onended=function(){pi.style.display='';pa.style.display='none'};
   return new NextResponse(html, {
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
+      'Cache-Control': 'private, no-store',
     },
   });
 }

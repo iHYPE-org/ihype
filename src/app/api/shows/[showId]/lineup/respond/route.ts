@@ -6,7 +6,7 @@ import { notifyUser } from '@/lib/notify';
 import { readClientAddress } from '@/lib/request-meta';
 import { renderAndHashAgreement } from '@/lib/split-agreement';
 import { describePayoutMethod, termsFor } from '@/lib/split-agreement-data';
-import { emailSignedAgreement } from '@/lib/split-agreement-copy';
+import { agreementCopyJobs, verifiedAgreementAddress } from '@/lib/split-agreement-copy';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,8 +17,10 @@ const schema = z.discriminatedUnion('status', [
     agreementHash: z.string().regex(/^[0-9a-f]{64}$/),
     /** The act's signature: the signer's full name, typed. */
     signerName: z.string().trim().min(2).max(120),
+    electronicConsent: z.literal(true),
+    profileId: z.string().min(1).max(100),
   }),
-  z.object({ status: z.literal('DECLINED') }),
+  z.object({ status: z.literal('DECLINED'), profileId: z.string().min(1).max(100), agreementHash: z.string().regex(/^[0-9a-f]{64}$/) }),
 ]);
 
 /**
@@ -37,6 +39,7 @@ const schema = z.discriminatedUnion('status', [
 export async function PATCH(request: Request, { params }: { params: Promise<{ showId: string }> }) {
   const session = await auth();
   if (!session?.user?.id) return NextResponse.json({ error: 'Login required' }, { status: 401 });
+  if ((session.user as { impersonatorId?: string | null }).impersonatorId || request.headers.get('origin') !== new URL(request.url).origin) return NextResponse.json({ error: 'Sign in as the actual signer.' }, { status: 403 });
 
   const { showId } = await params;
   let body: z.infer<typeof schema>;
@@ -50,16 +53,16 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ sh
   // A user can own several profiles, so match the slot against any of them.
   const myProfileIds = (await db.profile.findMany({ where: { ownerId: session.user.id }, select: { id: true } })).map((p) => p.id);
   const myLineupSlot = await db.showLineupSlot.findFirst({
-    where: { showId, profileId: { in: myProfileIds } },
+    where: { showId, profileId: body.profileId, profile: { ownerId: session.user.id, type: 'ARTIST' }, AND: [{ profileId: { in: myProfileIds } }] },
     select: {
       id: true, status: true, profileId: true, splitPercent: true, guaranteeCents: true, approvedDeductions: true,
-      guarantorName: true, juryWaiver: true, performanceTerms: true, agreementVersion: true, agreementHash: true,
+      guarantorName: true, juryWaiver: true, performanceTerms: true, agreementVersion: true, agreementHash: true, agreementText: true, venueConsentAt: true,
       venueSignerUserId: true, venueSignerName: true, venueSignedAt: true, venueSignerIp: true, venueSignerDevice: true,
-      profile: { select: { name: true, payoutMethodKind: true, payoutMethodDetails: true } },
+      profile: { select: { name: true, ownerId: true, payoutMethodKind: true, payoutMethodDetails: true } },
     },
   });
 
-  if (!myLineupSlot) {
+  if (!myLineupSlot || myLineupSlot.profileId !== body.profileId || myLineupSlot.profile.ownerId !== session.user.id) {
     return NextResponse.json({ error: 'You do not have a lineup slot on this show.' }, { status: 404 });
   }
   if (myLineupSlot.status !== 'PENDING') {
@@ -69,7 +72,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ sh
   const show = await db.show.findUnique({
     where: { id: showId },
     select: {
-      id: true, slug: true, title: true, status: true, startsAt: true, timeZone: true,
+      id: true, slug: true, title: true, status: true, startsAt: true, timeZone: true, updatedAt: true,
       isTicketed: true, ticketPriceCents: true, ticketingOpensAt: true,
       venueProfile: { select: { id: true, ownerId: true, name: true, addressLine1: true, city: true, stateRegion: true, postalCode: true } },
     },
@@ -78,7 +81,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ sh
   const venue = show.venueProfile;
 
   if (body.status === 'DECLINED') {
-    await db.showLineupSlot.update({ where: { id: myLineupSlot.id }, data: { status: 'DECLINED', respondedAt: new Date() } });
+    const changed = await db.showLineupSlot.updateMany({ where: { id: myLineupSlot.id, status: 'PENDING', agreementHash: body.agreementHash, profile: { ownerId: session.user.id } }, data: { status: 'DECLINED', respondedAt: new Date() } });
+    if (changed.count !== 1) return NextResponse.json({ error: 'This offer changed. Review it again.' }, { status: 409 });
     await notifyUser(venue.ownerId, {
       type: 'lineup_split_declined',
       title: 'Lineup offer declined',
@@ -101,7 +105,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ sh
       { status: 409 },
     );
   }
-  if (!myLineupSlot.agreementHash || !myLineupSlot.venueSignedAt || !myLineupSlot.venueSignerUserId || !myLineupSlot.venueSignerName) {
+  if (!myLineupSlot.agreementHash || !myLineupSlot.agreementText || !myLineupSlot.venueConsentAt || myLineupSlot.venueSignerUserId !== venue.ownerId || !myLineupSlot.venueSignedAt || !myLineupSlot.venueSignerUserId || !myLineupSlot.venueSignerName) {
     return NextResponse.json({ error: 'This offer has not been signed by the venue. Ask the venue to send it again.' }, { status: 409 });
   }
   const paymentMethod = describePayoutMethod(myLineupSlot.profile.payoutMethodKind, myLineupSlot.profile.payoutMethodDetails);
@@ -118,7 +122,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ sh
   /* The venue signed a DIFFERENT text: the offer predates the current
      agreement version (or its terms were rendered differently). Reloading
      cannot fix that — only the venue sending the offer again can, so say so. */
-  if (hash !== myLineupSlot.agreementHash) {
+  if (version !== myLineupSlot.agreementVersion || hash !== myLineupSlot.agreementHash || text !== myLineupSlot.agreementText) {
     return NextResponse.json(
       { error: 'The split agreement was updated after the venue sent this offer. The venue needs to send the offer again before you can sign it.', code: 'OFFER_OUTDATED' },
       { status: 409 },
@@ -132,11 +136,21 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ sh
   }
 
   const now = new Date();
-  const result = await db.$transaction(async (tx) => {
+  let result: { agreementId: string; allSigned: boolean } | null;
+  try {
+    result = await db.$transaction(async (tx) => {
+    const live = await tx.show.findUnique({ where: { id: show.id }, select: { updatedAt: true, status: true, startsAt: true, venueProfile: { select: { ownerId: true } } } });
+    if (!live || live.updatedAt.getTime() !== show.updatedAt.getTime() || live.venueProfile?.ownerId !== myLineupSlot.venueSignerUserId || !['DRAFT','SCHEDULED'].includes(live.status) || live.startsAt.getTime() <= Date.now()) return null;
+    const [venueSigner, artistSigner] = await Promise.all([
+      tx.user.findUnique({ where: { id: myLineupSlot.venueSignerUserId! }, select: { email: true, emailVerified: true } }),
+      tx.user.findUnique({ where: { id: session.user.id }, select: { email: true, emailVerified: true } }),
+    ]);
+    const venueEmail = verifiedAgreementAddress(venueSigner), artistEmail = verifiedAgreementAddress(artistSigner);
+    if (!venueEmail || !artistEmail) return null;
     /* Conditional on PENDING: two taps, or a revision landing between the read
        and here, cannot sign twice or sign a slot the venue just replaced. */
     const flipped = await tx.showLineupSlot.updateMany({
-      where: { id: myLineupSlot.id, status: 'PENDING', agreementHash: hash },
+      where: { id: myLineupSlot.id, status: 'PENDING', agreementHash: hash, profile: { ownerId: session.user.id } },
       data: { status: 'ACCEPTED', respondedAt: now },
     });
     if (flipped.count !== 1) return null;
@@ -158,11 +172,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ sh
         venueSignerUserId: myLineupSlot.venueSignerUserId!,
         venueSignerName: myLineupSlot.venueSignerName!,
         venueSignedAt: myLineupSlot.venueSignedAt!,
+        venueConsentAt: myLineupSlot.venueConsentAt!,
         venueSignerIp: myLineupSlot.venueSignerIp,
         venueSignerDevice: myLineupSlot.venueSignerDevice,
         artistSignerUserId: session.user.id,
         artistSignerName: body.signerName,
         artistSignedAt: now,
+        artistConsentAt: now,
         artistSignerIp: readClientAddress(request),
         artistSignerDevice: request.headers.get('user-agent')?.slice(0, 300) ?? null,
         artistPaymentMethod: paymentMethod,
@@ -170,6 +186,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ sh
       },
       select: { id: true },
     });
+    await tx.notificationJob.createMany({ data: agreementCopyJobs(agreement.id, venueEmail, artistEmail) });
     const slots = await tx.showLineupSlot.findMany({ where: { showId: show.id }, select: { status: true } });
     const allSigned = slots.length > 0 && slots.every((s) => s.status === 'ACCEPTED');
     if (allSigned && show.status === 'DRAFT') {
@@ -181,12 +198,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ sh
       });
     }
     return { agreementId: agreement.id, allSigned };
-  });
+    }, { isolationLevel: 'Serializable' });
+  } catch (error) {
+    if ((error as { code?: unknown })?.code !== 'P2034') throw error;
+    result = null;
+  }
   if (!result) {
-    return NextResponse.json({ error: 'This offer changed or was already answered. Reload the page.' }, { status: 409 });
+    return NextResponse.json({ error: 'This offer changed, was already answered, or a signer needs email verification. Reload and review the offer.' }, { status: 409 });
   }
 
-  await emailSignedAgreement(result.agreementId);
   await notifyUser(venue.ownerId, {
     type: result.allSigned ? 'lineup_split_locked' : 'lineup_split_signed',
     title: result.allSigned ? 'Every act signed — booking confirmed' : 'Lineup offer signed',

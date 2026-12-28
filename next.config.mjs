@@ -662,6 +662,10 @@ const nextConfig = {
         headers: [{ key: 'Cache-Control', value: 'no-store' }]
       },
       {
+        source: '/listen-first',
+        headers: [{ key: 'Cache-Control', value: 'private, no-store' }]
+      },
+      {
         source: '/hype',
         headers: [{ key: 'Cache-Control', value: 'no-cache, must-revalidate' }]
       },

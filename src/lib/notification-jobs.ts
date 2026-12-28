@@ -8,6 +8,7 @@ import {
   formatTicketStatus,
 } from '@/lib/tickets';
 import { log } from '@/lib/logger';
+import { AgreementCopyNeedsReview, deliverAgreementCopy } from '@/lib/split-agreement-copy';
 import { formatDoorTime } from '@/lib/format-locale';
 
 const LOCK_TIMEOUT_MS = 10 * 60 * 1000;
@@ -92,32 +93,39 @@ export async function processNotificationJobs(limit = 10) {
     },
     orderBy: { createdAt: 'asc' },
     take: Math.max(1, Math.min(limit, 25)),
-    select: { id: true, type: true, entityId: true, attempts: true },
+    select: { id: true, type: true, entityId: true, attempts: true, dedupeKey: true, recipientEmail: true, recipientKind: true, firstAttemptAt: true },
   });
 
   let completed = 0;
   let failed = 0;
+  const deadline = Date.now() + 40_000;
   for (const job of candidates) {
+    if (Date.now() >= deadline) break;
     const claimed = await db.notificationJob.updateMany({
       where: {
         id: job.id,
         status: 'PENDING',
         OR: [{ lockedAt: null }, { lockedAt: { lt: staleBefore } }],
       },
-      data: { lockedAt: now, attempts: { increment: 1 } },
+      data: { lockedAt: now, attempts: { increment: 1 }, ...(job.type === 'SIGNED_AGREEMENT_COPY' && !job.firstAttemptAt ? { firstAttemptAt: now } : {}) },
     });
     if (claimed.count !== 1) continue;
 
     try {
-      await deliver(job.type, job.entityId);
+      if (job.type === 'SIGNED_AGREEMENT_COPY') {
+        // Resend retains idempotency keys for 24 hours. Never blindly retry an
+        // ambiguous acceptance outside that window; surface terminal review.
+        if (job.firstAttemptAt && now.getTime() - job.firstAttemptAt.getTime() >= 23 * 3600_000) throw new AgreementCopyNeedsReview('Provider idempotency window expired; review required.');
+        await deliverAgreementCopy(job.entityId, job.recipientEmail, job.recipientKind, job.dedupeKey);
+      } else await deliver(job.type, job.entityId);
       await db.notificationJob.update({
         where: { id: job.id },
-        data: { status: 'COMPLETED', completedAt: new Date(), lockedAt: null, lastError: null },
+        data: { status: 'COMPLETED', completedAt: new Date(), lockedAt: null, lastError: null, ...(job.type === 'SIGNED_AGREEMENT_COPY' ? { recipientEmail: null } : {}) },
       });
       completed += 1;
     } catch (error) {
       const attempts = job.attempts + 1;
-      const terminal = attempts >= MAX_ATTEMPTS;
+      const terminal = attempts >= MAX_ATTEMPTS || error instanceof AgreementCopyNeedsReview;
       const delayMinutes = Math.min(360, 2 ** attempts);
       await db.notificationJob.update({
         where: { id: job.id },
@@ -125,12 +133,13 @@ export async function processNotificationJobs(limit = 10) {
           status: terminal ? 'FAILED' : 'PENDING',
           lockedAt: null,
           nextAttemptAt: new Date(Date.now() + delayMinutes * 60 * 1000),
-          lastError: (error instanceof Error ? error.message : String(error)).slice(0, 2000),
+          lastError: job.type === 'SIGNED_AGREEMENT_COPY' ? 'Agreement copy delivery requires retry or review.' : (error instanceof Error ? error.message : String(error)).slice(0, 2000),
+          ...(terminal && job.type === 'SIGNED_AGREEMENT_COPY' ? { recipientEmail: null } : {}),
         },
       });
       log.error(
         '[notification-jobs]',
-        error instanceof Error ? error : { error: String(error) },
+        job.type === 'SIGNED_AGREEMENT_COPY' ? { agreementId: job.entityId, jobId: job.id, recipientKind: job.recipientKind, terminal } : error instanceof Error ? error : { error: String(error) },
         `${job.type} delivery failed (attempt ${attempts}/${MAX_ATTEMPTS})`,
       );
       failed += 1;

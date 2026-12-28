@@ -48,7 +48,7 @@ export default async function MmmNotificationsPage() {
   const notifications = await readList(
     db.notification.findMany({
       where: { userId: session.user.id },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 50,
       select: { id: true, type: true, body: true, read: true, link: true, createdAt: true },
     }),
@@ -67,12 +67,14 @@ export default async function MmmNotificationsPage() {
 
   return (
     <article className="mmm-info-report">
-      <Link className="mmm-charter-back" href="/app/me?panel=settings">‹ {t('mmmStrip.settings', 'Settings')}</Link>
+      <Link className="mmm-charter-back" href="/app/me?role=fan&panel=profiles">‹ {t('mmmStrip.profiles', 'Profiles')}</Link>
       <header className="mmm-info-report-head">
-        <p className="mmm-eyebrow mmm-eyebrow-accent">{t('mmmNav.tab.me', 'Me')} · {t('mmmStrip.settings', 'Settings')}</p>
+        <p className="mmm-eyebrow mmm-eyebrow-accent">{t('mmmNav.tab.me', 'Me')}</p>
         <h1>{t('mmmNotificationsPage.title', 'Notifications')}</h1>
       </header>
       <NotificationsList
+        key={session.user.id}
+        viewerId={session.user.id}
         heading={false}
         loadFailed={notifications === null}
         serverTotal={totalCount}

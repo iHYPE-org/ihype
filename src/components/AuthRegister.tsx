@@ -5,6 +5,7 @@ import type { FormEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { startRegistration } from '@simplewebauthn/browser';
 import { postJson } from '@/lib/api-client';
+import { publicListenReturnPath } from '@/lib/public-listen-paths';
 import { resolvePostAuthRedirect, WELCOME_PATH } from '@/lib/auth-redirects';
 import {
   AuthCardShell,
@@ -30,12 +31,13 @@ type PasskeyRegistrationOptions = Parameters<typeof startRegistration>[0]['optio
  * so those callers keep type-checking rather than being silently rewritten.
  */
 export function RegisterScreen({
-  initialRef
+  initialRef, initialCallback
 }: {
   /** The inviting member's HYPE code from `?ref=`, sent with the signup so
    *  the referral is credited (row 513). */
   initialRef?: string;
   initialRole?: RoleOption;
+  initialCallback?: string;
 }) {
   const { t } = useI18n();
   const [authMethod, setAuthMethod] = useState<AuthMethod>('email');
@@ -102,17 +104,27 @@ export function RegisterScreen({
       return { id: createdAccountId };
     }
 
-    const result = await postJson<{ id: string }>('/api/register', {
-      // Both omitted rather than sent empty: a fan supplies neither, and the
-      // route treats absent and blank differently.
-      email: email.trim() || undefined,
-      role,
-      isThirteenOrOlder: acceptedAge,
-      ref: initialRef || undefined,
-      company,
-      passkeyFlow: method === 'passkey',
-      turnstileToken: turnstileToken || undefined,
-    });
+    if (awaitingTurnstile) {
+      throw new Error(t('authRegister.turnstilePending', 'Still verifying you’re human — give it a second and try again.'));
+    }
+    const token = turnstileToken;
+    setTurnstileToken('');
+    let result: { id: string };
+    try {
+      result = await postJson<{ id: string }>('/api/register', {
+        // A passkey signup must not send an address typed in the other mode.
+        email: method === 'email' ? email.trim() || undefined : undefined,
+        role,
+        isThirteenOrOlder: acceptedAge,
+        ref: initialRef || undefined,
+        company,
+        passkeyFlow: method === 'passkey',
+        turnstileToken: token || undefined,
+      });
+    } catch (err) {
+      turnstileRef.current?.reset();
+      throw err;
+    }
 
     setCreatedAccountId(result.id);
     trackSignupFunnel('account_created', { role, method, step: 'register', variant: signupVariant });
@@ -120,7 +132,7 @@ export function RegisterScreen({
   }
 
   async function sendSignupMagicLink() {
-    await postJson('/api/auth/magic-link', { email: email.trim() });
+    await postJson('/api/auth/magic-link', { email: email.trim(), callbackUrl: publicListenReturnPath(initialCallback) ?? WELCOME_PATH });
     setStep('magic-link-sent');
     setStatus(t('authRegister.magicLinkSentStatus', 'Account created. Check your inbox for a one-tap sign-in link.'));
     trackSignupFunnel('login_magic_link_sent', { role, method: 'email', step: 'register', variant: signupVariant });
@@ -148,6 +160,7 @@ export function RegisterScreen({
   }
 
   async function registerPasskeyForAccount(userId: string, prefetched?: PasskeyRegistrationOptions | null) {
+    if (step !== 'passkey') setTurnstileToken('');
     setStep('passkey');
     setStatus(t('authRegister.passkeyFollowPrompt', 'Follow your device prompt. If it closes, retry here or finish with a magic link.'));
     trackSignupFunnel('passkey_prompt', { role, method: 'passkey', step: 'register', variant: signupVariant, ...getPasskeyDiagnostics() });
@@ -163,7 +176,7 @@ export function RegisterScreen({
     // redirect step, and it is the one moment it is worth showing. Requested
     // explicitly because `resolvePostAuthRedirect` now defaults to the map:
     // that default serves signing IN, and cannot tell the two apart on its own.
-    window.location.href = resolvePostAuthRedirect(verifyRes.redirect ?? WELCOME_PATH);
+    window.location.href = resolvePostAuthRedirect(publicListenReturnPath(initialCallback) ?? verifyRes.redirect ?? WELCOME_PATH);
   }
 
   async function createAccount(event: FormEvent<HTMLFormElement>) {
@@ -207,18 +220,12 @@ export function RegisterScreen({
       });
       if (accountCreated) {
         setStep('passkey');
-        setStatus(t('authRegister.accountCreatedRetryPasskey', 'Your account was created. Retry the passkey prompt or use a magic link to finish signing in.'));
+        if (authMethod === 'passkey') setStatus(t('authRegister.accountCreatedRetryPasskey', 'Your account was created. Retry the passkey prompt or use a magic link to finish signing in.'));
         // Warm a fresh challenge so the retry tap can open the prompt without
         // an awaited fetch first — the fix for iOS never showing the sheet.
         if (authMethod === 'passkey' && accountId) preparePasskeyOptions(accountId);
       } else {
         setStep('form');
-        // Turnstile tokens are single-use — a failed /api/register call already
-        // consumed this one, so every retry would fail the bot check again
-        // (even for an unrelated error like a duplicate email) unless we fetch
-        // a fresh token now.
-        setTurnstileToken('');
-        turnstileRef.current?.reset();
       }
       setError(reason);
     } finally {
@@ -254,6 +261,7 @@ export function RegisterScreen({
 
   async function useMagicLinkInstead() {
     setError('');
+    setStatus('');
     setIsSubmitting(true);
     try {
       if (!email.trim()) {
@@ -286,7 +294,7 @@ export function RegisterScreen({
       eyebrow={t('authRegister.eyebrow', 'JOIN THE SCENE')}
       mode="signup"
       subtitle={
-        step === 'passkey'
+        step === 'passkey' && authMethod === 'passkey'
           ? t('authRegister.subtitlePasskey', 'Retry the device prompt or finish with a magic link. Your account is not stranded.')
           : step === 'magic-link-sent'
           ? t('authRegister.subtitleMagicLinkSent', 'Check your inbox for a one-tap link to finish signing in. You can add a passkey later from Settings.')
@@ -296,6 +304,7 @@ export function RegisterScreen({
     >
       {step === 'passkey' ? (
         <div className="authcard-passkey-pending">
+          {authMethod === 'passkey' && <>
           <p>{t('authRegister.waitingForPrompt', 'Waiting for your device passkey prompt.')}</p>
           <p className="meta">{t('authRegister.passkeyPromptHint', 'Use Face ID, Touch ID, or your device PIN when prompted.')}</p>
           <div className="authcard-passkey-actions">
@@ -304,19 +313,22 @@ export function RegisterScreen({
             </button>
           </div>
 
+          </>}
+
           {/* The passkey path asked for no address, so the magic-link fallback
               collects one HERE — at the only moment it is actually needed, and
               only if the device prompt did not work. Turnstile is re-rendered
               because its token is single-use and the one from the first
               submit is already spent. */}
           <div className="authcard-passkey-fallback">
-            <div className="authcard-divider">{t('authRegister.or', 'or')}</div>
+            {authMethod === 'passkey' && <div className="authcard-divider">{t('authRegister.or', 'or')}</div>}
             <div className="authcard-field">
               <label htmlFor="authcard-recovery-email">{t('authRegister.recoveryEmailLabel', 'Finish with a magic link')}</label>
               <input
                 autoComplete="email"
                 id="authcard-recovery-email"
                 inputMode="email"
+                readOnly={authMethod === 'email' && Boolean(createdAccountId)}
                 onChange={(event) => setEmail(event.target.value)}
                 placeholder={t('authRegister.emailPlaceholder', 'you@example.com')}
                 type="email"
@@ -357,10 +369,9 @@ export function RegisterScreen({
               working path (POST /api/profiles). Asking at signup made people
               choose an identity before they had seen anything, and made the
               form longer for the one answer that is always the same. */}
-          <div className="authcard-method-grid" role="tablist" aria-label={t('authRegister.methodLabel', 'Signup method')}>
+          <div className="authcard-method-grid" role="group" aria-label={t('authRegister.methodLabel', 'Signup method')}>
             <button
-              aria-selected={authMethod === 'email'}
-              role="tab"
+              aria-pressed={authMethod === 'email'}
               className={authMethod === 'email' ? 'authcard-method-choice active' : 'authcard-method-choice'}
               onClick={() => {
                 setAuthMethod('email');
@@ -372,8 +383,7 @@ export function RegisterScreen({
               <span>{t('authRegister.magicLinkDesc', 'Most reliable: one-tap link sent to your inbox.')}</span>
             </button>
             <button
-              aria-selected={authMethod === 'passkey'}
-              role="tab"
+              aria-pressed={authMethod === 'passkey'}
               className={authMethod === 'passkey' ? 'authcard-method-choice active' : 'authcard-method-choice'}
               onClick={() => {
                 setAuthMethod('passkey');
@@ -458,10 +468,10 @@ export function RegisterScreen({
         </form>
       )}
 
-      {status ? <p className="authcard-status">{status}</p> : null}
-      {error ? <p className="authcard-status authcard-status-error">{error}</p> : null}
+      {status ? <p className="authcard-status" role="status">{status}</p> : null}
+      {error ? <p className="authcard-status authcard-status-error" role="alert">{error}</p> : null}
 
-      <p className="authcard-fine">{t('authRegister.alreadyHaveAccount', 'Already have an account?')} <Link href="/login">{t('authRegister.signInLink', 'Sign in')}</Link></p>
+      <p className="authcard-fine">{t('authRegister.alreadyHaveAccount', 'Already have an account?')} <Link href={initialCallback ? '/login?callbackUrl=' + encodeURIComponent(initialCallback) : '/login'}>{t('authRegister.signInLink', 'Sign in')}</Link></p>
     </AuthCardShell>
   );
 }

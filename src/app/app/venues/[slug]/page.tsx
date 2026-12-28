@@ -12,6 +12,8 @@ import { MmmMissing } from '@/components/mmm/MmmMissing';
 import { getDemoCreatorExclusion, isDemoUser, shouldHideDemoContent } from '@/lib/runtime-flags';
 import { upcomingShowWhere } from '@/lib/profile-detail';
 import { ProfileQuickActions } from '@/components/profile/ProfileQuickActions';
+import { PublicShareButton } from '@/components/PublicShareButton';
+import { publicSiteSharePath } from '@/lib/public-share-targets';
 import { ProfileTabs } from '@/components/profile/ProfileTabs';
 import { VENUE_TABS, resolveTab } from '@/lib/profile-tabs';
 import { getServerI18n } from '@/lib/i18n/server';
@@ -67,6 +69,8 @@ export default async function MmmVenuePage({
       capacity: true,
       hypeCount: true,
       verificationStatus: true,
+      discoverable: true,
+      siteConfig: true,
       /* The fixed subnav's content — all existing columns. `requestContent`
          backs Rules & FAQs; see the note in @/lib/profile-tabs about why that
          is a borrowed field and what it would take to give it its own. */
@@ -156,8 +160,6 @@ export default async function MmmVenuePage({
      profile panes were the same object drawn in two eras. */
   return (
     <div className="mmm-show mmm-public-profile" data-profile-type="venue">
-      <Link className="mmm-show-back" href="/app/map">← {t('venuePane.backMap', 'Map')}</Link>
-
       <div className="mmm-profile-card" data-hero={profile.heroImage ? 'true' : 'false'}>
         <div className="mmm-profile-band">
           {profile.heroImage && <img alt="" src={profile.heroImage} />}
@@ -179,12 +181,10 @@ export default async function MmmVenuePage({
               <span className="mmm-show-eyebrow">
                 {profile.verificationStatus === 'VERIFIED' ? t('venuePane.eyebrowVerified', 'VENUE · VERIFIED') : t('venuePane.eyebrow', 'VENUE')}
               </span>
+              <h1 className="mmm-show-title">{profile.name}</h1>
+              {sub && <div className="mmm-profile-sub">{sub}</div>}
             </div>
-          </div>
-
-          <div>
-            <h1 className="mmm-show-title">{profile.name}</h1>
-            {sub && <div className="mmm-profile-sub">{sub}</div>}
+            <Link className="mmm-profile-return" href="/app/map" title={t('venuePane.backMap', 'Map')} aria-label={`← ${t('venuePane.backMap', 'Map')}`}><span aria-hidden="true">←</span></Link>
           </div>
 
 
@@ -197,6 +197,7 @@ export default async function MmmVenuePage({
               targetType="profile"
             />
             <FollowButton profileId={profile.id} />
+            <PublicShareButton path={publicSiteSharePath(profile)} title={profile.name} />
             {/* Remember this room. `/api/likes` has accepted VENUE since the
                 model was written; the pane never offered it. */}
             <MmmLikeButton name={profile.name} targetId={profile.id} targetType="VENUE" />

@@ -32,21 +32,28 @@ export default async function AdminAdsPage({
     { clickUrl: { contains: q, mode: 'insensitive' } },
   ];
 
-  const [ads, total] = await Promise.all([
+  const [ads, total, statuses] = await Promise.all([
     db.ad.findMany({
       where,
       orderBy: { createdAt: 'desc' },
       take: PAGE_SIZE,
       skip: (page - 1) * PAGE_SIZE,
-      include: { advertiser: { select: { name: true, email: true } }, slot: { select: { name: true } } },
+      select: {
+        id: true, title: true, scope: true, city: true, audioUrl: true, audioDurationSecs: true, clickUrl: true,
+        status: true, impressions: true, budgetCents: true, spentCents: true, pricingModel: true, authorizedAt: true,
+        settledAt: true, settledChargedCents: true, refundedCents: true, createdAt: true,
+        advertiser: { select: { name: true, email: true } }, slot: { select: { name: true } },
+      },
     }),
     db.ad.count({ where }),
+    db.ad.groupBy({ by: ['status'], _count: { _all: true } }),
   ]);
 
+  const counts = Object.fromEntries(statuses.map(row => [row.status, row._count._all]));
   return (
     <div className="container section">
       <h1 className="title">{t('adminAdsPage.title', 'Radio Ad Campaigns')} <span className="meta">({total})</span></h1>
-      <AdminAdsClient ads={ads} status={status} q={q} page={page} total={total} pageSize={PAGE_SIZE} />
+      <AdminAdsClient key={JSON.stringify([status, q, page])} ads={ads} status={status} q={q} page={page} total={total} pageSize={PAGE_SIZE} statusCounts={counts} />
     </div>
   );
 }

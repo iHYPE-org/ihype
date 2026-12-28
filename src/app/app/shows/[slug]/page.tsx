@@ -10,10 +10,13 @@ import { formatCurrencyFromCents } from '@/lib/ticketing';
 import { formatShowTime } from '@/lib/utils';
 import { isPaymentProcessingConfigured } from '@/lib/payments';
 import { isAdminSession } from '@/lib/permissions';
-import { canViewShow, formatShowWhere, isTicketingOpen } from '@/lib/show-detail';
+import { canViewShow, canPublicShareShow, formatShowWhere, isTicketingOpen } from '@/lib/show-detail';
 import { readAgreementReadiness } from '@/lib/split-agreement-data';
 import { TicketSaleCard } from '@/components/TicketSaleCard';
 import { HypeButton } from '@/components/HypeButton';
+import { NightOutSave } from '@/components/mmm/NightOut';
+import { canSavePublicListenShow } from '@/lib/public-listen';
+import { PublicShareButton } from '@/components/PublicShareButton';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,7 +51,7 @@ export default async function MmmShowPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams?: Promise<{ ref?: string; affiliate?: string }>;
+  searchParams?: Promise<{ ref?: string; affiliate?: string; from?: string }>;
 }) {
   const { slug } = await params;
   const query = searchParams ? await searchParams : {};
@@ -80,6 +83,7 @@ export default async function MmmShowPage({
         // created it. Without this column that rule cannot be applied here,
         // which is exactly why it was not.
         creatorId: true,
+        moderationStatus: true,
         startsAt: true,
         timeZone: true,
         isTicketed: true,
@@ -94,7 +98,7 @@ export default async function MmmShowPage({
         headlinerProfile: { select: { name: true, slug: true } },
         promoterProfile: { select: { name: true } },
         venueProfile: {
-          select: { name: true, city: true, stateRegion: true, postalCode: true, country: true, ticketTaxRatePpm: true, stripeConnectOnboarded: true },
+          select: { ownerId: true, name: true, city: true, stateRegion: true, postalCode: true, country: true, ticketTaxRatePpm: true, stripeConnectOnboarded: true },
         },
       },
     }),
@@ -222,6 +226,11 @@ export default async function MmmShowPage({
           names none and nothing below gates on one: the ticket card renders
           for every ticketed show (2026-09-29, DESIGN_SYNC row 533 — the
           resolved-split gate went with the fixed split). */}
+      {show.isTicketed && show.status !== 'CANCELED' && venue?.ownerId === session.user.id && (
+        <Link className="mmm-btn-ghost" style={{ minHeight: 48, display: 'inline-flex', alignItems: 'center' }} href={`/app/me/shows/${encodeURIComponent(show.slug)}/scan`}>
+          {t('venuesSlugDashboardPage.doorCheckInScanner', 'Door check-in scanner')}
+        </Link>
+      )}
       {show.isTicketed && (
         <>
           <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, padding: '13px 0', borderTop: '1px solid var(--line)', borderBottom: '1px solid var(--line)' }}>
@@ -253,6 +262,8 @@ export default async function MmmShowPage({
             targetId={show.id}
             targetType="show"
           />
+          {canPublicShareShow(show) && <PublicShareButton path={`/shows/${show.slug}`} title={show.title} />}
+          {query?.from === 'listen' && await canSavePublicListenShow(show.id).catch(() => false) && <div id="save-show"><NightOutSave showId={show.id} /></div>}
         </div>
       )}
 

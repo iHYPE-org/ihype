@@ -72,6 +72,13 @@ test.describe('admin console', () => {
       await prisma.adminDevice.create({
         data: { userId: seeded.user.id, tokenHash: hashDeviceToken(deviceToken), label: 'e2e' },
       });
+      // Synthetic aggregate-only fixtures in CI's scratch database; no email sends.
+      const { emailReceiptDay } = await import('../src/lib/resend-outcomes');
+      const day = emailReceiptDay(new Date());
+      for (const [outcome, count] of [['delivered', 8], ['transient', 3], ['unknownBounce', 2]] as const) {
+        await prisma.emailWebhookDaily.upsert({ where: { day_outcome: { day, outcome } },
+          create: { day, outcome, count }, update: { count } });
+      }
     } finally {
       await prisma.$disconnect();
     }
@@ -130,6 +137,19 @@ test.describe('admin console', () => {
     await expect(oversight.getByRole('link', { name: 'Privacy requests' })).toHaveAttribute('href', '/admin/tickets/support?status=OPEN&queue=privacy');
     await expect(oversight.getByText('Projected additional track payload (60 days)')).toBeVisible();
     await expect(oversight.getByText('Vendor spending, quota headroom and 60-day funding risk: unverified.')).toBeVisible();
+    const pulse = page.getByRole('region', { name: 'Platform pulse' });
+    await pulse.getByRole('tab', { name: /Comms/ }).click();
+    await expect(pulse.getByText('Delivery events', { exact: true })).toBeVisible();
+    const providerResponse = await context.request.get('/api/admin/pulse');
+    expect(providerResponse.status()).toBe(200);
+    const payload = await providerResponse.json();
+    const stats = payload.sections.find((section: { id: string }) => section.id === 'comms').stats;
+    expect(stats).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'provider_delivered', value: 8 }),
+      expect.objectContaining({ id: 'provider_transient', value: 3 }),
+      expect.objectContaining({ id: 'provider_unknown', value: 2 }),
+      expect.objectContaining({ id: 'provider_permanent', value: null }),
+    ]));
 
     await expect(page.locator('.admin-feature-card').filter({ hasText: 'Website video uploads' })).toHaveCount(1);
     /* The fold: rows that need a decision are open, the rest are one summary
@@ -165,6 +185,33 @@ test.describe('admin console', () => {
       data: {},
     });
     expect(oldAdmission.status()).toBe(410);
+
+    // Deliberate synthetic returning-listener record: old creation, new completion.
+    // Query only scratch aggregate counts; no media fetch or user playback.
+    const returning = await seedSessionCookie('admin-insights-returning@example.test');
+    const insightPrisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+    const fixtureMediaId = 'admin-insights-returning-qualifying';
+    try {
+      const now = new Date();
+      await insightPrisma.mediaListen.upsert({
+        where: { userId_mediaId: { userId: returning.user.id, mediaId: fixtureMediaId } },
+        create: { userId: returning.user.id, mediaId: fixtureMediaId, title: 'Scratch qualified record', mediaUrl: '/scratch-only', artistName: 'Synthetic fixture', createdAt: new Date(now.getTime() - 21 * 86400000), completedAt: now },
+        update: { completedAt: now },
+      });
+      const { demoUserEmails } = await import('../src/lib/runtime-flags');
+      const excluded = await insightPrisma.user.findMany({ where: { email: { in: demoUserEmails } }, select: { id: true } });
+      const expected = await insightPrisma.mediaListen.count({ where: { completedAt: { gte: new Date(now.getTime() - 7 * 86400000) }, userId: { notIn: excluded.map((u) => u.id) } } });
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      const insights = page.getByTestId('admin-oversight');
+      await expect(insights.getByText('Qualified member-track / member-show records (7 days)')).toBeVisible();
+      const trackCount = insights.locator('.admin-list-row').filter({ hasText: 'Qualified member-track / member-show records' }).locator('strong');
+      await expect(trackCount).toHaveText(new RegExp('^' + expected + ' / '));
+      await expect(insights.getByText('Unknown — no attempt/start/failure totals')).toBeVisible();
+      await expect(insights.getByText('Unknown until verified closed-month actual costs', { exact: false })).toBeVisible();
+    } finally {
+      await insightPrisma.mediaListen.deleteMany({ where: { userId: returning.user.id, mediaId: fixtureMediaId } });
+      await insightPrisma.$disconnect();
+    }
 
     const desktop = page.viewportSize();
     await page.setViewportSize({ width: 393, height: 852 });
@@ -217,6 +264,42 @@ test.describe('admin console', () => {
       } finally {
         await queuePrisma.$disconnect();
       }
+    }
+
+    // Existing verified admin/device session; read-only campaign triage on scratch.
+    const advertiser = await seedSessionCookie(`e2e-admin-ad-review-${Date.now().toString(36)}@ihype.org`, { advertiser: {
+      companyName: 'Synthetic campaign review', campaigns: [
+        { title: 'QA ad awaiting review', status: 'PENDING', pricingModel: 'SPONSORSHIP', budgetCents: 2500, createdAt: new Date() },
+        { title: 'QA ad awaiting payment', status: 'AWAITING_PAYMENT', pricingModel: 'SPONSORSHIP', budgetCents: 6000, createdAt: new Date() },
+      ],
+    } });
+    const adPrisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+    try {
+      await page.setViewportSize({ width: 320, height: 600 });
+      await page.goto('/admin/ads?status=PENDING&q=QA%20ad%20awaiting');
+      const adminAds = page.locator('.admin-ad-readiness:visible');
+      await expect(adminAds).toHaveCount(1);
+      const review = adminAds.locator('.panel').filter({ hasText: 'QA ad awaiting review' });
+      await expect(review).toContainText('Maximum quoted charge: $25.00');
+      await expect(review.getByRole('button', { name: /Approve.*for payment/ })).toBeVisible();
+      await expect(review).not.toContainText('budget remaining');
+      await expect(adminAds.getByText('QA ad awaiting payment')).toHaveCount(0);
+      const select = adminAds.getByRole('combobox', { name: 'All statuses' });
+      await select.selectOption('AWAITING_PAYMENT');
+      await expect(adminAds.getByText('QA ad awaiting payment')).toBeVisible();
+      await expect(adminAds.getByText('QA ad awaiting review')).toHaveCount(0);
+      await expect(adminAds.getByRole('button', { name: /Approve/ })).toHaveCount(0);
+      for (const width of [320, 393]) {
+        await page.setViewportSize({ width, height: 600 });
+        await expect.poll(() => adminAds.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      }
+      await page.evaluate(() => { document.documentElement.style.fontSize = '150%'; });
+      await expect.poll(() => adminAds.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      // Never invoke approval/rejection or checkout.
+    } finally {
+      await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+      await adPrisma.ad.deleteMany({ where: { advertiserId: advertiser.user.id } });
+      await adPrisma.$disconnect();
     }
 
     expect(failures, 'the console threw in the browser').toEqual([]);

@@ -1,5 +1,7 @@
 import { test, expect, type BrowserContext } from '@playwright/test';
-import { applySessionCookie, canSeedSession } from './fixtures/session';
+import { applySessionCookie, canSeedSession, databaseUrl, seedSessionCookie } from './fixtures/session';
+import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
 
 /**
  * THE CREATION FLOWS — the alpha acceptance list's untested middle.
@@ -52,6 +54,46 @@ async function signIn(
   test.skip(!canSeedSession(), 'AUTH_SECRET and a scratch DATABASE_URL are required.');
   return applySessionCookie(context, email, { profiles });
 }
+
+test('Arabic event selectors have separate labels, keyboard selection, and explicit lookup states', async ({page,context,baseURL}) => {
+  await signIn(context,`e2e-picker-${RUN}@ihype.org`,[
+    {type:'ARTIST',name:'Scratch Keyboard Artist',verified:true},
+    {type:'VENUE',name:'Scratch Keyboard Venue',verified:true}
+  ]);
+  await context.addCookies([{name:'ihype_locale',value:'ar',url:baseURL!}]);
+  await page.setViewportSize({width:320,height:600});
+  await page.addInitScript(()=>localStorage.setItem('ihype-accessibility-settings',JSON.stringify({textScale:1.4})));
+  await page.goto('/app/me/events/new');
+  await expect(page.locator('html')).toHaveAttribute('dir','rtl');
+  const venue=page.getByRole('combobox',{name:'المكان',exact:true});
+  const artist=page.getByRole('combobox',{name:'الفنان/الفنانون',exact:true});
+  await expect(venue).toHaveCount(1); await expect(artist).toHaveCount(1);
+  expect(await venue.getAttribute('id')).not.toBe(await artist.getAttribute('id'));
+  await venue.fill('No real matching profile '+RUN);
+  await expect(page.getByText('لا توجد ملفات شخصية مطابقة.',{exact:true})).toBeVisible();
+  await venue.press('Escape');
+  await expect(page.getByText('لا توجد ملفات شخصية مطابقة.',{exact:true})).toBeHidden();
+  await artist.fill('Scratch Keyboard Artist');
+  const option=page.getByRole('option',{name:'Scratch Keyboard Artist',exact:true});
+  await expect(option).toBeVisible();
+  await artist.press('Escape');
+  await expect(artist).toHaveAttribute('aria-expanded','false');
+  await artist.press('ArrowDown');
+  await expect(artist).toHaveAttribute('aria-activedescendant', (await option.getAttribute('id'))!);
+  await artist.press('Enter');
+  const remove=page.getByRole('button',{name:'إزالة Scratch Keyboard Artist'});
+  await expect(remove).toBeFocused();
+  const box=(await remove.boundingBox())!;
+  expect(box.width).toBeGreaterThanOrEqual(44); expect(box.height).toBeGreaterThanOrEqual(44);
+  await remove.press('Enter');
+  await expect(artist).toBeFocused();
+  await page.route('**/api/shows/profile-picker?*',route=>route.fulfill({status:503,json:{error:'scratch failure'}}));
+  await artist.fill('Scratch unavailable');
+  await expect(page.locator('.field').filter({has:artist}).getByRole('status')).not.toHaveText('');
+  await expect(page.locator('.field').filter({has:artist}).getByRole('status')).not.toHaveText('جارٍ البحث…');
+  await expect(artist).toHaveAttribute('aria-expanded','false');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
 
 test.describe('profile permission boundaries', () => {
   test('signed-out users cannot list artist uploads or complete onboarding', async ({ request }) => {
@@ -284,23 +326,30 @@ test.describe('uploading a track', () => {
 });
 
 test.describe('creating an event', () => {
-  test('an artist with a venue creates a ticketed event and is sent to its lineup offer', async ({ context, page }) => {
+  test('independent venue and artist review, sign and download a ticketed event agreement', async ({ context, page, browser }) => {
     const seeded = await signIn(context, `e2e-create-event-${RUN}@ihype.org`, [
       { type: 'ARTIST', name: 'E2E Event Artist' },
       { type: 'VENUE', name: 'E2E Event Venue' },
     ]);
+    await page.setViewportSize({ width: 393, height: 600 });
+    const artistContext = await browser.newContext({ baseURL: process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3000', viewport: { width: 393, height: 600 } });
+    const artist = await signIn(artistContext, `e2e-agreement-artist-${RUN}@ihype.test`, [{ type: 'ARTIST', name: 'E2E Independent Agreement Act' }]);
+    const artistProfile = artist.profiles[0];
+    const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+    try {
+    await db.profile.update({ where: { id: artistProfile.id }, data: { payoutMethodKind: 'PAYMENT_APP', payoutMethodDetails: 'Scratch payment handle' } });
     await page.goto('/app/me/events/new');
 
     const title = await settled(page, 'input#event-title');
     await title.fill('Creation Flow Showcase');
 
     /* The artist and venue pickers are typeahead searches over live rows —
-       which is why the fixture seeds both profiles under this same user: the
-       search must FIND something this test controls. */
+       which is why the fixture seeds the venue and an independently owned act:
+       the search must FIND something this test controls. */
     const artistSearch = page.getByPlaceholder(/^Search artist/i).locator('visible=true');
     await expect(artistSearch).toHaveCount(1);
-    await artistSearch.fill('E2E Event Artist');
-    await page.getByText('E2E Event Artist').last().click();
+    await artistSearch.fill('E2E Independent Agreement Act');
+    await page.getByText('E2E Independent Agreement Act').last().click();
     const venueSearch = page.getByPlaceholder(/^Search venue/i).locator('visible=true');
     await expect(venueSearch).toHaveCount(1);
     await venueSearch.fill('E2E Event Venue');
@@ -311,8 +360,16 @@ test.describe('creating an event', () => {
        step is Continue × the steps between. The loop stops when Publish
        appears rather than assuming the step count, so an added step moves the
        walk instead of breaking it. */
-    await page.locator('#event-date:visible').fill('2026-12-31');
+    const localDate = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+    await page.locator('#event-date:visible').fill(localDate);
     await page.locator('#event-time:visible').fill('19:00');
+    await page.locator('#event-zone:visible').fill('America/New_York');
+    await expect(page.getByRole('button',{name:/Continue/}).first()).toBeDisabled();
+    await page.locator('#event-zone-confirmed:visible').check();
+    const invalidClock = await page.request.post('/api/shows', {data:{title:'Invalid clock scratch',startsAt:`${localDate}T19:00:00Z`,timeZone:'America/New_York',wallClock:`${localDate}T19:00`}});
+    expect(invalidClock.status()).toBe(400);
+    expect((await invalidClock.json()).code).toBe('INVALID_WALL_CLOCK');
+
     const publish = page.getByRole('button', { name: /Create event & send the lineup offer/i });
     for (let hop = 0; hop < 5 && !(await publish.count()); hop += 1) {
       const next = page.getByRole('button', { name: /Continue/ }).first();
@@ -332,9 +389,9 @@ test.describe('creating an event', () => {
        them ahead of the split agreement as Part B. */
     await offerLink.click();
     await page.waitForURL(/\/lineup$/);
-    const artistSlug = seeded.profiles.find((p) => p.type === 'ARTIST')!.slug;
+    const artistSlug = artistProfile.slug;
     const slugField = await settled(page, 'input.vlc-input-slug');
-    if (!(await slugField.inputValue())) await slugField.fill(artistSlug);
+    await slugField.fill(artistSlug);
     await page.locator('input.vlc-input-pct').fill('70');
     await page.getByLabel('Purchaser’s contact (email or phone)').fill('booking@example.com');
     await page.getByLabel('Doors').fill('19:00');
@@ -346,6 +403,63 @@ test.describe('creating an event', () => {
     const text = page.locator('.vlc-agreement-text').first();
     await expect(text).toContainText('ARTIST PERFORMANCE AGREEMENT', { timeout: 20_000 });
     await expect(text).toContainText('PART B. SHOW REVENUE SPLIT AGREEMENT');
+    const offeredText = await text.textContent();
+    await page.getByLabel('Your full legal name').fill('Venue Signer');
+    const send = page.getByRole('button', { name: 'Send offer' });
+    await expect(send).toBeDisabled();
+    await page.getByLabel(/I have read these agreements/).check();
+    await send.click();
+    await expect(page.getByText('E2E Independent Agreement Act', { exact: true }).first()).toBeVisible();
+    const lineupUrl = page.url();
+    const slug = new URL(lineupUrl).pathname.split('/').at(-2)!;
+    const show = await db.show.findUniqueOrThrow({ where: { slug }, select: { id: true, status: true, timeZone:true, startsAt:true } });
+    expect(show.timeZone).toBe('America/New_York');
+    expect(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(show.startsAt)).toBe(localDate);
+    expect(new Intl.DateTimeFormat('en-GB',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(show.startsAt)).toBe('19:00');
+    await expect.poll(async () => Boolean((await db.showLineupSlot.findFirst({ where: { showId: show.id } }))?.venueConsentAt)).toBe(true);
+    expect(show.status).toBe('DRAFT');
+    const actPage = await artistContext.newPage();
+    await actPage.goto(lineupUrl);
+    const read = actPage.locator('.lsr-text:visible');
+    await expect(read).toHaveText(offeredText!);
+    const accept = actPage.getByRole('button', { name: /accept and sign/i });
+    await expect(accept).toBeDisabled();
+    await expect(actPage.getByLabel('Your full legal name')).toBeEnabled();
+    await actPage.getByLabel('Your full legal name').fill('演奏者 Sam');
+    await actPage.getByLabel(/I have read this agreement/).check();
+    await expect(accept).toBeEnabled();
+    await accept.click();
+    const exact = actPage.getByRole('link', { name: 'Exact signed text (UTF-8)' });
+    await expect(exact).toBeVisible();
+    const copy = await artistContext.request.get(await exact.getAttribute('href') ?? '');
+    expect(copy.status()).toBe(200);
+    expect(await copy.text()).toContain('演奏者 Sam');
+    expect(copy.headers()['cache-control']).toContain('no-store');
+    const signed = await db.showSplitAgreement.findFirstOrThrow({ where: { showId: show.id } });
+    expect(signed.venueSignerUserId).toBe(seeded.user.id);
+    expect(signed.artistSignerUserId).toBe(artist.user.id);
+    expect(signed.venueConsentAt).toBeTruthy();
+    expect(signed.artistConsentAt).toBeTruthy();
+    expect(signed.text).toBe(offeredText);
+    expect((await db.show.findUniqueOrThrow({ where: { id: show.id } })).status).toBe('SCHEDULED');
+    const jobs = await db.notificationJob.findMany({ where: { type: 'SIGNED_AGREEMENT_COPY', entityId: signed.id }, select: { recipientEmail: true, status: true } });
+    expect(jobs.map(job => job.recipientEmail).sort()).toEqual(['admin@ihype.org', seeded.user.email.toLowerCase(), artist.user.email.toLowerCase()].sort());
+    expect(jobs.every(job => job.status === 'PENDING')).toBe(true);
+    await page.reload();
+    await expect(page.getByRole('link', { name: 'Exact signed text (UTF-8)' })).toBeVisible();
+    // Replay cannot create another signature or delivery job.
+    const replay = await artistContext.request.patch(`/api/shows/${show.id}/lineup/respond`, { headers: { Origin: new URL(lineupUrl).origin }, data: { status: 'ACCEPTED', profileId: artistProfile.id, electronicConsent: true, signerName: '演奏者 Sam', agreementHash: signed.textHash } });
+    expect(replay.ok()).toBe(false);
+    expect(await db.notificationJob.count({ where: { type: 'SIGNED_AGREEMENT_COPY', entityId: signed.id } })).toBe(3);
+    const outsider = await browser.newContext({ baseURL: process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3000' });
+    try {
+      await signIn(outsider, `e2e-agreement-outsider-${RUN}@ihype.test`);
+      expect((await outsider.request.get(await exact.getAttribute('href') ?? '')).status()).toBe(404);
+    } finally { await outsider.close(); }
+    for (const agreementPage of [page, actPage]) {
+      expect(await agreementPage.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
+    }
+    } finally { await db.$disconnect(); await artistContext.close(); }
   });
 });
 
@@ -444,4 +558,82 @@ test.describe('advertising in a browser', () => {
     await expect(page.locator('.mmm-ad-pricing-table:visible tbody tr')).toHaveCount(4);
     await expect(page.locator('[data-web-only="landing-note"]')).toHaveCount(0);
   });
+});
+
+test('advertiser readiness separates fixed and legacy money, unknown settlements and owned delivery on a phone', async ({ context, page }) => {
+  test.skip(!canSeedSession(), 'AUTH_SECRET and scratch DATABASE_URL required');
+  const now = new Date();
+  const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  const end = new Date(now.getTime() + 29 * 24 * 60 * 60 * 1000);
+  const owner = await applySessionCookie(context, `e2e-ad-readiness-${RUN}@ihype.org`, { advertiser: {
+    companyName: 'Synthetic advertiser reporting',
+    campaigns: [
+      { title: 'Fixed paid spot', status: 'APPROVED', pricingModel: 'SPONSORSHIP', budgetCents: 2500, impressions: 7, createdAt: yesterday, startsAt: yesterday, endsAt: end, authorizedAt: yesterday },
+      { title: 'Unpaid quoted spot', status: 'AWAITING_PAYMENT', pricingModel: 'SPONSORSHIP', budgetCents: 6000, createdAt: now },
+      { title: 'Legacy metered spot', status: 'APPROVED', pricingModel: 'METERED', budgetCents: 1000, spentCents: 18, impressions: 2, createdAt: yesterday, authorizedAt: yesterday },
+      { title: 'Unknown historical settlement', status: 'CANCELLED', pricingModel: 'SPONSORSHIP', budgetCents: 3000, createdAt: yesterday, authorizedAt: yesterday, settledAt: now },
+    ],
+  } });
+  const other = await seedSessionCookie(`e2e-ad-foreign-${RUN}@ihype.org`, { advertiser: {
+    companyName: 'Other synthetic advertiser', campaigns: [{ title: 'Foreign delivery private', status: 'PENDING', pricingModel: 'SPONSORSHIP', budgetCents: 2500, createdAt: now }],
+  } });
+  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+  try {
+    const fixed = await prisma.ad.findFirstOrThrow({ where: { advertiserId: owner.user.id, title: 'Fixed paid spot' } });
+    const foreign = await prisma.ad.findFirstOrThrow({ where: { advertiserId: other.user.id, title: 'Foreign delivery private' } });
+    await prisma.ad.update({ where: { id: fixed.id }, data: { runDays: 30 } });
+    // No media or payment operation: these are synthetic recorded report rows.
+    // Deliberately use distinct owned/foreign counts to prove aggregation scope.
+    const reportDay = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    await prisma.adImpression.createMany({ data: [
+      { adId: fixed.id, createdAt: reportDay }, { adId: fixed.id, createdAt: reportDay },
+      { adId: foreign.id, createdAt: reportDay }, { adId: foreign.id, createdAt: reportDay }, { adId: foreign.id, createdAt: reportDay },
+    ] });
+    await page.setViewportSize({ width: 320, height: 600 });
+    await page.goto('/app/me/advertising');
+    const dashboard = await settled(page, '.mmm-advertiser');
+    await expect(dashboard.locator('.ad-dash-stat-card').filter({ hasText: 'Fixed sponsorship' }).first()).toContainText('$55.00');
+    await expect(dashboard.locator('.ad-dash-stat-card').filter({ hasText: 'Effective CPM' })).toContainText('$90.00');
+    await expect(dashboard.locator('.ad-dash-stat-card').filter({ hasText: 'Lifetime' })).toContainText('9');
+    const quoted = dashboard.locator('.ad-dash-campaign').filter({ hasText: 'Unpaid quoted spot' });
+    await expect(quoted).toContainText('$60.00');
+    await expect(quoted).not.toContainText('Refund if cancelled');
+    await expect(quoted.getByRole('button', { name: /Pay now/ })).toBeVisible();
+    const historical = dashboard.locator('.ad-dash-campaign').filter({ hasText: 'Unknown historical settlement' });
+    await expect(historical).toContainText('Refunded: Unknown');
+    await expect(historical).toContainText('Settled amount retained: Unknown');
+    await expect(dashboard.getByText('Foreign delivery private')).toHaveCount(0);
+    await dashboard.getByRole('link', { name: 'Delivery report' }).click();
+    await dashboard.locator('.ad-readiness-report-data summary').click();
+    await expect(dashboard.locator('.ad-readiness-report-data dl > div').filter({ hasText: reportDay.toISOString().slice(0, 10) }).locator('dd')).toHaveText('2');
+    await expect(dashboard.getByRole('link', { name: 'Delivery report' })).toHaveAttribute('href', '#campaign-delivery-report');
+    for (const width of [320, 393]) {
+      await page.setViewportSize({ width, height: 600 });
+      await expect.poll(() => dashboard.evaluate(el => Math.max(el.scrollWidth - el.clientWidth, ...Array.from(el.querySelectorAll('.ad-dash-campaign,.ad-dash-chart,.ad-dash-stat-card')).map(c => c.scrollWidth - c.clientWidth)))).toBeLessThanOrEqual(1);
+      expect((await quoted.getByRole('button', { name: /Pay now/ }).boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    }
+    await page.evaluate(() => { document.documentElement.style.fontSize = '150%'; });
+    await expect.poll(() => dashboard.evaluate(el => Math.max(el.scrollWidth - el.clientWidth, ...Array.from(el.querySelectorAll('.ad-dash-campaign,.ad-dash-chart,.ad-dash-stat-card')).map(c => c.scrollWidth - c.clientWidth)))).toBeLessThanOrEqual(1);
+    await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+
+    await page.goto('/app/me/advertising/new');
+    const builder = await settled(page, '.adv-compact');
+    await expect(builder.getByRole('button', { name: '1 month', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await builder.getByRole('button', { name: /^Local/ }).click();
+    await expect(builder.getByText('Maximum quoted charge', { exact: false })).toBeVisible();
+    await expect(builder.getByText('Coverage is the rotation tier; city is not a listener-location filter.')).toBeVisible();
+    await expect(builder.getByText('Complete the campaign details and upload audio before submitting.')).toBeVisible();
+    for (const width of [320, 393]) {
+      await page.setViewportSize({ width, height: 600 });
+      await expect.poll(() => builder.evaluate(el => Math.max(el.scrollWidth - el.clientWidth, ...Array.from(el.querySelectorAll('.adbuild-card,.adbuild-cardbody')).map(c => c.scrollWidth - c.clientWidth)))).toBeLessThanOrEqual(1);
+      expect((await builder.getByRole('button', { name: /Submit campaign/ }).boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    }
+    await page.evaluate(() => { document.documentElement.style.fontSize = '150%'; });
+    await expect.poll(() => builder.evaluate(el => Math.max(el.scrollWidth - el.clientWidth, ...Array.from(el.querySelectorAll('.adbuild-card,.adbuild-cardbody')).map(c => c.scrollWidth - c.clientWidth)))).toBeLessThanOrEqual(1);
+    // Never upload, submit, pay, cancel or approve.
+  } finally {
+    await prisma.adImpression.deleteMany({ where: { ad: { advertiserId: { in: [owner.user.id, other.user.id] } } } });
+    await prisma.ad.deleteMany({ where: { advertiserId: { in: [owner.user.id, other.user.id] } } });
+    await prisma.$disconnect();
+  }
 });

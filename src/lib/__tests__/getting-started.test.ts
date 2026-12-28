@@ -16,11 +16,11 @@ const base: GuideSummary = {
 };
 
 describe('buildGuide', () => {
-  it('gives a fan six tips with no ticks, and no wizard', () => {
+  it('gives a fan seven tips with no ticks, and no wizard', () => {
     const guide = buildGuide({ ...base, role: 'FAN', profile: null });
     expect(guide.role).toBe('FAN');
     expect(guide.wizardHref).toBeNull();
-    expect(guide.steps.map((s) => s.id)).toEqual(['fan-listen', 'fan-map', 'fan-hype', 'fan-tickets', 'fan-quiz', 'fan-experience']);
+    expect(guide.steps.map((s) => s.id)).toEqual(['fan-listen', 'fan-map', 'fan-hype', 'fan-share', 'fan-tickets', 'fan-quiz', 'fan-experience']);
     expect(guide.steps.every((s) => s.done === null)).toBe(true);
     expect(guideProgress(guide)).toEqual({ done: 0, total: 0 });
   });
@@ -32,7 +32,8 @@ describe('buildGuide', () => {
       ['creator-verification', '/verify?profileId=p1'],
       ['artist-track', '/app/me/profiles?profile=p1&editor=media'],
       ['artist-payouts', '/app/me/payouts?tab=settings'],
-      ['artist-show', '/app/me/events/new'],
+      ['artist-show', '/app/me/events/new?artist=p1'],
+      ['artist-workspace', '/app/me/profiles?profile=p1&workspace=dashboard'],
     ]);
     expect(guide.wizardHref).toBe('/app/me/artists/the-band/onboarding');
   });
@@ -41,7 +42,8 @@ describe('buildGuide', () => {
     const half = buildGuide({ ...base, hasPhoto: true });
     expect(half.steps[0].done).toBe(false);
     const guide = buildGuide({ ...base, hasPhoto: true, hasBio: true, trackCount: 2, verificationStatus: 'VERIFIED', payoutMethodSet: true, showCount: 1, onboarded: true });
-    expect(guide.steps.every((s) => s.done)).toBe(true);
+    expect(guide.steps.filter((s) => s.done !== null).every((s) => s.done)).toBe(true);
+    expect(guide.steps.at(-1)?.done).toBeNull();
     expect(guideProgress(guide)).toEqual({ done: 5, total: 5 });
     expect(guide.wizardHref).toBeNull();
   });
@@ -57,11 +59,13 @@ describe('buildGuide', () => {
     expect(buildGuide({ ...venue, payoutsReady: true }).steps[3].done).toBe(true);
   });
 
-  it('gives a venue its own six steps, the demand radar unmeasured', () => {
+  it('gives a venue its own seven steps, the demand radar unmeasured', () => {
     const guide = buildGuide({ ...base, role: 'VENUE', hasVenueDetails: true });
-    expect(guide.steps.map((s) => s.id)).toEqual(['venue-about', 'creator-verification', 'venue-details', 'venue-payouts', 'venue-event', 'venue-demand']);
+    expect(guide.steps.map((s) => s.id)).toEqual(['venue-about', 'creator-verification', 'venue-details', 'venue-payouts', 'venue-event', 'venue-demand', 'venue-workspace']);
     expect(guide.steps[2]).toMatchObject({ href: '/app/me/profiles?profile=p1&editor=eventinfo', done: true });
     expect(guide.steps[5].done).toBeNull();
+    expect(guide.steps[4].href).toBe('/app/me/events/new?venue=p1');
+    expect(guide.steps[6]).toMatchObject({ href: '/app/me/profiles?profile=p1&workspace=dashboard', done: null });
     expect(guideProgress(guide)).toEqual({ done: 1, total: 5 });
     expect(guide.wizardHref).toBe('/app/me/venues/the-band/onboarding');
   });

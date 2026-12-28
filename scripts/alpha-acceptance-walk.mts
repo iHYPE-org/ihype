@@ -170,7 +170,7 @@ function ok(result: ApiResult, expected: number[] = [200, 201]) {
  * read back. The worker and the walk must agree on the URL, which is why it
  * is one env var set on both (see the nightly's walk step).
  */
-type SunkEmail = { from: string; to: string | string[]; subject: string; text: string; html: string; receivedAt: number };
+type SunkEmail = { from: string; to: string | string[]; subject: string; text: string; html: string; idempotencyKey?: string; attachments?: string[]; receivedAt: number };
 const EMAIL_SINK_URL = process.env.EMAIL_SINK_URL ?? '';
 
 async function startEmailSink(inbox: SunkEmail[]): Promise<{ close: () => Promise<void>; error: string | null }> {
@@ -802,16 +802,16 @@ async function main() {
     assert(offer?.hash, `offer preview returned no agreement hash: ${JSON.stringify(preview).slice(0, 160)}`);
     ok(await api(`/api/shows/${showId}/lineup`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ slots, engagement, signerName: 'Walk Venue Signer', agreementHashes: { [artistProfile.id]: offer.hash } }),
+      headers: { 'content-type': 'application/json', Origin: new URL(BASE).origin },
+      body: JSON.stringify({ slots, engagement, signerName: 'Walk Venue Signer', electronicConsent: true, revision: preview.revision, agreementHashes: { [artistProfile.id]: offer.hash } }),
       cookie: creator.cookie,
     }), [200, 201]);
     const beforeSign = await prisma.show.findUnique({ where: { id: showId }, select: { status: true } });
     assert(beforeSign?.status === 'DRAFT', 'the show left DRAFT before the act signed');
     ok(await api(`/api/shows/${showId}/lineup/respond`, {
       method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ status: 'ACCEPTED', agreementHash: offer.hash, signerName: 'Walk Artist Signer' }),
+      headers: { 'content-type': 'application/json', Origin: new URL(BASE).origin },
+      body: JSON.stringify({ status: 'ACCEPTED', profileId: artistProfile.id, electronicConsent: true, agreementHash: offer.hash, signerName: 'Walk Artist Signer' }),
       cookie: creator.cookie,
     }), [200]);
 
@@ -820,7 +820,46 @@ async function main() {
     assert(stored.status === 'SCHEDULED' && stored.ticketingOpensAt, `the last signature did not schedule the show and open sales (${stored.status})`);
     const agreement = await prisma.showSplitAgreement.findFirst({ where: { showId, supersededAt: null } });
     assert(agreement?.textHash === offer.hash, 'no signed agreement row carries the hash both parties signed');
-    return `show ${showSlug} · agreement ${agreement!.textHash.slice(0, 12)} signed by both · ${stored.ticketPriceCents}c`;
+    assert(agreement?.venueConsentAt && agreement.artistConsentAt, 'explicit electronic consents missing');
+    const copyJobs = await prisma.notificationJob.findMany({ where: { entityId: agreement!.id, type: 'SIGNED_AGREEMENT_COPY' } });
+    // This walk deliberately uses one account for both profiles: two DISTINCT
+    // addresses (the authorized signer and iHYPE), separate jobs, no duplicate.
+    assert(copyJobs.length === 2 && copyJobs.every(job => job.status === 'PENDING'), 'copy outbox not created transactionally');
+    if (!sink.error && EMAIL_SINK_URL && CRON_SECRET) {
+      const dispatch = () => api('/api/cron/notification-jobs', { headers: { authorization: 'Bearer ' + CRON_SECRET } });
+      assert((await dispatch()).status === 200, 'copy outbox cron failed');
+      const keys = new Set(copyJobs.map(job => job.dedupeKey));
+      const accepted = sinkInbox.filter(message => message.idempotencyKey && keys.has(message.idempotencyKey));
+      assert(accepted.length === 2 && accepted.every(message => typeof message.to === 'string' && message.attachments?.length === 2), 'signed copy sink did not accept separate attached PDFs');
+      assert(accepted.some(message => message.to === 'admin@ihype.org'), 'official iHYPE copy missing');
+      assert((await dispatch()).status === 200, 'copy replay cron failed');
+      assert(sinkInbox.filter(message => message.idempotencyKey && keys.has(message.idempotencyKey)).length === 2, 'completed outbox replay duplicated mail');
+    } else {
+      throw new Error('agreement mail rehearsal requires configured loopback sink and scratch cron secret');
+    }
+    // Private night-out planning uses the same real approved-show read as the
+    // map; never changes RSVP/attendance counts or purchases a ticket.
+    const venueBefore = await prisma.profile.findUniqueOrThrow({ where: { id: venueProfile.id }, select: { latitude: true, longitude: true, discoverable: true } });
+    const savedHeaders = { 'content-type': 'application/json', Origin: new URL(BASE).origin, 'x-ihype-saved-viewer': fan.user.id };
+    try {
+      await prisma.profile.update({ where: { id: venueProfile.id }, data: { latitude: 43.65, longitude: -70.25, discoverable: true } });
+      await prisma.show.update({ where: { id: showId }, data: { moderationStatus: 'APPROVED' } });
+      const save = await api('/api/saved-shows', { method: 'PUT', cookie: fan.cookie, headers: savedHeaders, body: JSON.stringify({ showId, saved: true }) });
+      assert(save.status === 200 && save.body.saved, 'private approved show could not be saved');
+      const list = await api('/api/saved-shows', { cookie: fan.cookie, headers: savedHeaders });
+      assert(list.status === 200 && list.body.shows.some((row: { id: string }) => row.id === showId), 'saved show missing');
+      const calendar = await api('/api/saved-shows?calendar=' + showId, { cookie: fan.cookie, headers: savedHeaders });
+      assert(calendar.status === 200 && calendar.text.includes('BEGIN:VCALENDAR') && calendar.text.includes('DTSTART:'), 'calendar export missing');
+      assert((await api('/api/saved-shows?calendar=' + showId, { cookie: creator.cookie, headers: { 'x-ihype-saved-viewer': creator.user.id } })).status === 404, 'another account could export private plan');
+      assert(await prisma.showRsvp.count({ where: { showId, userId: fan.user.id } }) === 0, 'save created a public RSVP');
+      const remove = await api('/api/saved-shows', { method: 'PUT', cookie: fan.cookie, headers: savedHeaders, body: JSON.stringify({ showId, saved: false }) });
+      assert(remove.status === 200 && remove.body.saved === false, 'private plan could not be removed');
+    } finally {
+      await prisma.savedShow.deleteMany({ where: { showId, userId: fan.user.id } });
+      await prisma.profile.update({ where: { id: venueProfile.id }, data: venueBefore });
+      await prisma.show.update({ where: { id: showId }, data: { moderationStatus: stored.moderationStatus } });
+    }
+    return `show ${showSlug} · agreement ${agreement!.textHash.slice(0, 12)} signed by both · ${stored.ticketPriceCents}c · private saved show and calendar verified`;
   });
 
   /** Envelopes already delivered, by confirmation code, so they can be resent. */
@@ -905,6 +944,36 @@ async function main() {
       pending_webhooks: 1,
       request: { id: null, idempotency_key: null },
     };
+    // Negative envelopes exercise the actual Worker signature verification
+    // against the same reserved scratch order. These are fabricated identifiers
+    // only: no additional Stripe request, payment, or provider side effect.
+    if (deliveries.size === 0) {
+      const reserved = await prisma.ticketOrder.findUniqueOrThrow({ where: { confirmationCode: code }, include: { tickets: true } });
+      assert(reserved.status === 'RESERVED' && reserved.stripePaymentIntentId === null, 'negative webhook rehearsal needs an unbound reserved order');
+      const notificationCount = await prisma.notificationJob.count({ where: { dedupeKey: `ticket-issued:${reserved.id}` } });
+      for (const [label, account, amountReceived, currency] of [
+        ['wrong-account', 'acct_synthetic_wrong', reserved.totalChargeCents, 'usd'],
+        ['short-amount', merchant, reserved.totalChargeCents - 1, 'usd'],
+        ['wrong-currency', merchant, reserved.totalChargeCents, 'eur'],
+      ] as const) {
+        const rejectedPayload = JSON.stringify({
+          ...event, id: `evt_alpha_rejected_${label}_${code}`, type: 'payment_intent.succeeded', account,
+          data: { object: { id: `pi_synthetic_rejected_${label}_${code}`, amount_received: amountReceived, currency, metadata: { confirmationCode: code } } },
+        });
+        const rejected = await fetch(`${BASE}/api/stripe/webhook`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'stripe-signature': stripe.webhooks.generateTestHeaderString({ payload: rejectedPayload, secret: WEBHOOK_SECRET }) },
+          body: rejectedPayload,
+        });
+        assert(rejected.ok, `negative signed webhook ${label} answered ${rejected.status}`);
+        const unchanged = await prisma.ticketOrder.findUniqueOrThrow({ where: { id: reserved.id }, include: { tickets: true } });
+        assert(unchanged.status === 'RESERVED' && unchanged.stripePaymentIntentId === null && unchanged.tickets.length === reserved.tickets.length,
+          `rejected ${label} event mutated order or ticket identity`);
+        assert(await prisma.notificationJob.count({ where: { dedupeKey: `ticket-issued:${reserved.id}` } }) === notificationCount,
+          `rejected ${label} event queued a ticket delivery`);
+      }
+      console.log('    signed wrong-account, short-amount and wrong-currency events refused without binding, finalizing or enqueueing');
+    }
     const payload = JSON.stringify(event);
     const signature = stripe.webhooks.generateTestHeaderString({ payload, secret: WEBHOOK_SECRET });
     // Kept so the replay item can re-deliver the IDENTICAL envelope — which is
@@ -980,7 +1049,7 @@ async function main() {
 
     const first = await api(`/api/shows/${showId}/scan`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-ihype-door-viewer': creator.user.id },
       body: JSON.stringify({ ticketId: serializedId }),
       cookie: creator.cookie,
     });
@@ -988,7 +1057,7 @@ async function main() {
 
     const replay = await api(`/api/shows/${showId}/scan`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-ihype-door-viewer': creator.user.id },
       body: JSON.stringify({ ticketId: serializedId }),
       cookie: creator.cookie,
     });
@@ -2256,6 +2325,12 @@ async function main() {
     /* `NewsletterSubscription` was collected, double-opt-in confirmed, and read
        by nothing but the privacy export — a confirmation email that led to no
        email. The broadcast now counts subscribers alongside followers. */
+    // AUTHORIZED stale scheduler invocations must never send, nor claim
+    // success. The scratch worker receives only this run's cron secret.
+    for (const job of ['digest', 'artist-digest', 'onboarding', 'show-reminders', 'weekly-picks', 'new-to-scene', 'artist-onboarding', 'follow-digest']) {
+      const retired = await api(`/api/cron?job=${job}`, { headers: { authorization: `Bearer ${CRON_SECRET}` } });
+      assert(retired.status === 410, `retired cron ${job} answered ${retired.status}, expected 410`);
+    }
     const address = `alpha-subscriber-${run}@example.com`;
     await prisma.newsletterSubscription.create({
       data: { email: address, profileId: artistProfile.id, confirmedAt: new Date() },
@@ -2606,19 +2681,20 @@ async function main() {
       data: { serializedId: doorCode, ticketOrderId: paid.ticketOrderId, showId, venueProfileId: paid.venueProfileId, holderName: `Door Guest ${run}`, holderEmail: paid.holderEmail },
     });
 
-    const asFan = await api(`/api/shows/${showId}/door-manifest`, { cookie: fan.cookie });
+    const asFan = await api(`/api/shows/${showId}/door-manifest`, { cookie: fan.cookie, headers: { 'x-ihype-door-viewer': fan.user.id } });
     assert(asFan.status === 403, `a fan downloading the door list answered ${asFan.status}`);
 
     /* The creator here also owns the venue (the walk's seed gives one account
        both profiles), so this proves the list and not the widened gate; the
        venue-owner-who-is-not-the-creator case is the route's own unit test. */
-    const list = await api(`/api/shows/${showId}/door-manifest`, { cookie: creator.cookie });
+    const list = await api(`/api/shows/${showId}/door-manifest`, { cookie: creator.cookie, headers: { 'x-ihype-door-viewer': creator.user.id } });
     assert(list.status === 200, `the organiser downloading the door list answered ${list.status}: ${list.text.slice(0, 160)}`);
     assert(!list.text.includes(doorCode) && !list.text.includes(serializedId), 'THE DOOR LIST CARRIES A TICKET CODE — a stolen door phone would hold every ticket to the show');
     assert(!list.text.includes(doorCode.slice(2)), 'the door list carries a ticket code without its prefix');
     const expectValid = await hashTicketCode(showId, doorCode);
     const expectUsed = await hashTicketCode(showId, serializedId);
-    assert(Array.isArray(list.body?.valid) && list.body.valid.some((row: { h: string; name: string }) => row.h === expectValid && row.name === `Door Guest ${run}`), 'the unscanned ticket is not on the list under its hash and name');
+    assert(Array.isArray(list.body?.valid) && list.body.valid.some((row: { h: string }) => row.h === expectValid), 'the unscanned ticket is not on the list under its hash');
+    assert(!list.text.includes(`Door Guest ${run}`), 'door manifest exposed holder name');
     assert(Array.isArray(list.body?.scanned) && list.body.scanned.includes(expectUsed), 'the ticket item 19 scanned is not listed as already used');
     assert(list.body.valid.every((row: { h: string }) => row.h !== expectUsed), 'a used ticket is still listed as admissible');
 
@@ -2627,7 +2703,7 @@ async function main() {
     const walkedInAt = new Date(Date.now() - 10 * 60_000);
     walkedInAt.setMilliseconds(0);
     const synced = await api(`/api/shows/${showId}/scan`, {
-      method: 'POST', cookie: creator.cookie, headers: json,
+      method: 'POST', cookie: creator.cookie, headers: { ...json, 'x-ihype-door-viewer': creator.user.id },
       body: JSON.stringify({ ticketId: doorCode, scannedAt: walkedInAt.toISOString() }),
     });
     ok(synced);
@@ -2636,7 +2712,7 @@ async function main() {
     assert(row.scannedAt?.getTime() === walkedInAt.getTime(), `the synced scan was recorded at ${row.scannedAt?.toISOString()}, not the ${walkedInAt.toISOString()} the door reported`);
 
     const again = await api(`/api/shows/${showId}/scan`, {
-      method: 'POST', cookie: creator.cookie, headers: json,
+      method: 'POST', cookie: creator.cookie, headers: { ...json, 'x-ihype-door-viewer': creator.user.id },
       body: JSON.stringify({ ticketId: doorCode, scannedAt: walkedInAt.toISOString() }),
     });
     assert(again.status === 409, `a second door syncing the same ticket answered ${again.status}, expected 409 so the operator is told`);

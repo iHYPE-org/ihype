@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { PublicShareButton } from '@/components/PublicShareButton';
 
 /**
  * Listener endorsement on a published release. Track hypes feed the existing
@@ -17,7 +18,7 @@ export function MusicRecommendAction({
   kind: 'track' | 'album';
   id: string;
   title: string;
-  sharePath: string;
+  sharePath: string | null;
 }) {
   const [pending, setPending] = useState(false);
   const [done, setDone] = useState(false);
@@ -46,30 +47,13 @@ export function MusicRecommendAction({
       setPending(false);
     }
   }
-  async function share() {
-    const url = new URL(sharePath, window.location.origin).toString();
-    try {
-      if (navigator.share) {
-        await navigator.share({ title, url, text: `I think you might like ${title} on iHYPE.` });
-      } else if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(url);
-        setMessage('Link copied. Share it with someone who might like this.');
-      } else {
-        setMessage(url);
-      }
-    } catch (error) {
-      if (error instanceof Error && error.name !== 'AbortError') setMessage('Could not share this link.');
-    }
-  }
   return (
     <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
       <button type="button" className="button small secondary" onClick={endorse} disabled={pending || done}
         aria-label={kind === 'track' ? `Hype ${title}` : `Recommend album ${title}`}>
         {pending ? 'Saving…' : done ? '✓ Recommended' : kind === 'track' ? 'Hype track' : 'Recommend album'}
       </button>
-      <button type="button" className="button small secondary" onClick={share} aria-label={`Suggest ${title} to a friend`}>
-        Suggest to a friend
-      </button>
+      <PublicShareButton path={sharePath} title={title} />
       {message && <span className="meta" role="status">{message}</span>}
     </span>
   );

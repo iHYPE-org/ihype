@@ -5,16 +5,8 @@ import { standaloneHtmlPage } from '@/lib/standalone-html-page';
 
 export const dynamic = 'force-dynamic';
 
-/* One-click unsubscribe turns every email column off — `journalPosts`
-   included, even though its Settings row is gone and nothing reads it. The
-   member said no to all of it; the column should already agree on the day a
-   journal exists again, rather than defaulting them back in. */
-const OPT_OUT = {
-  newShows: false,
-  journalPosts: false,
-  milestones: false,
-  weeklyDigest: false
-} as const;
+/* Keep historical unsubscribe links working without muting in-app notices. */
+const OPT_OUT = { followerEmail: false } as const;
 
 // Must work logged-out: the token alone authorizes the change.
 export async function GET(request: NextRequest) {
@@ -37,7 +29,7 @@ export async function GET(request: NextRequest) {
 
   return standaloneHtmlPage(
     "You're unsubscribed.",
-    'You will no longer receive digests, announcements, or marketing email from iHYPE. You can turn individual emails back on anytime from Settings.',
+    'You will no longer receive follower email through your account. In-app notifications and essential account and transaction email remain available. You can change follower email in Settings.',
     200
   );
 }

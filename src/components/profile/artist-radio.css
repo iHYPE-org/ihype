@@ -1,0 +1,5 @@
+.artist-radio-action { min-width: 0; }
+.artist-radio-action button { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; min-width: 48px; max-width: 100%; padding: 8px 12px; background: var(--tile-bg); color: var(--accent-text); border: 1px solid var(--hair-100); border-radius: 12px; font: inherit; overflow-wrap: anywhere; white-space: normal; cursor: pointer; }
+.artist-radio-action button:disabled { cursor: wait; color: var(--ink-2); }
+.artist-radio-action button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.artist-radio-action p { margin: 4px 0 0; overflow-wrap: anywhere; }

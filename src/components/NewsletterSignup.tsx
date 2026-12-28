@@ -11,8 +11,7 @@ export type ProfileHit = { id: string; name: string; type: string };
  * 24h confirm link, see src/app/api/newsletter/confirm/route.ts), not a
  * single sitewide list — there's no "iHYPE" platform profile row to target,
  * so the picker below lets a visitor choose the real artist/venue/DJ profile
- * they want updates from, reusing the same /api/search endpoint the event
- * creator's ProfilePicker (src/app/events/new/page.tsx) already queries.
+ * they want updates from, reusing the public /api/search catalog endpoint.
  */
 export function NewsletterSignup({ fixedProfile }: { fixedProfile?: ProfileHit } = {}) {
   const { t } = useI18n();

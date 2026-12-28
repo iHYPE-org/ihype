@@ -119,6 +119,8 @@ model User {
   profileHypeEvents       ProfileHypeEvent[]
   passwordResetCodes      PasswordResetCode[]
   venueConnectionRequests VenueConnectionRequest[]
+  doorScannerGrants       DoorScannerGrant[] @relation("DoorStaffRecipient")
+  grantedDoorScannerAccess DoorScannerGrant[] @relation("DoorStaffOwner")
   scannedTickets          Ticket[]                 @relation("TicketScans")
   reassignedTickets       Ticket[]                 @relation("TicketReassignments")
   ticketTransfersMinted   TicketTransferCode[]     @relation("TicketTransferCodesCreated")
@@ -133,6 +135,7 @@ model User {
   passkeyBootstrapTokens  PasskeyBootstrapToken[]
   showComments            ShowComment[]
   showRsvps               ShowRsvp[]
+  savedShows              SavedShow[]
   notificationPreference  NotificationPreference?
   follows                 Follow[]                 @relation("FollowerUser")
   notifications           Notification[]
@@ -646,6 +649,9 @@ model NotificationJob {
   lockedAt      DateTime?
   completedAt   DateTime?
   lastError     String?
+  recipientEmail String?
+  recipientKind String?
+  firstAttemptAt DateTime?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
@@ -730,6 +736,7 @@ model Show {
   tags                    String[]
   hypes                   HypeEvent[]
   showListens             ShowListen[]
+  doorScannerGrants       DoorScannerGrant[]
   ticketOrders            TicketOrder[]
   tickets                 Ticket[]
   accountsPayableEntries  AccountsPayableEntry[]
@@ -739,6 +746,7 @@ model Show {
   settlementStatement     ShowSettlementStatement?
   comments                ShowComment[]
   rsvps                   ShowRsvp[]
+  savedBy                 SavedShow[]
   attendees               ShowAttendee[]
   setlistVotes            SetlistVote[]
   moderationStatus        String                   @default("APPROVED")
@@ -804,6 +812,8 @@ model ShowLineupSlot {
   /// The venue's signature: sending the offer after being shown the full text.
   agreementVersion   String?
   agreementHash      String?
+  agreementText      String?
+  venueConsentAt     DateTime?
   venueSignerUserId  String?
   venueSignerName    String?
   venueSignedAt      DateTime?
@@ -844,11 +854,13 @@ model ShowSplitAgreement {
   performanceTerms    Json?
   venueSignerUserId   String
   venueSignerName     String
+  venueConsentAt      DateTime?
   venueSignedAt       DateTime
   venueSignerIp       String?
   venueSignerDevice   String?
   artistSignerUserId  String
   artistSignerName    String
+  artistConsentAt     DateTime?
   artistSignedAt      DateTime
   artistSignerIp      String?
   artistSignerDevice  String?
@@ -1321,7 +1333,8 @@ model NotificationPreference {
   /// row can come back with a journal; restore both together or neither.
   journalPosts    Boolean  @default(true)
   milestones      Boolean  @default(true)
-  weeklyDigest    Boolean  @default(true)
+  weeklyDigest    Boolean  @default(true) // retired automated digest; retained for historical compatibility
+  followerEmail   Boolean  @default(true)
   // Creator notification categories that have no honest match among the
   // four general preference fields above.
   //
@@ -1343,6 +1356,15 @@ model ProcessedWebhookEvent {
 
   @@unique([source, eventId])
   @@index([processedAt])
+}
+
+// Aggregate provider events by receipt day; never retain recipient or payload.
+model EmailWebhookDaily {
+  day     DateTime @db.Date
+  outcome String
+  count   Int      @default(0)
+
+  @@id([day, outcome])
 }
 
 model Follow {
@@ -1738,4 +1760,36 @@ model MusicQuizResponse {
 
   @@unique([userId, quizId])
   @@index([quizId, score])
+}
+
+
+// A venue owner delegates only operation of one event's door, never profile,
+// financial or ticket-order administration. Venue/owner snapshots invalidate
+// the grant when the event moves or ownership changes.
+model DoorScannerGrant {
+  id             String @id @default(cuid())
+  showId         String
+  userId         String
+  venueProfileId String
+  venueOwnerId   String
+  createdAt      DateTime @default(now())
+  show           Show @relation(fields: [showId], references: [id], onDelete: Cascade)
+  user           User @relation("DoorStaffRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  venueOwner     User @relation("DoorStaffOwner", fields: [venueOwnerId], references: [id], onDelete: Cascade)
+
+  @@unique([showId, userId])
+  @@index([userId])
+  @@index([venueOwnerId])
+}
+
+// Private planning, not a public RSVP or proof of ticket ownership.
+model SavedShow {
+  userId String
+  showId String
+  createdAt DateTime @default(now())
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  show Show @relation(fields: [showId], references: [id], onDelete: Cascade)
+
+  @@id([userId, showId])
+  @@index([showId])
 }

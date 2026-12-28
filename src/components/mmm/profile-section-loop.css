@@ -1,0 +1,14 @@
+/* Profile and account workspaces: reuse the public persistent native rail. Labels wrap
+   instead of clipping, including narrow phones and enlarged/RTL text. */
+.mmm-profile-loop { min-width: 0; margin-block-end: 8px; }
+.mmm-profile-loop .fan-entry-subnav { padding: 0; }
+.mmm-profile-loop .fan-entry-subnav ul { width: 100%; }
+.mmm-profile-loop .fan-entry-subnav button { width: 100%; border: 0; background: transparent; min-height: 48px; white-space: normal; cursor: pointer; }
+.mmm-profile-loop .fan-entry-subnav button span { white-space: normal; overflow-wrap: anywhere; overflow: visible; }
+.mmm-profile-loop .fan-entry-subnav li[data-carousel-active="true"] button { background: var(--accent); color: var(--ink-on-accent); }
+.mmm-profile-loop .fan-entry-subnav button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.mmm-me-role-picker { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-block-end: 8px; min-width: 0; }
+.mmm-me-role-picker span { font-size: .9375rem; color: var(--ink-2); }
+.mmm-me-role-picker .mmm-me-role-native { flex: 1 1 8rem; min-width: 0; max-width: 100%; min-height: 48px; font: inherit; font-size: 1rem; padding: 8px; color: var(--ink); background: var(--bg-2); border: 1px solid var(--plate-border); border-radius: 8px; }
+.mmm-me-role-picker .mmm-me-role-native:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

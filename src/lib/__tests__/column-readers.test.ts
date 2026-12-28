@@ -32,8 +32,10 @@ const WRITTEN_OUTSIDE_SRC = new Map<string, string>([
   ['Account', 'every column is written by PrismaAdapter (src/lib/auth.ts) from inside @auth/prisma-adapter'],
 ]);
 
-/** Exact fields from retired admission records retained without a schema/data drop. */
-const RETIRED_HISTORY_COLUMNS = new Set(['AccessRequest.decidedBy', 'InviteCode.usedByUserId']);
+/** Exact fields from retired admission and bulk mail records retained without a schema/data drop. */
+const RETIRED_HISTORY_COLUMNS = new Set(['AccessRequest.decidedBy', 'InviteCode.usedByUserId',
+  'User.welcomeDay3SentAt', 'User.welcomeDay7SentAt', 'User.weeklyDigestSentAt',
+  'User.earningsSummarySentAt', 'NotificationPreference.journalPosts']);
 
 /** Files whose naming of a column is bookkeeping about it, not use of it. */
 const BOOKKEEPING = [/\/privacy-actions\.ts$/, /\/api\/privacy\/export\/route\.ts$/, /__tests__/];

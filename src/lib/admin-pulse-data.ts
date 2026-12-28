@@ -1,4 +1,5 @@
 import { db } from '@/lib/db';
+import { emailReceiptDay, type EmailOutcome } from '@/lib/resend-outcomes';
 import { getAnalytics } from '@/lib/analytics-metrics';
 import { getWorkbenchQueues, orderByUrgency, type WorkbenchQueue } from '@/lib/admin-workbench';
 import type { AnalyticsRange } from '@/lib/analytics-engine';
@@ -269,7 +270,7 @@ async function growthSection(range: AnalyticsRange, now: Date): Promise<PulseSec
 async function commsSection(now: Date): Promise<PulseSection> {
   const dayAgo = new Date(now.getTime() - 24 * HOUR_MS);
 
-  const [sent24h, failed24h, openSupport, recentEmails, recentSupport] = await Promise.all([
+  const [sent24h, failed24h, openSupport, recentEmails, recentSupport, providerEvents] = await Promise.all([
     safe(() => db.emailDeliveryLog.count({ where: { createdAt: { gte: dayAgo }, status: 'SENT' } })),
     safe(() => db.emailDeliveryLog.count({ where: { createdAt: { gte: dayAgo }, status: { not: 'SENT' } } })),
     safe(() => db.supportRequest.count({ where: { status: 'OPEN' } })),
@@ -284,22 +285,40 @@ async function commsSection(now: Date): Promise<PulseSection> {
       take: 6,
       select: { id: true, subject: true, type: true, email: true, createdAt: true },
     })),
+    safe(() => db.emailWebhookDaily.groupBy({
+      by: ['outcome'],
+      where: { day: { gte: new Date(emailReceiptDay(now).getTime() - 6 * 86400000) } },
+      _sum: { count: true },
+    })),
   ]);
+  // Absence can also mean that provider webhook subscriptions are missing.
+  const observed = (outcome: EmailOutcome) => providerEvents?.find((row) => row.outcome === outcome)?._sum.count ?? null;
+  const review = observed('unknownBounce') ?? 0;
+  const hard = observed('permanent') ?? 0;
+  const complaints = observed('complained') ?? 0;
+  const providerFailures = observed('failed') ?? 0;
+  const needAttention = (failed24h ?? 0) + review + hard + complaints + providerFailures;
 
   return {
     id: 'comms',
     label: 'Comms',
     glyph: '✉',
     summary: failed24h === null
-      ? 'Delivery log could not be read.'
-      : failed24h > 0
-        ? `${failed24h} email${failed24h === 1 ? '' : 's'} failed to send in the last 24 hours.`
-        : `${sent24h ?? '—'} sent in 24h, none failed.`,
-    badge: failed24h && failed24h > 0 ? failed24h : null,
-    urgent: Boolean(failed24h && failed24h > 0),
+      ? 'Send log could not be read.'
+      : `${sent24h ?? '—'} accepted, ${failed24h} send failures in 24h. Provider events below cover seven UTC dates; blank means not observed, not proof of zero. Counts are events, not unique messages.`,
+    badge: needAttention || null,
+    urgent: needAttention > 0,
     stats: [
-      { id: 'email_sent_24h', label: 'Sent · 24h', help: 'Emails delivered in the last 24 hours.', value: sent24h, previous: null, unit: 'count' },
+      { id: 'email_sent_24h', label: 'Accepted · 24h', help: 'Recorded send acceptance, not inbox delivery.', value: sent24h, previous: null, unit: 'count' },
       { id: 'email_failed_24h', label: 'Failed · 24h', help: 'Emails that did not send in the last 24 hours.', value: failed24h, previous: null, unit: 'count' },
+      { id: 'provider_delivered', label: 'Delivery events', help: 'Observed provider delivery events; not inbox placement.', value: observed('delivered'), previous: null, unit: 'count' },
+      { id: 'provider_delayed', label: 'Delay events', help: 'Observed delayed-delivery events; retries may follow.', value: observed('delayed'), previous: null, unit: 'count' },
+      { id: 'provider_transient', label: 'Transient bounces', help: 'Temporary delivery failure events; no permanent flag.', value: observed('transient'), previous: null, unit: 'count' },
+      { id: 'provider_permanent', label: 'Permanent bounces', help: 'Permanent bounce events; matching accounts suppressed.', value: observed('permanent'), previous: null, unit: 'count' },
+      { id: 'provider_unknown', label: 'Bounce review', help: 'Unknown bounce category; investigate before suppressing.', value: observed('unknownBounce'), previous: null, unit: 'count' },
+      { id: 'provider_complaint', label: 'Complaint events', help: 'Matching accounts suppressed, never cleared automatically.', value: observed('complained'), previous: null, unit: 'count' },
+      { id: 'provider_failed', label: 'Provider failure events', help: 'Observed final provider failure events.', value: observed('failed'), previous: null, unit: 'count' },
+      { id: 'provider_suppressed', label: 'Provider suppression events', help: 'Observed provider suppression; cause may vary.', value: observed('suppressed'), previous: null, unit: 'count' },
       { id: 'support_open', label: 'Open support', help: 'Support requests nobody has answered.', value: openSupport, previous: null, unit: 'count' },
     ],
     items: [
@@ -314,7 +333,7 @@ async function commsSection(now: Date): Promise<PulseSection> {
       ...(recentEmails ?? []).map((email) => ({
         id: `email-${email.id}`,
         label: `${email.type} → ${email.recipient}`,
-        detail: email.status === 'SENT' ? 'Delivered' : `Failed — ${email.error ?? 'no reason recorded'}`,
+        detail: email.status === 'SENT' ? 'Accepted (delivery unconfirmed)' : `Failed — ${email.error ?? 'no reason recorded'}`,
         href: '/admin/audit',
         tone: email.status === 'SENT' ? 'ok' as const : 'bad' as const,
         at: ago(email.createdAt),

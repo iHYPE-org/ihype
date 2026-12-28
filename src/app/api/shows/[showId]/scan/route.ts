@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
-import { canWorkTheDoor, DOOR_SHOW_SELECT } from '@/lib/door-access';
+import { DOOR_SHOW_SELECT } from '@/lib/door-access';
+import { doorAccess } from '@/lib/door-staff';
 import { resolveScanTimestamp } from '@/lib/door-manifest';
 import { awardHype } from '@/lib/hype-ledger';
 import { log } from '@/lib/logger';
@@ -17,6 +18,10 @@ export async function POST(
     return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
   }
 
+  const expectedViewer = request.headers.get('x-ihype-door-viewer');
+  if (expectedViewer !== session.user.id) {
+    return NextResponse.json({ error: 'Reopen the event scanner while signed in with your current account.', identityMismatch: true }, { status: 403 });
+  }
   const { showId } = await params;
   const show = await db.show.findUnique({ where: { id: showId }, select: DOOR_SHOW_SELECT });
   if (!show) {
@@ -26,7 +31,8 @@ export async function POST(
      venue dashboard has always linked its owner here, and a show created by a
      promoter or by the act answered that owner 403 at their own door. Same
      four people as the cancel route, read from one place (`door-access.ts`). */
-  if (!canWorkTheDoor(session, show)) {
+  const access = await doorAccess(session, show);
+  if (!access) {
     return NextResponse.json({ error: 'Forbidden.' }, { status: 403 });
   }
 
@@ -66,10 +72,16 @@ export async function POST(
      plausible (past, within a week); otherwise the server clock stands. */
   const scannedAt = resolveScanTimestamp(claimedAt);
   const result = await db.ticket.updateMany({
-    where: { id: ticket.id, status: 'VALID' },
+    where: {
+      id: ticket.id, status: 'VALID',
+      ...(access === 'staff' ? { show: { isTicketed: true, status: { not: 'CANCELED' }, venueProfileId: show.venueProfileId, venueProfile: { ownerId: show.venueProfile?.ownerId }, doorScannerGrants: { some: {
+        userId: session.user.id, venueProfileId: show.venueProfileId!, venueOwnerId: show.venueProfile!.ownerId!,
+      } } } } : {}),
+    },
     data: { status: 'SCANNED', scannedAt, scannedByUserId: session.user.id }
   });
   if (result.count !== 1) {
+    if (access === 'staff' && !(await doorAccess(session, show))) return NextResponse.json({ error: 'Forbidden.' }, { status: 403 });
     return NextResponse.json({ error: 'Ticket already scanned.', valid: false, scannedAt: ticket.scannedAt }, { status: 409 });
   }
 
@@ -109,7 +121,7 @@ export async function POST(
   return NextResponse.json({
     ok: true,
     valid: true,
-    ticket: { id: ticket.id, holderName: ticket.holderName, scannedAt },
+    ticket: { scannedAt, ...(access === 'organizer' ? { holderName: ticket.holderName } : {}) },
     hypeAwarded,
   });
 }

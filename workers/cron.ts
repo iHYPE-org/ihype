@@ -56,11 +56,6 @@ const JOBS: CronJob[] = [
   { path: '/api/cron?job=db-health',        schedule: '0 */6 * * *'  },
 
   // Daily jobs — staggered to avoid spikes
-  { path: '/api/cron?job=digest',           schedule: '0 8 * * *'    },
-  { path: '/api/cron?job=new-to-scene',     schedule: '0 10 * * *'   },
-  { path: '/api/cron?job=show-reminders',   schedule: '0 12 * * *'   },
-  { path: '/api/cron?job=onboarding',       schedule: '0 14 * * *'   },
-  { path: '/api/cron/welcome-sequence',     schedule: '0 15 * * *'   },
   { path: '/api/cron?job=session-cleanup',  schedule: '0 3 * * *'    },
   { path: '/api/cron?job=push-cleanup',     schedule: '0 3 * * *'    },
   { path: '/api/cron?job=identity-detach',  schedule: '0 3 * * *'    },
@@ -68,15 +63,10 @@ const JOBS: CronJob[] = [
   { path: '/api/cron?job=feature-shows',    schedule: '0 6 * * *'    },
 
   // Weekly jobs — Monday morning
-  { path: '/api/cron?job=weekly-picks',       schedule: '0 9 * * 1'   },
-  { path: '/api/cron?job=artist-digest',      schedule: '0 9 * * 1'   },
   { path: '/api/cron?job=workbench-digest',   schedule: '0 12 * * *'  },
   { path: '/api/cron?job=held-track-notice', schedule: '0 12 * * *'  },
   { path: '/api/cron?job=admin-report',       schedule: '0 9 * * 1'   },
-  { path: '/api/cron?job=follow-digest',      schedule: '0 9 * * 1'   },
-  { path: '/api/cron/weekly-digest',           schedule: '0 9 * * 1'   },
   { path: '/api/cron/capacity-alerts',         schedule: '0 * * * *'   },
-  { path: '/api/cron/artist-earnings',         schedule: '0 9 1 * *'   },
   { path: '/api/cron?job=audit-log-rotate',   schedule: '0 4 * * 1'   },
 
   // Backup verification — 5am daily
@@ -84,7 +74,6 @@ const JOBS: CronJob[] = [
 
   // Additional daily jobs
   { path: '/api/cron?job=close-stale-bookings',  schedule: '0 1 * * *'   },
-  { path: '/api/cron?job=artist-onboarding',     schedule: '0 11 * * *'  },
   { path: '/api/cron?job=show-payouts',          schedule: '0 13 * * *'  },
   { path: '/api/cron?job=ad-settlement',         schedule: '0 13 * * *'  },
   { path: '/api/cron?job=split-settlement',      schedule: '0 13 * * *'  },  // split-agreement statements + non-payment pauses

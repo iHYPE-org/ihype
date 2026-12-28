@@ -6,7 +6,7 @@ import { consumeRateLimit, rateLimitKey } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(request: Request) {
   const session = await auth();
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
@@ -14,6 +14,14 @@ export async function GET() {
   // security scan, 2026-09-02).
   const rl = await consumeRateLimit(rateLimitKey('ai-tour-plan', session.user.id, null), { limit: 10, windowMs: 60 * 60 * 1000 });
   if (!rl.allowed) return NextResponse.json({ error: 'Too many requests — try again later.' }, { status: 429 });
+
+  const requestedProfileId = new URL(request.url).searchParams.get('profileId');
+  const ownProfile = await db.profile.findFirst({
+    where: { ownerId: session.user.id, type: 'ARTIST', ...(requestedProfileId ? { id: requestedProfileId } : {}) },
+    select: { name: true, genres: true, city: true, stateRegion: true, hypeCount: true },
+  }).catch(() => null);
+
+  if (requestedProfileId && !ownProfile) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   // Venue profiles with city data, sorted by hypeCount
   const venues = await db.profile.findMany({
@@ -67,11 +75,6 @@ export async function GET() {
 
   // AI routing layer: order the demand-ranked stops into an itinerary for the
   // requesting artist. Null when no artist profile or the AI binding is down.
-  const ownProfile = await db.profile.findFirst({
-    where: { ownerId: session.user.id, type: 'ARTIST' },
-    select: { name: true, genres: true, city: true, stateRegion: true, hypeCount: true },
-  }).catch(() => null);
-
   const aiPlan = ownProfile ? await buildAiTourPlan(ownProfile, stops).catch(() => null) : null;
 
   return NextResponse.json({ stops, artists, aiPlan });

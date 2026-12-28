@@ -3,193 +3,89 @@ import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import Link from 'next/link';
 import type { Metadata } from 'next';
-import { WelcomeStepsChecklist } from '@/components/WelcomeStepsChecklist';
-import { WORKBENCH_PATH } from '@/lib/auth-redirects';
 import { getServerT } from '@/lib/i18n/server';
+import { welcomeActionPath } from '@/lib/getting-started';
 
 export const metadata: Metadata = {
   title: 'Welcome',
   robots: { index: false, follow: false },
 };
 
-type Role = 'FAN' | 'ARTIST' | 'VENUE';
-
 export default async function WelcomePage() {
   const session = await auth();
   if (!session?.user?.id) redirect('/register');
-
   const t = await getServerT();
-
-  // POST /api/register creates the Profile in the same transaction as the User,
-  // so by the time anyone lands here it exists. First-created wins if the
-  // account has since grown more than one, matching how /settings picks the
-  // invite link's profile. Null is still handled: an ADVERTISER account has no
-  // Profile row at all (it gets routed to /advertise/dashboard instead, but
-  // nothing structurally stops it reaching this URL).
-  const profile = await db.profile.findFirst({
-    where: { ownerId: session.user.id },
-    orderBy: { createdAt: 'asc' },
-    select: { slug: true, type: true, verificationStatus: true, onboardedAt: true },
-  });
-
-  // Prefer the profile's own type over session.user.role: the profile is what
-  // the onboarding wizard is keyed to.
-  const profileRole: Role | null =
-    profile?.type === 'ARTIST' || profile?.type === 'VENUE'
-      ? profile.type
-      : profile
-        ? 'FAN'
-        : null;
-  const sessionRole = (session.user as { role?: string }).role;
-  const role: Role = profileRole
-    ?? (sessionRole === 'ARTIST' || sessionRole === 'VENUE' ? sessionRole : 'FAN');
-
-  // Only the three creator roles have a wizard. A fan does not need one, and
-  // without a profile row there is no slug to build a URL from.
-  //
-  // Skipped once the wizard has reported finishing: /welcome is normally seen
-  // once at signup, but it is a plain URL anyone can return to, and sending a
-  // set-up creator back through setup would undo the point of tracking it.
-  const onboardingPath =
-    profile && role !== 'FAN' && !profile.onboardedAt
-      // The wizard's own route, not the `/artists/<slug>/onboarding` alias
-      // that redirected there (row 513).
-      ? `/app/me/${profile.type === 'VENUE' ? 'venues' : 'artists'}/${profile.slug}/onboarding`
-      : null;
-
-  const CONFIG: Record<Role, {
-    roleLabel: string; tint: string;
-    sub: string; cta: string; ctaHref: string;
-    steps: { title: string; desc: string }[];
-  }> = {
-    FAN: {
-      roleLabel: t('welcomePage.roleFan', 'Fan'), tint: 'var(--role-fan)',
-      sub: t('welcomePage.subFan', 'Your account is live. Start hyping the artists you believe in — your listens and hypes shape who gets discovered.'),
-      // No fan setup wizard exists, and none is needed — a fan account is
-      // complete at signup. Listening is the first thing to do.
-      cta: t('welcomePage.ctaFan', 'Start listening →'), ctaHref: WORKBENCH_PATH,
-      steps: [
-        { title: t('welcomePage.fanStep1Title', 'Hype your first artist'), desc: t('welcomePage.fanStep1Desc', 'Listen to a track all the way through or tap the flame — every hype is a demand signal venues can see.') },
-        { title: t('welcomePage.fanStep2Title', 'Follow your scene'), desc: t('welcomePage.fanStep2Desc', 'Pick your city and genres so Local shows and For You surface the right nights out.') },
-        { title: t('welcomePage.fanStep3Title', 'Share a referral link'), desc: t('welcomePage.fanStep3DescTracks', 'Share any show you love. Your HYPE link records every ticket it helps sell.') },
-      ],
-    },
-    ARTIST: {
-      roleLabel: t('welcomePage.roleArtist', 'Artist'), tint: 'var(--accent)',
-      sub: t('welcomePage.subArtistAgreement', 'Welcome to the platform where every venue signs your split with you before a single ticket sells — and pays you directly after the show.'),
-      cta: t('welcomePage.ctaArtist', 'Set up your page →'), ctaHref: onboardingPath ?? '/app/me/profiles',
-      steps: [
-        { title: t('welcomePage.artistStep1Title', 'Complete verification'), desc: t('welcomePage.artistStep1DescVerified', 'Link your catalog and confirm identity, so venues and fans know the act on the bill is you.') },
-        { title: t('welcomePage.artistStep2Title', 'Upload your first track'), desc: t('welcomePage.artistStep2DescStation', 'Choose all-rights or free-use licensing per track; free-use tracks can air on the station.') },
-        { title: t('welcomePage.artistStep3Title', 'Publish a show'), desc: t('welcomePage.artistStep3DescAgreement', 'The venue sells the tickets at face value and sends you a split to sign; sales open once every act signs. $0 platform fees.') },
-      ],
-    },
-    VENUE: {
-      roleLabel: t('welcomePage.roleVenue', 'Venue'), tint: 'var(--role-venue)',
-      sub: t('welcomePage.subVenueKeepAll', 'Every ticket sale lands in your own Stripe account, and you pay each act under a split it signs — plus real demand data on who fans actually want to see.'),
-      cta: t('welcomePage.ctaVenue', 'List your room →'), ctaHref: onboardingPath ?? '/app/me/profiles',
-      steps: [
-        { title: t('welcomePage.venueStep1Title', 'Verify your room'), desc: t('welcomePage.venueStep1Desc', 'Confirm capacity and address so events can go live with serialized, QR-verified tickets.') },
-        { title: t('welcomePage.venueStep2Title', 'Check the demand radar'), desc: t('welcomePage.venueStep2Desc', 'See which artists your city is hyping before you book — no promoter guesswork.') },
-        { title: t('welcomePage.venueStep3Title', 'Publish your first event'), desc: t('welcomePage.venueStep3DescAgreement', 'You sell every ticket as the seller of record, once your Stripe payment setup is done. Send each act a split to sign; sales open when all have signed.') },
-      ],
-    },
-  };
-
-  const c = CONFIG[role];
-
-  // The account's own name, not a mockup's. This block used to render one of
-  // four hardcoded placeholders from Welcome.dc.html — 'Nyla', 'DJ Caro',
-  // 'Port City Music Hall', 'Jess R.' — so every real signup was greeted by
-  // somebody else's name and initial. session.user.name is the source because
-  // it is on the session already; a fan profile's name is the same handle as
-  // of 2026-09-15 (it used to be the raw hexId, which is what this comment
-  // originally worked around).
-  const displayName =
-    session.user.name?.trim()
-    || session.user.email?.split('@')[0]
-    || t('welcomePage.fallbackName', 'Your account');
-  const initial = displayName.charAt(0).toUpperCase();
-
-  // Was hardcoded to "Verification pending (~48h)" for all three creator roles
-  // regardless of the real column, so a verified venue was still told it was
-  // waiting. Fans are UNVERIFIED by design and are simply active.
-  const status = profile?.verificationStatus;
-  const pendingNote =
-    status === 'PENDING'
-      ? t('welcomePage.pendingVerification', ' · Verification pending (~48h)')
-      : status === 'VERIFIED'
-        ? t('welcomePage.pendingVerified', ' · Verified')
-        : status === 'REJECTED'
-          ? t('welcomePage.pendingNeedsAttention', ' · Verification needs attention')
-          : t('welcomePage.pendingActiveNow', ' · Active now');
+  const userId = session.user.id;
+  // A fan can own several pages later. Never choose a creator's task based
+  // solely on the first profile, or accept another account's profile via URL.
+  const [profiles, advertiser] = await Promise.all([
+    db.profile.findMany({
+      where: { ownerId: userId, type: { in: ['ARTIST', 'VENUE'] } },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, name: true, type: true, verificationStatus: true },
+    }),
+    db.advertiserAccount.findUnique({ where: { userId }, select: { id: true } }),
+  ]);
+  const displayName = session.user.name?.trim() || t('welcomePage.fallbackName', 'Your account');
 
   return (
     <div className="welcome-body">
       <div className="welcome-card">
-        <div className="welcome-check">✓</div>
-        <h1 className="welcome-h1">{t('welcomePage.heading', "You're in.")}</h1>
-        <p className="welcome-sub">{c.sub}</p>
-
-        <div className="welcome-panel">
-          <div className="welcome-identity">
-            <div className="welcome-avatar" style={{ background: c.tint }}>{initial}</div>
-            <div>
-              <div className="welcome-name">{displayName}</div>
-              <div className="welcome-role" style={{ color: c.tint }}>{c.roleLabel}{pendingNote}</div>
-            </div>
-          </div>
-          <WelcomeStepsChecklist steps={c.steps} tint={c.tint} />
+        <h1 className="welcome-heading">{t('welcomePage.heading', "You're in.")}</h1>
+        <p className="welcome-name">{displayName}</p>
+        <p className="welcome-sub">{t('welcomePage.subFan', 'Listen to local music or discover a new artist. Your location is optional.')}</p>
+        {!profiles.length && !advertiser && <Link className="welcome-primary" href={welcomeActionPath('/app/music/discover')}>{t('welcomePage.ctaFan', 'Start listening →')}</Link>}
+        <div className="welcome-tasks">
+          {profiles.map(profile => {
+            const id = encodeURIComponent(profile.id);
+            const verified = profile.verificationStatus === 'VERIFIED';
+            const pending = profile.verificationStatus === 'PENDING';
+            const artist = profile.type === 'ARTIST';
+            const review = pending
+              ? t('gettingStarted.verificationPending', 'Your application is under review. Check its status here.')
+              : profile.verificationStatus === 'REJECTED'
+                ? t('gettingStarted.verificationRejected', 'Your verification needs attention. Review the next steps here.')
+                : verified
+                  ? t('gettingStarted.verificationVerified', 'Your page ownership is verified.')
+                  : t('gettingStarted.verificationBody', 'Confirm ownership of your page and submit details for review.');
+            return (
+              <section className="welcome-task" key={profile.id} aria-label={profile.name}>
+                <div className="welcome-role">{artist ? t('welcomePage.roleArtist', 'Artist') : t('welcomePage.roleVenue', 'Venue')}</div>
+                <h2>{profile.name}</h2>
+                <p>{review}</p>
+                {!verified && <Link className="welcome-action" href={`/verify?profileId=${id}`}>{t('gettingStarted.verificationTitle', 'Verify your page')}</Link>}
+                {artist ? (verified || pending) && <>
+                  <Link className="welcome-action" href={welcomeActionPath(`/app/me/profiles?profile=${id}&editor=media`)}>{t('gettingStarted.artistTrackTitle', 'Upload a track')}</Link>
+                  <p>{t('gettingStarted.artistTrackBody', 'MP3, AAC, WAV or FLAC. Release it now or pick a date. Every upload is checked for copyright.')}</p>
+                </> : <Link className="welcome-action" href={welcomeActionPath(`/app/me/events/new?venue=${id}`)}>{t('artistOnboardingWizard.createEvent', 'Create an event →')}</Link>}
+                <Link className="welcome-action" href={welcomeActionPath(`/app/me/profiles?profile=${id}&workspace=dashboard`)}>{t('gettingStarted.creatorWorkspaceTitle', 'Explore your profile workspace')}</Link>
+              </section>
+            );
+          })}
+          {advertiser && <Link className="welcome-action" href={welcomeActionPath('/app/me/advertising')}>{t('gettingStarted.advertiserDashboardTitle', 'Manage your campaigns')}</Link>}
+          {!profiles.length && !advertiser && <Link className="welcome-action" href={welcomeActionPath('/app/me/profiles')}>{t('payoutSettingsPanel.createProfile', 'Create a profile →')}</Link>}
         </div>
-
-        <Link className="welcome-cta" href={c.ctaHref}>{c.cta}</Link>
-        <div className="welcome-split">{t('welcomePage.splitFooterAgreement', 'Venue sells · acts paid under signed splits · 0% iHYPE')}</div>
+        {(profiles.length > 0 || advertiser) && <Link className="welcome-action" href={welcomeActionPath('/app/music/discover')}>{t('welcomePage.ctaFan', 'Start listening →')}</Link>}
+        <Link className="welcome-action" href={welcomeActionPath('/app/map?layer=events')}>{t('gettingStarted.fanMapTitle', 'Find shows near you')}</Link>
+        <Link className="welcome-action" href="/app/music/discover?guide=1">{t('gettingStarted.headingFailed', 'Getting started')}</Link>
       </div>
-
       <style>{`
-        /* Welcome is a full-screen interstitial and owns the viewport — the
-           DS8 template (templates/welcome/Welcome.dc.html) is a bare centred
-           column with no header, no nav and no player dock. The root layout
-           renders all three on every route, so this page was drawing its
-           100vh card UNDER the marketing header and OVER the player dock:
-           a search field and a "Nothing playing" bar framing the moment an
-           account is created.
-
-           Hidden with :has() rather than a prop, matching how the shell does
-           the same job (body:has(.site-dock) in shell.css) — the rule lives
-           with the page that needs it and costs no JS. */
         body:has(.welcome-body) .adaptive-site-header,
         body:has(.welcome-body) .site-dock { display: none; }
-
-        .welcome-body { background: var(--bg); display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 24px; }
-        .welcome-card { max-width: 560px; width: 100%; text-align: center; }
-        .welcome-check { width: 64px; height: 64px; border-radius: 50%; background: rgba(var(--role-venue-rgb),.12); border: 1px solid rgba(var(--role-venue-rgb),.35); display: flex; align-items: center; justify-content: center; margin: 0 auto 22px; font-size: 1.625rem; color: var(--role-venue); }
-        .welcome-h1 { font-family: var(--f-d, 'Bricolage Grotesque', sans-serif); font-weight: 800; font-size: clamp(32px, 7vw, 48px); letter-spacing: -.04em; line-height: 1; color: var(--ink); }
-        .welcome-sub { font-size: 1rem; color: var(--ink-a70); line-height: 1.65; margin: 14px 0 36px; }
-        .welcome-panel { text-align: left; background: var(--bg2); border: 1px solid var(--line); border-radius: 18px; padding: 26px 26px 18px; }
-        .welcome-identity { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
-        .welcome-avatar { width: 44px; height: 44px; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: var(--ink-on-accent); font-family: var(--f-d); font-weight: 800; }
-        .welcome-name { font-family: var(--f-d, 'Bricolage Grotesque', sans-serif); font-weight: 800; font-size: 1rem; color: var(--ink); }
-        .welcome-role { font-family: var(--f-m, 'JetBrains Mono', monospace); font-size: 0.9375rem; letter-spacing: .12em; text-transform: uppercase; margin-top: 2px; }
-        .welcome-steps-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
-        .welcome-steps-label { font-family: var(--f-m, 'JetBrains Mono', monospace); font-size: 0.6875rem; letter-spacing: .16em; text-transform: uppercase; color: var(--ink-a65); }
-        .welcome-ring { width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-        .welcome-ring span { width: 24px; height: 24px; border-radius: 50%; background: var(--bg); display: flex; align-items: center; justify-content: center; font-family: var(--f-m, 'JetBrains Mono', monospace); font-size: 0.9375rem; color: var(--ink-a70); }
-        .welcome-steps { display: flex; flex-direction: column; }
-        .welcome-step { display: flex; gap: 14px; align-items: flex-start; padding: 11px 0; width: 100%; background: none; border: none; cursor: pointer; text-align: left; font: inherit; }
-        .welcome-step-num { flex-shrink: 0; width: 24px; height: 24px; border-radius: 7px; background: rgba(var(--accent-rgb),.12); color: var(--accent-text); font-family: var(--f-d, 'Bricolage Grotesque', sans-serif); font-weight: 800; font-size: 0.9375rem; display: flex; align-items: center; justify-content: center; }
-        .welcome-step.done .welcome-step-num { background: rgba(var(--role-venue-rgb),.15); color: var(--role-venue); }
-        /* The text column of a flex row whose number does not shrink. Without
-           this it takes the default min-width of auto, and a long unbroken word
-           in a step's description widens the row past the card at 375px.
-           (No backticks in this comment: the block is a template literal.) */
-        .welcome-step-text { min-width: 0; }
-        .welcome-step-title { font-weight: 700; font-size: 0.9375rem; color: var(--ink); }
-        .welcome-step.done .welcome-step-title { color: var(--ink-a70); text-decoration: line-through; }
-        .welcome-step-desc { font-size: 0.9375rem; color: var(--ink-a70); line-height: 1.55; margin-top: 2px; }
-        .welcome-cta { display: inline-block; margin-top: 28px; font-family: var(--f-d, 'Bricolage Grotesque', sans-serif); font-weight: 800; font-size: 0.9375rem; background: var(--accent); color: var(--ink-on-accent); padding: 14px 34px; border-radius: 999px; box-shadow: 0 6px 24px rgba(var(--accent-rgb),.35); text-decoration: none; transition: opacity 150ms; }
-        .welcome-cta:hover { opacity: .9; }
-        .welcome-split { font-family: var(--f-m, 'JetBrains Mono', monospace); font-size: 0.9375rem; color: var(--ink-a65); margin-top: 16px; letter-spacing: .06em; }
+        .welcome-body { min-height: 100vh; padding: 24px; display: flex; justify-content: center; align-items: flex-start; background: var(--bg); }
+        .welcome-card { width: 100%; max-width: 480px; min-width: 0; text-align: center; overflow-wrap: anywhere; padding-block: 24px; }
+        .welcome-heading { font-family: var(--f-d); font-size: clamp(32px, 7vw, 48px); font-weight: 800; line-height: 1.1; margin: 0; color: var(--ink); }
+        .welcome-name { font-weight: 700; color: var(--ink); margin: 12px 0 0; }
+        .welcome-sub { color: var(--ink-a70); line-height: 1.55; margin: 12px 0 24px; }
+        .welcome-primary, .welcome-action { display: flex; align-items: center; justify-content: center; min-height: 48px; box-sizing: border-box; padding: 8px 16px; border-radius: var(--radius-md); text-decoration: none; font-size: 1rem; font-weight: 700; }
+        .welcome-primary { background: var(--accent); color: var(--ink-on-accent); }
+        .welcome-action { color: var(--ink); }
+        .welcome-tasks { margin: 12px 0; display: grid; gap: 8px; }
+        .welcome-task { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--bg2); padding: 16px; text-align: start; min-width: 0; }
+        .welcome-role { color: var(--ink-a70); font-size: .9375rem; }
+        .welcome-task h2 { margin: 4px 0; font-size: 1.125rem; color: var(--ink); }
+        .welcome-task p { margin: 4px 0; font-size: .9375rem; line-height: 1.5; color: var(--ink-a70); }
+        .welcome-task .welcome-action { justify-content: flex-start; padding-inline: 0; }
       `}</style>
     </div>
   );

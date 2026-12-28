@@ -144,6 +144,7 @@ export function VenueLineupComposer({
   const [guarantorName, setGuarantorName] = useState(initialGuarantorName ?? '');
   const [juryWaiver, setJuryWaiver] = useState(initialJuryWaiver);
   const [prepared, setPrepared] = useState<Prepared[] | null>(null);
+  const [revision, setRevision] = useState('');
   const [signerName, setSignerName] = useState('');
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -244,6 +245,9 @@ export function VenueLineupComposer({
         setError(data.error ?? t('venueLineupComposer.errorCouldNotPrepare', 'Could not prepare the agreements.'));
         return;
       }
+      if (typeof data.revision !== 'string') throw new Error('Missing agreement revision');
+      setRevision(data.revision);
+      setAgreed(false); setSignerName('');
       setPrepared(data.agreements as Prepared[]);
     } catch {
       setError(t('venueLineupComposer.errorNetwork', 'Network error — try again.'));
@@ -253,7 +257,7 @@ export function VenueLineupComposer({
   }
 
   async function send() {
-    if (!prepared) return;
+    if (!prepared || !agreed || signerName.trim().length < 2 || !revision) return;
     setBusy(true);
     setError(null);
     try {
@@ -263,6 +267,7 @@ export function VenueLineupComposer({
         body: JSON.stringify({
           ...offerBody(prepared.map((p) => p.profileId)),
           signerName: signerName.trim(),
+          electronicConsent: agreed, revision,
           agreementHashes: Object.fromEntries(prepared.map((p) => [p.profileId, p.hash])),
         }),
       });
@@ -272,6 +277,7 @@ export function VenueLineupComposer({
         if (data.code === 'AGREEMENT_CHANGED') setPrepared(null);
         return;
       }
+      setPrepared(null); setAgreed(false); setSignerName('');
       router.refresh();
     } catch {
       setError(t('venueLineupComposer.errorNetwork', 'Network error — try again.'));
@@ -287,6 +293,7 @@ export function VenueLineupComposer({
         <p className="vlc-hint">
           {t('venueLineupComposer.signHint', 'Sending the offer is your signature for the venue on each agreement below. Each act signs its own when it accepts.')}
         </p>
+        <p className="vlc-hint">{t('agreementDelivery.copyDisclosure', 'When both parties sign, the completed agreement is queued separately to both signers’ verified addresses and iHYPE.')}</p>
         {prepared.map((p) => (
           <div className="vlc-agreement" key={p.profileId}>
             <div className="vlc-agreement-head">{p.name}</div>

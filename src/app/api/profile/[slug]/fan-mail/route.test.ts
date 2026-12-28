@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  auth: vi.fn(), profile: vi.fn(), update: vi.fn(), follows: vi.fn(), subscribers: vi.fn(), send: vi.fn(),
+  auth: vi.fn(), profile: vi.fn(), update: vi.fn(), follows: vi.fn(), subscribers: vi.fn(), suppressed: vi.fn(), send: vi.fn(),
 }));
 vi.mock('@/lib/auth', () => ({ auth: mocks.auth }));
-vi.mock('@/lib/db', () => ({ db: { profile: { findUnique: mocks.profile, updateMany: mocks.update }, follow: { findMany: mocks.follows }, newsletterSubscription: { findMany: mocks.subscribers } } }));
+vi.mock('@/lib/db', () => ({ db: { profile: { findUnique: mocks.profile, updateMany: mocks.update }, follow: { findMany: mocks.follows }, newsletterSubscription: { findMany: mocks.subscribers }, user: { findMany: mocks.suppressed } } }));
 vi.mock('@/lib/mailer', () => ({ buildUnsubscribeUrl: (id: string) => `https://ihype.org/unsubscribe/${id}`, sendGenericEmail: mocks.send }));
 vi.mock('@/lib/newsletter-unsubscribe', () => ({ newsletterUnsubscribeUrl: (id: string) => `https://ihype.org/newsletter/${id}` }));
 
@@ -26,6 +26,7 @@ beforeEach(() => {
     { follower: { id: 'fan2', email: 'two@example.com', emailBounced: false, notificationPreference: null } },
   ]);
   mocks.subscribers.mockResolvedValue([]);
+  mocks.suppressed.mockResolvedValue([]);
   mocks.send.mockResolvedValue({ mode: 'resend' });
 });
 
@@ -41,6 +42,24 @@ describe('follower mail privacy', () => {
       expect(message.headers['List-Unsubscribe']).toBeTruthy();
       expect(message.to).not.toBeInstanceOf(Array);
     }
+  });
+
+  it('does not email opted-out or bounced followers even with duplicate confirmed subscriptions', async () => {
+    mocks.follows.mockResolvedValue([
+      { follower: { id: 'fan1', email: 'one@example.com', emailBounced: false, notificationPreference: { followerEmail: false } } },
+      { follower: { id: 'fan2', email: 'two@example.com', emailBounced: true, notificationPreference: { followerEmail: true } } },
+      { follower: { id: 'fan3', email: 'three@example.com', emailBounced: false, notificationPreference: { followerEmail: true } } },
+    ]);
+    mocks.subscribers.mockResolvedValue([
+      { id: 'sub1', email: 'ONE@example.com' },
+      { id: 'sub2', email: 'two@example.com' },
+      { id: 'sub3', email: 'four@example.com' },
+      { id: 'sub4', email: 'five@example.com' },
+    ]);
+    mocks.suppressed.mockResolvedValue([{ email: 'FIVE@example.com' }]);
+    const response = await POST(request(), params);
+    expect(await response.json()).toEqual({ ok: true, sent: 2, recipients: 2 });
+    expect(mocks.send.mock.calls.map(([message]) => message.to)).toEqual(['three@example.com', 'four@example.com']);
   });
 
   it('rejects a missing verified reply address without sending', async () => {

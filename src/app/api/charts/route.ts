@@ -116,6 +116,9 @@ export async function GET(request: NextRequest) {
   const eligible: Prisma.ArtistMediaAssetWhereInput = {
     ...releasedMediaWhere(now),
     profile: { discoverable: true },
+    // The chart's own play controls read storageUrl directly. Exclude missing
+    // audio before limiting/ranking, as computed stations do.
+    storageUrl: { not: null, notIn: [''] },
   };
 
   /** The predicate that IS the dataset, plus the reason when it cannot be built. */
@@ -162,16 +165,16 @@ export async function GET(request: NextRequest) {
      discoverable profile with eligible music, so a chip can never lead to an
      empty chart. Computed for the genre dataset only; it is a second query and
      the area chart has no use for it. */
-  const genres = dataset === 'genre'
-    ? [...new Set(
-        (await db.artistMediaAsset.findMany({
-          where: eligible,
-          orderBy: { createdAt: 'desc' },
-          take: CANDIDATE_LIMIT,
-          select: { profile: { select: { genres: true } } },
-        }).catch(() => [])).flatMap((row) => row.profile?.genres ?? []),
-      )].sort()
+  const genreRows = dataset === 'genre'
+    ? await readList(db.artistMediaAsset.findMany({
+        where: eligible,
+        orderBy: { createdAt: 'desc' },
+        take: CANDIDATE_LIMIT,
+        select: { profile: { select: { genres: true } } },
+      }))
     : [];
+  if (genreRows === null) return readUnavailableResponse('The chart');
+  const genres = [...new Set(genreRows.flatMap((row) => row.profile?.genres ?? []))].sort();
 
   if (!where) {
     return NextResponse.json(
@@ -210,11 +213,12 @@ export async function GET(request: NextRequest) {
   /* `groupBy` rather than reading every hype row and counting in JS: the count
      is what this needs, and the previous version pulled every hype on the
      platform for the window to get it. */
-  const counts = await db.seed.groupBy({
+  const counts = await readList(db.seed.groupBy({
     by: ['mediaId'],
     where: { action: 'hype', createdAt: { gte: since }, mediaId: { in: candidates.map((c) => c.id) } },
     _count: { mediaId: true },
-  }).catch(() => [] as Array<{ mediaId: string; _count: { mediaId: number } }>);
+  }));
+  if (counts === null) return readUnavailableResponse('The chart');
 
   const hypeCount = new Map(counts.map((row) => [row.mediaId, row._count.mediaId]));
 

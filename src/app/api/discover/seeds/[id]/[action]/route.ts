@@ -4,8 +4,9 @@ import { db } from '@/lib/db';
 import { consumeRateLimit } from '@/lib/rate-limit';
 import { readClientAddress } from '@/lib/request-meta';
 import { log } from '@/lib/logger';
-import { getArtistMediaApiPath } from '@/lib/media';
 import { isMediaReleased } from '@/lib/media-release';
+import { publicArtistMediaProfileSelect, canReadPublicArtistMedia } from '@/lib/public-media-access';
+import { resolveSavedMedia, savedMediaFields } from '@/lib/saved-media';
 
 /**
  * The playlist a right-swipe on the seed deck files a track into.
@@ -43,13 +44,16 @@ export async function POST(
         artworkUrl: true,
         isPublished: true,
         publishAt: true,
-        profile: { select: { name: true, slug: true, discoverable: true } },
+        profile: { select: { name: true, slug: true, ...publicArtistMediaProfileSelect } },
       },
     });
 
-    if (!media || !isMediaReleased(media) || !media.profile.discoverable) {
+    if (!media || !isMediaReleased(media) || !canReadPublicArtistMedia(media.profile)) {
       return NextResponse.json({ ok: false, error: 'Seed media was not found.' }, { status: 404 });
     }
+
+    const saved = action === 'save' ? await resolveSavedMedia(media.hexId) : null;
+    if (action === 'save' && !saved) return NextResponse.json({ ok: false, error: 'Seed media was not found.' }, { status: 404 });
 
     await db.seed.upsert({
       where: { userId_mediaId: { userId: session.user.id, mediaId: id } },
@@ -57,7 +61,7 @@ export async function POST(
       update: { action, createdAt: new Date() },
     });
 
-    if (action === 'save') {
+    if (saved) {
       // Find-or-create rather than upsert: FanPlaylist has no unique
       // constraint on (userId, name), so an upsert has no key to target.
       const playlist =
@@ -88,12 +92,7 @@ export async function POST(
             /* The hexId — the name every other playlist writer, the player's
                heart, the track page's URL and the listen route use. This was
                the one writer storing the asset's ROW id (row 437). */
-            mediaId: media.hexId,
-            title: media.title,
-            artistName: media.profile?.name ?? 'Unknown artist',
-            url: getArtistMediaApiPath(media.hexId),
-            artistProfileSlug: media.profile?.slug ?? null,
-            artworkUrl: media.artworkUrl,
+            ...savedMediaFields(saved),
             position: count,
           },
         });

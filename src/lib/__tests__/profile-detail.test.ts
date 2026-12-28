@@ -110,3 +110,20 @@ describe('pastShowWhere', () => {
     }
   });
 });
+
+
+// Actual route calls this read gate before constructing the Prisma query.
+describe('artist calendar reads', () => {
+  it('does not execute the inactive read and preserves real Tour result or failure', async () => {
+    const { loadArtistTourCalendar } = await import('../profile-detail');
+    let reads = 0;
+    const read = async () => { reads++; return [{ note: 'scratch tour date' }]; };
+    for (const tab of ['albums', 'bio', 'merch', 'contact', 'press']) {
+      expect(await loadArtistTourCalendar(tab, read)).toEqual([]);
+    }
+    expect(reads).toBe(0);
+    expect(await loadArtistTourCalendar('tour', read)).toEqual([{ note: 'scratch tour date' }]);
+    expect(reads).toBe(1);
+    expect(await loadArtistTourCalendar('tour', async () => null)).toBeNull();
+  });
+});

@@ -21,6 +21,7 @@ export type VenueDashboardShow = {
   timeZone: string | null;
   ticketsSoldCount: number;
   ticketCapacity: number | null;
+  isTicketed: boolean;
   status: string;
 };
 
@@ -256,6 +257,7 @@ export async function getVenueDashboardData(profileId: string, locale: Locale): 
       timeZone: s.timeZone,
       ticketsSoldCount: s.ticketsSoldCount,
       ticketCapacity: s.ticketCapacity,
+      isTicketed: s.isTicketed,
       status: s.status,
     })),
     activity: activity.slice(0, ACTIVITY_LIMIT),

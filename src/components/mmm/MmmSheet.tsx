@@ -4,6 +4,7 @@ import type { Locale } from '@/lib/i18n/locales';
 import { formatDoorTime, formatNumber } from '@/lib/format-locale';
 import { useEffect, useRef } from 'react';
 import Link from 'next/link';
+import { NightOutSave } from '@/components/mmm/NightOut';
 import { MmmLikeButton } from '@/components/mmm/MmmLikeButton';
 import { useI18n } from '@/components/I18nProvider';
 import type { MapSheetTarget } from '@/components/mmm/MmmMap';
@@ -61,7 +62,7 @@ export function MmmSheet({ onClose, target }: { onClose: () => void; target: Map
 
   return (
     <>
-      <button aria-label={t('mmmSheet.closeDetails', 'Close details')} className="mmm-sheet-scrim" onClick={onClose} type="button" />
+      <button aria-hidden="true" tabIndex={-1} className="mmm-sheet-scrim" onClick={onClose} type="button" />
       <div aria-labelledby="mmm-sheet-title" aria-modal="true" className="mmm-sheet" ref={sheetRef} role="dialog">
         <div aria-hidden="true" className="mmm-sheet-handle" />
         <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
@@ -80,6 +81,9 @@ export function MmmSheet({ onClose, target }: { onClose: () => void; target: Map
               {content.subtitle}
             </div>
           </div>
+          <button className="mmm-sheet-close" type="button" aria-label={t('mmmSheet.closeDetails', 'Close details')} onClick={onClose}>
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          </button>
         </div>
 
         {content.about && (
@@ -125,6 +129,7 @@ export function MmmSheet({ onClose, target }: { onClose: () => void; target: Map
           {t('mmmSheet.splitLineAgreement', 'Venue sells · acts paid under signed splits · $0 iHYPE fee')}
         </div>
 
+        {target.kind === 'event' && <NightOutSave key={target.data.id} showId={target.data.id} />}
         <div className="mmm-sheet-actions">
           {content.primary && (
             <Link className="mmm-sheet-cta" href={content.primary.href} style={{ display: 'block' }}>

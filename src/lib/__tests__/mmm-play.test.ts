@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultStationSlug, toQueue } from '@/lib/mmm-play';
+import { canonicalArtistAudioUrl, defaultStationSlug, firstFilterStationSlug, firstPlayableRows, localStationQueue, resolveDefaultStation, toQueue } from '@/lib/mmm-play';
 
 describe('toQueue', () => {
   it('drops a row with no stored audio rather than queueing a dead entry', () => {
@@ -62,16 +62,69 @@ describe('toQueue', () => {
 });
 
 describe('defaultStationSlug', () => {
-  it('takes the first station, so the same tap always starts the same thing', () => {
-    expect(defaultStationSlug([{ slug: 'local' }, { slug: 'new' }])).toBe('local');
+  it('takes the first real positive count, in catalog order', () => {
+    expect(defaultStationSlug([{ slug: 'for-you', trackCount: 0 }, { slug: 'unknown', trackCount: null }, { slug: 'local', trackCount: 2 }, { slug: 'new', trackCount: 9 }])).toBe('local');
   });
 
   it('skips an entry with no slug rather than returning a broken URL', () => {
-    expect(defaultStationSlug([{ slug: null }, { slug: 'new' }])).toBe('new');
+    expect(defaultStationSlug([{ slug: null, trackCount: 2 }, { slug: 'new', trackCount: 1 }])).toBe('new');
   });
 
   it('returns null when there are no stations — a real state on a new install', () => {
     expect(defaultStationSlug([])).toBeNull();
+  });
+});
+
+describe('radio resolution', () => {
+  const track = { hexId: 'song', mediaUrl: 'https://fixture.test/approved.mp3' };
+  it('does not treat unknown as a known playable count; a filter may try its own unknown', () => {
+    const rows = [{ slug: 'invalid', trackCount: -1 }, { slug: 'nan', trackCount: NaN }, { slug: 'new', trackCount: null }, { slug: 'friends', trackCount: 0 }];
+    expect(defaultStationSlug(rows)).toBeNull();
+    expect(firstFilterStationSlug(rows)).toBe('new');
+  });
+  it('skips known-empty, falls through a stale positive, and preserves receipt and order', async () => {
+    const reads: string[] = [];
+    const result = await resolveDefaultStation([
+      { slug: 'for-you', trackCount: 0 }, { slug: 'unknown', trackCount: null },
+      { slug: 'local', trackCount: 1 }, { slug: 'new', trackCount: 3 },
+    ], async slug => {
+      reads.push(slug);
+      return slug === 'new' ? [track, { hexId: 'ad', mediaUrl: 'https://fixture.test/spot.mp3', adClipId: 'mkt_ad', adPlayToken: 'receipt' }] : [];
+    });
+    expect(reads).toEqual(['local', 'new']);
+    expect(result.status).toBe('ready');
+    if (result.status !== 'ready') throw new Error('Expected station');
+    expect(result.slug).toBe('new');
+    expect(result.queue.map(row => row.id)).toEqual(['song', 'ad']);
+    expect(result.queue[1].adPlayToken).toBe('receipt');
+  });
+  it('caps attempts, probes at most one unknown, and never says an untried possibility is empty', async () => {
+    const reads: string[] = [];
+    const result = await resolveDefaultStation([
+      { slug: 'a', trackCount: 1 }, { slug: 'b', trackCount: 2 },
+      { slug: 'unknown1', trackCount: null }, { slug: 'unknown2', trackCount: null },
+    ], async slug => { reads.push(slug); return []; });
+    expect(reads).toEqual(['a', 'b', 'unknown1']);
+    expect(result).toEqual({ status: 'unavailable' });
+  });
+  it('distinguishes known-empty without a track request from a failed read', async () => {
+    const read = async () => { throw new Error('network'); };
+    expect(await resolveDefaultStation([{ slug: 'empty', trackCount: 0 }], read)).toEqual({ status: 'empty' });
+    expect(await resolveDefaultStation([{ slug: 'bad', trackCount: -1 }, { slug: 'nan', trackCount: NaN }], read)).toEqual({ status: 'unavailable' });
+    expect(await resolveDefaultStation([{ slug: 'unknown', trackCount: null }], read)).toEqual({ status: 'unavailable' });
+  });
+  it('does not start a station on an advertising break alone', async () => {
+    expect(await resolveDefaultStation([{ slug: 'new', trackCount: 1 }], async () => [
+      { hexId: 'ad', mediaUrl: 'https://fixture.test/spot.mp3', adClipId: 'mkt_ad', adPlayToken: 'receipt' },
+    ])).toEqual({ status: 'unavailable' });
+  });
+});
+
+describe('playlist start', () => {
+  it('chooses the first playable list rather than a saved dead row or empty first playlist', () => {
+    const valid = [{ mediaId: 'song', url: 'https://fixture.test/approved.mp3' }];
+    expect(firstPlayableRows([[{ mediaId: 'saved', url: '  ' }], [], valid])).toBe(valid);
+    expect(toQueue([{ mediaId: 'saved', url: '  ' }, ...valid]).map(row => row.id)).toEqual(['song']);
   });
 });
 
@@ -170,5 +223,37 @@ describe('toQueue and advertising breaks', () => {
     // A break the player cannot decode is a stall, not a skip — the same reason
     // the filter exists for tracks.
     expect(toQueue([{ hexId: 'mkt_ad1', title: 'Spot', adClipId: 'mkt_ad1', mediaUrl: null }])).toHaveLength(0);
+  });
+});
+
+describe('localStationQueue', () => {
+  it('keeps the server rotation, removes unavailable rows, and preserves paid receipts', () => {
+    const queue = localStationQueue({ tracks: [
+      { hexId: 'first', mediaUrl: '/signal.wav' },
+      { hexId: 'missing', mediaUrl: null },
+      { hexId: 'ad', mediaUrl: '/spot.wav', adClipId: 'mkt_fixture', adPlayToken: 'receipt' },
+      { hexId: 'next', mediaUrl: '/signal.wav' },
+    ] });
+    expect(queue.map(track => track.id)).toEqual(['first', 'ad', 'next']);
+    expect(queue[1]).toMatchObject({ mediaId: null, adClipId: 'mkt_fixture', adPlayToken: 'receipt' });
+  });
+  it('distinguishes empty from malformed or leading-break responses', () => {
+    expect(localStationQueue({ tracks: [] })).toEqual([]);
+    expect(() => localStationQueue({ error: 'unavailable' })).toThrow();
+    expect(() => localStationQueue({ tracks: [null] })).toThrow();
+    expect(() => localStationQueue({ tracks: [{ hexId: 'a', mediaUrl: '/signal.wav', title: 123 }] })).toThrow();
+    expect(() => localStationQueue({ tracks: [{ hexId: 'a', mediaUrl: '/signal.wav', loudnessLufs: 'loud' }] })).toThrow();
+    expect(() => localStationQueue({ tracks: [{ hexId: 'ad', mediaUrl: '/spot.wav', adClipId: 'mkt_fixture' }] })).toThrow();
+  });
+});
+
+describe('revocable artist storage URL', () => {
+  it('uses the canonical member endpoint for current and persisted old raw artist URLs', () => {
+    const raw = 'https://ihype.org/cdn/artist-media/p/0xabc/track.wav';
+    expect(canonicalArtistAudioUrl(raw, '0xabc')).toBe('/api/media/0xabc');
+    expect(canonicalArtistAudioUrl('https://pub-123.r2.dev/artist-media/p/0xabc/track.wav', '0xabc')).toBe('/api/media/0xabc');
+    expect(toQueue([{ hexId: '0xabc', mediaUrl: raw }])[0].url).toBe('/api/media/0xabc');
+    expect(canonicalArtistAudioUrl('/api/public-media/0xabc', '0xabc')).toBe('/api/public-media/0xabc');
+    expect(toQueue([{ hexId: 'mkt_123', adClipId: 'mkt_123', adPlayToken: 'receipt', mediaUrl: '/cdn/ads/spot.wav' }])[0]).toMatchObject({ url: '/cdn/ads/spot.wav', mediaId: null, adPlayToken: 'receipt' });
   });
 });
