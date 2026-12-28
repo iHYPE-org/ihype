@@ -188,7 +188,7 @@ export const JOURNEYS: Journey[] = [
     id: 'booking',
     name: 'Fans ask venues to book acts, and venues see it',
     tier: 'core',
-    keys: ['32a', '32b', '32e', '32g', '32h'],
+    keys: ['32a', '32b', '32c', '32d', '32e', '32f', '32g', '32h'],
   },
   {
     id: 'community',

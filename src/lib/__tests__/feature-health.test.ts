@@ -27,7 +27,7 @@ function walkItemNames(): string[] {
   const source = readFileSync(WALK, 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, ' ')
     .replace(/(^|[^:])\/\/[^\n]*/g, '$1');
-  return [...source.matchAll(/await item\('([^']+)'/g)].map((m) => m[1]);
+  return [...source.matchAll(/await\s+item\(\s*(['"])(.*?)\1/g)].map((m) => m[2]);
 }
 
 describe('itemKey', () => {
@@ -52,7 +52,10 @@ describe('the mapping matches the walk, in both directions', () => {
    */
   it('every walk item belongs to at least one journey', () => {
     const names = walkItemNames();
-    expect(names.length).toBeGreaterThan(30);
+    expect(names.length).toBeGreaterThan(50);
+    // Double-quoted labels contain apostrophes; the old single-quote-only
+    // parser missed these three actual paths even though the walk ran them.
+    expect(names.map(itemKey)).toEqual(expect.arrayContaining(['32c', '32d', '32f']));
 
     const results: ItemResult[] = names.map((item) => ({ item, status: 'PASS', detail: '' }));
     expect(orphanKeys(results)).toEqual([]);
