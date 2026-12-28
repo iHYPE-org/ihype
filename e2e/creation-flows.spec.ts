@@ -319,9 +319,11 @@ test.describe('uploading a track', () => {
        reveal is staggered client-side, so the timeout is generous. */
     /* Watch the failure texts too, so a refused upload names itself instead
        of burning the whole timeout looking like silence. */
-    const verdict = page.getByText(/All checks cleared|Held for review|Could not upload|Verify this page/i).first();
+    const verdict = page.getByText(/Upload saved|Held for review|Could not upload|Verify this page/i).first();
     await expect(verdict).toBeVisible({ timeout: 60_000 });
-    await expect(verdict).toHaveText(/All checks cleared|Held for review/i);
+    await expect(verdict).toHaveText(/Upload saved|Held for review/i);
+    await expect(panel.getByText('Not configured', { exact: true }).first()).toBeVisible();
+    await expect(panel.getByText(/All checks cleared|live now/i)).toHaveCount(0);
   });
 });
 
