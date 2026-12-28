@@ -29,9 +29,11 @@
  *   UNPROVEN   Nothing failed, and nothing ran. Every item blocked.
  *              Payouts block every night with no Stripe key, and that is the
  *              honest state, not a defect.
- *   UNCOVERED  No item speaks for this journey at all. Standing backlog.
+ *   UNCOVERED  No acceptance-walk item speaks for this journey; another
+ *              separately named browser instrument may cover it.
  *
- * Only BROKEN fails the build. A board that is red every night for a reason
+ * The ordinary walk fails only for BROKEN; scheduled QA separately requires
+ * complete evidence via completeWalkProblems. A board that is red every night for a reason
  * nobody in this repository can clear is a board people stop reading — the
  * exact failure the nightly's own `check:app-links` step created on its first
  * run, where a check that could never pass sat in front of the instruments and
@@ -109,7 +111,7 @@ export const JOURNEYS: Journey[] = [
     /* The walk seeds a session cookie directly — deliberately, because it is
        testing everything downstream of auth, not auth itself. The real
        ceremony is a browser concern and lives in the Playwright suite. */
-    provenElsewhere: 'e2e/passkey.spec.ts + e2e/auth.spec.ts (full-CI, and deploy-production re-runs them)',
+    provenElsewhere: 'e2e/passkey.spec.ts + e2e/auth.spec.ts (full CI and nightly browser suite)',
   },
   {
     id: 'publish',
@@ -233,7 +235,7 @@ export const JOURNEYS: Journey[] = [
        network gone needs a browser with a service worker, which the walk is
        not, so the proof lives in the Playwright suite: warm the ticket from
        the wallet, cut the network, reload the ticket page. */
-    provenElsewhere: 'e2e/offline-ticket.spec.ts (full-CI, and deploy-production re-runs the suite)',
+    provenElsewhere: 'e2e/offline-ticket.spec.ts (full CI and nightly browser suite)',
   },
   {
     id: 'notifications-delivery',
@@ -339,7 +341,7 @@ export function renderBoard(health: JourneyHealth[]): string {
   const uncovered = health.filter((h) => h.state === 'UNCOVERED');
   const healthy = health.filter((h) => h.state === 'HEALTHY');
 
-  lines.push('', '  FEATURE HEALTH — can a member do this today?', '  ' + '─'.repeat(width - 2));
+  lines.push('', '  ACCEPTANCE WALK — measured member journeys', '  ' + '─'.repeat(width - 2));
 
   for (const tier of ['core', 'supporting'] as const) {
     const rows = health.filter((h) => h.journey.tier === tier);
@@ -356,7 +358,7 @@ export function renderBoard(health: JourneyHealth[]): string {
               ? `${row.passed.length} passed, ${unrun} unproven`
               : row.state === 'UNPROVEN'
                 ? `${unrun} blocked, nothing ran`
-                : 'nothing proves this';
+                : 'no item in this walk';
       lines.push(`    ${MARK[row.state]}  ${row.journey.name.padEnd(46)} ${evidence}`);
     }
     lines.push('');
@@ -382,7 +384,7 @@ export function renderBoard(health: JourneyHealth[]): string {
   }
 
   if (uncovered.length > 0) {
-    lines.push('  UNCOVERED — the product does this and no nightly instrument touches it:');
+    lines.push('  UNCOVERED IN WALK — see separately named browser evidence:');
     for (const row of uncovered) {
       const note = row.journey.provenElsewhere
         ? `covered by ${row.journey.provenElsewhere}`
@@ -400,6 +402,20 @@ export function renderBoard(health: JourneyHealth[]): string {
   lines.push('  ' + '─'.repeat(width - 2), '');
 
   return lines.join('\n');
+}
+
+/** Strict scheduled health: missing, blocked, failed or unclassified rows are
+ * incomplete evidence, even though missing credentials are not product bugs.
+ * Journeys with no walk keys have separately executed browser evidence. */
+export function completeWalkProblems(results: ItemResult[]): string[] {
+  const absent = [...new Set(unknownKeys(results.map((r) => r.item)))];
+  const problems = [
+    ...results.filter((r) => r.status !== 'PASS').map((r) => `${itemKey(r.item)}: ${r.status}`),
+    ...absent.map((key) => `${key}: MISSING`),
+    ...orphanKeys(results).map((key) => `${key}: UNCLASSIFIED`),
+  ];
+  if (results.length === 0) problems.push('No acceptance rows reported');
+  return problems;
 }
 
 /** Non-zero only for a real regression. See the header for why. */

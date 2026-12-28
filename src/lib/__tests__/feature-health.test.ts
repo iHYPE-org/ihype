@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   JOURNEYS,
+  completeWalkProblems,
   exitCodeFor,
   itemKey,
   orphanKeys,
@@ -175,6 +176,24 @@ describe('rollUp', () => {
       ['3. Login', 'PASS'],
     ]));
     expect(health.find((h) => h.journey.id === 'join')?.state).toBe('HEALTHY');
+  });
+});
+
+describe('strict scheduled acceptance evidence', () => {
+  const rows: ItemResult[] = [...new Set(JOURNEYS.flatMap((j) => j.keys))]
+    .map((key) => ({ item: `${key}. Scratch journey`, status: 'PASS', detail: '' }));
+
+  it('requires all declared walk keys, and keeps browser-only journeys separate', () => {
+    expect(rows.length).toBeGreaterThan(30);
+    expect(completeWalkProblems(rows)).toEqual([]);
+  });
+
+  it('detects blocked, failed, missing and unclassified rows without altering ordinary CI exit behavior', () => {
+    const incomplete: ItemResult[] = rows.filter((r) => itemKey(r.item) !== '7').map((r) =>
+      itemKey(r.item) === '28' ? { ...r, status: 'BLOCKED' } : itemKey(r.item) === '39' ? { ...r, status: 'FAIL' } : r);
+    incomplete.push({ item: 'extra. Not covered', status: 'PASS', detail: '' });
+    expect(completeWalkProblems(incomplete)).toEqual(expect.arrayContaining(['7: MISSING', '28: BLOCKED', '39: FAIL', 'extra: UNCLASSIFIED']));
+    expect(completeWalkProblems([])).toContain('No acceptance rows reported');
   });
 });
 

@@ -11,7 +11,8 @@
  *   * Someone wants yesterday's board without yesterday's worker.
  *
  * It renders and NEVER re-measures, so it cannot disagree with the run it is
- * describing. Same exit rule as the walk: non-zero only for BROKEN.
+ * describing. Same exit rule as the walk by default; scheduled QA can
+ * additionally require every declared acceptance item to run successfully.
  *
  * Usage:
  *   npm run feature:health -- nightly-walk-report.json
@@ -19,14 +20,15 @@
  */
 import { readFileSync } from 'node:fs';
 
-import { exitCodeFor, renderBoard, rollUp, type ItemResult } from '../src/lib/feature-health';
+import { completeWalkProblems, exitCodeFor, renderBoard, rollUp, type ItemResult } from '../src/lib/feature-health';
 
 const args = process.argv.slice(2);
 const file = args.find((a) => !a.startsWith('--'));
 const markdown = args.includes('--markdown');
+const requireComplete = args.includes('--require-complete');
 
 if (!file) {
-  console.error('Usage: npm run feature:health -- <walk-report.json> [--markdown]');
+  console.error('Usage: npm run feature:health -- <walk-report.json> [--markdown] [--require-complete]');
   process.exit(2);
 }
 
@@ -61,4 +63,14 @@ if (markdown) {
   console.log(board);
 }
 
+if (requireComplete) {
+  const problems = completeWalkProblems(rows);
+  if (problems.length) {
+    const message = `Nightly acceptance incomplete: ${problems.join(' · ')}`;
+    console.log(`\n${message}`);
+    console.error(`::error title=Nightly acceptance incomplete::${message}`);
+    process.exit(1);
+  }
+  console.log('\nEvery declared acceptance item ran and passed.');
+}
 process.exit(exitCodeFor(health));
