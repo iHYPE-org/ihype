@@ -48,6 +48,28 @@
    deployed through the existing migration workflow before the new routes
    are made available. A default draft is not persisted until the owner saves.
 
+## Isolated provider test setup
+
+The staging Worker may enable `FEATURE_ENABLE_VIDEO_TEST_UPLOADS="true"`
+while `FEATURE_ENABLE_VIDEO_UPLOADS="false"` remains unchanged. Both
+`AUTH_URL` and `NEXT_PUBLIC_BASE_URL` must be exactly
+`https://staging.ihype.org`; the request origin must also match. Set only
+dedicated staging Mux API credentials and the staging endpoint's own signing
+secret as encrypted Worker secrets. Keep Cloudflare Access on every staging
+member and admin route. Arrange a narrowly scoped, approved method for Mux
+to deliver signed events to the staging webhook; do not disable Access for
+the whole site or skip signature verification.
+
+The direct-upload request sets both the outer and asset-level Mux test flags.
+The application refuses the signed upload URL unless the provider confirms
+test status, and attempts cancellation on mismatch. Test assets are
+watermarked, last at most 10 seconds, expire in 24 hours, and are free per
+[Mux's API documentation](https://www.mux.com/docs/api-reference/video/direct-uploads/create-direct-upload).
+The test does not prove billable long-form or 4K costs. Use a synthetic
+authorized silent clip, not a real member's recording. Confirm creation,
+signed event, READY, playback ID issue/revoke and cleanup; record only
+aggregate status. Production never treats this as activation for paid video.
+
 ## Production release / QA gates
 
 - Confirm dev/staging database migration, Prisma client generation,

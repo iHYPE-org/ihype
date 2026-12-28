@@ -24,6 +24,8 @@ vi.mock('@/lib/rate-limit', () => ({
 }));
 vi.mock('@/lib/mux-video', () => ({
   isVideoUploadEnabled: vi.fn(),
+  getMuxUploadMode: vi.fn(),
+  MUX_STAGING_ORIGIN: 'https://staging.ihype.org',
   muxRequest: vi.fn(),
   MuxApiError: class MuxApiError extends Error {
     constructor(readonly status: number) { super(`Mux returned ${status}`); }
@@ -36,7 +38,7 @@ import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { canManageOwnedResource } from '@/lib/permissions';
 import { consumeRateLimit } from '@/lib/rate-limit';
-import { isVideoUploadEnabled, muxRequest } from '@/lib/mux-video';
+import { getMuxUploadMode, isVideoUploadEnabled, muxRequest } from '@/lib/mux-video';
 import { DEFAULT_SITE_CONFIG } from '@/lib/profile-site';
 
 const stub = (fn: unknown) => fn as ReturnType<typeof vi.fn>;
@@ -52,6 +54,7 @@ const signedIn = stub(auth);
 const ownerAllowed = stub(canManageOwnedResource);
 const rateLimit = stub(consumeRateLimit);
 const muxEnabled = stub(isVideoUploadEnabled);
+const muxMode = stub(getMuxUploadMode);
 const provider = stub(muxRequest);
 
 const profile = {
@@ -76,8 +79,8 @@ const editSite = (action: string, site?: typeof DEFAULT_SITE_CONFIG, revision: s
     body: JSON.stringify({ profileId: profile.id, action, site, revision, section }),
   });
 
-const requestForVideo = (overrides: Record<string, unknown> = {}, headers: Record<string, string> = {}) =>
-  new Request('https://ihype.org/api/site-videos', {
+const requestForVideo = (overrides: Record<string, unknown> = {}, headers: Record<string, string> = {}, origin = 'https://ihype.org') =>
+  new Request(`${origin}/api/site-videos`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...headers },
     body: JSON.stringify({
@@ -104,6 +107,7 @@ beforeEach(() => {
   videoList.mockResolvedValue([]);
   videoUpdateMany.mockResolvedValue({ count: 1 });
   muxEnabled.mockReturnValue(true);
+  muxMode.mockReturnValue('live');
   provider.mockResolvedValue({
     id: 'mux-upload-1',
     url: 'https://storage.googleapis.com/mux-test-upload',
@@ -340,6 +344,7 @@ describe('Artist/venue site and video integration boundaries', () => {
 
   it('allows video library reads while new uploads are disabled', async () => {
     muxEnabled.mockReturnValue(false);
+    muxMode.mockReturnValue('disabled');
     const response = await getVideos(new Request('https://ihype.org/api/site-videos?profileId=profile-1'));
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ enabled: false, videos: [] });
@@ -368,5 +373,38 @@ describe('Artist/venue site and video integration boundaries', () => {
     expect(videoUpdate).toHaveBeenCalledWith(expect.objectContaining({
       data: { muxUploadId: 'mux-upload-1', status: 'ERROR' },
     }));
+  });
+});
+
+describe('isolated no-charge Mux staging uploads', () => {
+  const stage = 'https://staging.ihype.org';
+  it('sends explicit test flags on the staging direct upload and returns only confirmed test URLs', async () => {
+    muxMode.mockReturnValue('test');
+    provider.mockResolvedValueOnce({ id: 'mux-upload-1', url: 'https://storage.googleapis.com/mux-test-upload', test: true });
+    const response = await uploadVideo(requestForVideo({}, { origin: stage }, stage));
+    expect(response.status).toBe(201);
+    expect(provider).toHaveBeenCalledWith('/uploads', 'POST', expect.objectContaining({
+      test: true, cors_origin: stage, new_asset_settings: expect.objectContaining({ test: true, playback_policies: [], video_quality: 'basic' }),
+    }));
+  });
+  it('refuses mismatched stage/live requests before reserving or calling Mux', async () => {
+    muxMode.mockReturnValue('test');
+    expect((await uploadVideo(requestForVideo())).status).toBe(503);
+    muxMode.mockReturnValue('live');
+    expect((await uploadVideo(requestForVideo({}, { origin: stage }, stage))).status).toBe(503);
+    expect(videoCreate).not.toHaveBeenCalled();
+    expect(provider).not.toHaveBeenCalled();
+  });
+  it('cancels any unconfirmed test upload rather than handing an ordinary URL to staging', async () => {
+    muxMode.mockReturnValue('test');
+    const response = await uploadVideo(requestForVideo({}, { origin: stage }, stage));
+    expect(response.status).toBe(502);
+    expect(provider).toHaveBeenCalledWith('/uploads/mux-upload-1/cancel', 'PUT');
+    expect(videoDelete).toHaveBeenCalled();
+  });
+  it('never returns an expiring test asset to ordinary members', async () => {
+    provider.mockResolvedValueOnce({ id: 'mux-upload-1', url: 'https://storage.googleapis.com/mux-test-upload', test: true });
+    expect((await uploadVideo(requestForVideo())).status).toBe(502);
+    expect(provider).toHaveBeenCalledWith('/uploads/mux-upload-1/cancel', 'PUT');
   });
 });

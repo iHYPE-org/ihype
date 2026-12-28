@@ -14,8 +14,27 @@ export function isMuxVideoConfigured(): boolean {
   return Boolean(readRuntimeEnv('MUX_TOKEN_ID') && readRuntimeEnv('MUX_TOKEN_SECRET') && readRuntimeEnv('MUX_WEBHOOK_SECRET'));
 }
 
+export const MUX_STAGING_ORIGIN = 'https://staging.ihype.org';
+export type MuxUploadMode = 'disabled' | 'test' | 'live';
+
+/** Only the dedicated staging Worker may issue no-charge test uploads; they
+ * must never be silently substituted for an ordinary member's permanent video. */
+export function getMuxUploadMode(): MuxUploadMode {
+  if (!isMuxVideoConfigured()) return 'disabled';
+  const authOrigin = readRuntimeEnv('AUTH_URL');
+  const appOrigin = readRuntimeEnv('NEXT_PUBLIC_BASE_URL');
+  const staging = authOrigin === MUX_STAGING_ORIGIN && appOrigin === MUX_STAGING_ORIGIN;
+  const stagingHint = authOrigin === MUX_STAGING_ORIGIN || appOrigin === MUX_STAGING_ORIGIN;
+  const paidEnabled = readRuntimeEnv('FEATURE_ENABLE_VIDEO_UPLOADS') === 'true';
+  const testEnabled = readRuntimeEnv('FEATURE_ENABLE_VIDEO_TEST_UPLOADS') === 'true';
+  if (testEnabled) return staging && !paidEnabled ? 'test' : 'disabled';
+  // A staging configuration must never make a paid upload by mistake.
+  if (stagingHint) return 'disabled';
+  return paidEnabled ? 'live' : 'disabled';
+}
+
 export function isVideoUploadEnabled(): boolean {
-  return readRuntimeEnv('FEATURE_ENABLE_VIDEO_UPLOADS') === 'true' && isMuxVideoConfigured();
+  return getMuxUploadMode() !== 'disabled';
 }
 
 export class MuxApiError extends Error {
