@@ -40,6 +40,12 @@
 
 ## End-to-end public launch rehearsal
 
+Use an isolated scratch or dedicated staging environment for synthetic accounts,
+media and events. Never seed or remove preview records against production.
+Verify current staging isolation (separate database, private R2, matching
+Turnstile configuration and Cloudflare Access) before creating test data.
+Do not count historical synthetic accounts, profiles, or media as real growth.
+
 - [ ] Register a new fan and complete authentication.
 - [ ] Complete a published song and verify one idempotent HYPE reward.
 - [ ] HYPE and un-HYPE a public target; verify balance and ledger history.
@@ -80,6 +86,7 @@ delivery. Confirm the retried build appears in App Store Connect.
 
 ## Expansion rule
 
-Start with a small invited cohort. Expand only after several consecutive days
+Public signup is open; begin outreach with a small group of real artists and venues.
+Expand outreach after several consecutive days
 with successful heartbeats, no unresolved payment discrepancies, no failed
 notification jobs, and no serious privacy, moderation, or access-control issue.
