@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { previewDatabaseUrl } from '../../../scripts/lib/preview-database-url.mjs';
-import { demoUserEmails, isDemoUser, isReservedPlatformEmail } from '../runtime-flags';
+import { demoUserEmails, getDemoCreatorExclusion, getDemoOwnerExclusion, isDemoUser, isReservedPlatformEmail } from '../runtime-flags';
 
 describe('preview fixture safety', () => {
   const stage = 'rayldncrvaqvzygsdnjr';
@@ -51,6 +51,25 @@ describe('preview fixture safety', () => {
     }
   });
 
+  it('keeps phone-only real owners eligible while excluding exact fixture accounts', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('FEATURE_ENABLE_DEMO_LOGINS', 'false');
+    try {
+      const predicate = { OR: [{ email: null }, { email: { notIn: demoUserEmails } }] };
+      expect(getDemoOwnerExclusion()).toEqual({ owner: predicate });
+      expect(getDemoCreatorExclusion()).toEqual({ creator: predicate });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('excludes preview creators at direct event pages and share images', () => {
+    for (const path of ['src/app/shows/[slug]/page.tsx', 'src/app/app/shows/[slug]/page.tsx', 'src/app/shows/[slug]/opengraph-image.tsx']) {
+      const source = readFileSync(path, 'utf8');
+      expect(source).toContain('where: { slug, ...getDemoCreatorExclusion() }');
+    }
+  });
+  
   it('classifies every deterministic preview owner, without marking normal users by slug', () => {
     const script = readFileSync('scripts/seed-preview-content.mjs', 'utf8');
     const slugs = [...script.matchAll(/\{ slug: '([^']+)', name:/g)].map((match) => match[1]);
