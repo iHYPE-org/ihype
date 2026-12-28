@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
-import { isVideoUploadEnabled, isWithinPilotVideoDuration, MAX_VIDEO_DURATION_SECS, verifyMuxWebhookSignature } from '@/lib/mux-video';
+import { describe, expect, it, vi } from 'vitest';
+import { getMuxUploadMode, isVideoUploadEnabled, isWithinPilotVideoDuration, MAX_VIDEO_DURATION_SECS, verifyMuxWebhookSignature } from '@/lib/mux-video';
 import { isAllowedMuxDirectUploadUrl } from '@/lib/mux-upload-url';
 
 describe('Mux video security', () => {
@@ -64,5 +64,38 @@ describe('Mux video security', () => {
     const hex = [...signatureBytes].map(v=>v.toString(16).padStart(2,'0')).join('');
     expect(await verifyMuxWebhookSignature(signed, `t=${time},v1=${hex}`, 'webhook-test-secret', time)).toBe(true);
     expect(await verifyMuxWebhookSignature(signed+' ', `t=${time},v1=${hex}`, 'webhook-test-secret', time)).toBe(false);
+  });
+});
+
+describe('Mux environment isolation', () => {
+  it('permits free test-only uploads exclusively with matching staging origins and paid uploads disabled', () => {
+    for (const key of ['MUX_TOKEN_ID', 'MUX_TOKEN_SECRET', 'MUX_WEBHOOK_SECRET']) vi.stubEnv(key, 'test-fixture-value');
+    vi.stubEnv('FEATURE_ENABLE_VIDEO_UPLOADS', 'false');
+    vi.stubEnv('FEATURE_ENABLE_VIDEO_TEST_UPLOADS', 'true');
+    vi.stubEnv('AUTH_URL', 'https://staging.ihype.org');
+    vi.stubEnv('NEXT_PUBLIC_BASE_URL', 'https://staging.ihype.org');
+    try {
+      expect(getMuxUploadMode()).toBe('test');
+      vi.stubEnv('FEATURE_ENABLE_VIDEO_UPLOADS', 'true');
+      expect(getMuxUploadMode()).toBe('disabled');
+      vi.stubEnv('FEATURE_ENABLE_VIDEO_UPLOADS', 'false');
+      vi.stubEnv('NEXT_PUBLIC_BASE_URL', 'https://ihype.org');
+      expect(getMuxUploadMode()).toBe('disabled');
+      vi.stubEnv('AUTH_URL', 'https://ihype.org');
+      expect(getMuxUploadMode()).toBe('disabled');
+      vi.stubEnv('FEATURE_ENABLE_VIDEO_TEST_UPLOADS', 'false');
+      expect(getMuxUploadMode()).toBe('disabled');
+      vi.stubEnv('FEATURE_ENABLE_VIDEO_UPLOADS', 'true');
+      expect(getMuxUploadMode()).toBe('live');
+      vi.stubEnv('AUTH_URL', 'https://staging.ihype.org');
+      expect(getMuxUploadMode()).toBe('disabled');
+    } finally { vi.unstubAllEnvs(); }
+  });
+  it('keeps the test-only flag limited to staging configuration', () => {
+    const stage = readFileSync(new URL('../../../wrangler.staging.toml', import.meta.url), 'utf8');
+    const prod = readFileSync(new URL('../../../wrangler.toml', import.meta.url), 'utf8');
+    expect(stage).toContain('FEATURE_ENABLE_VIDEO_TEST_UPLOADS = "true"');
+    expect(stage).toContain('FEATURE_ENABLE_VIDEO_UPLOADS = "false"');
+    expect(prod).not.toContain('FEATURE_ENABLE_VIDEO_TEST_UPLOADS = "true"');
   });
 });
