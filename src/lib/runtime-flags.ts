@@ -132,23 +132,29 @@ export function shouldHideDemoContent() {
 }
 
 
+// A phone-only member has no email. SQL NOT IN does not include NULL, so
+// preserve those legitimate owners explicitly wherever a demo exclusion is used.
+function nonDemoEmail() {
+  return { OR: [{ email: null }, { email: { notIn: demoUserEmails } }] };
+}
+
 export function getDemoOwnerExclusion() {
-  return shouldHideDemoContent() ? { owner: { email: { notIn: demoUserEmails } } } : {};
+  return shouldHideDemoContent() ? { owner: nonDemoEmail() } : {};
 }
 
 export function getDemoCreatorExclusion() {
-  return shouldHideDemoContent() ? { creator: { email: { notIn: demoUserEmails } } } : {};
+  return shouldHideDemoContent() ? { creator: nonDemoEmail() } : {};
 }
 
 export function getDemoProfileRelationExclusion() {
   return shouldHideDemoContent()
-    ? { profile: { owner: { email: { notIn: demoUserEmails } } } }
+    ? { profile: { owner: nonDemoEmail() } }
     : {};
 }
 
 export function getDemoShowRelationExclusion() {
   return shouldHideDemoContent()
-    ? { show: { creator: { email: { notIn: demoUserEmails } } } }
+    ? { show: { creator: nonDemoEmail() } }
     : {};
 }
 
