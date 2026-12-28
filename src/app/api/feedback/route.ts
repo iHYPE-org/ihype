@@ -17,17 +17,18 @@ const proposalSchema = z.object({
   description: z.string().trim().min(12).max(2000),
 });
 
-async function getFan(userId: string | undefined) {
+async function getMember(userId: string | undefined) {
   if (!userId) return null;
   return db.user.findFirst({
-    where: { id: userId, role: 'FAN' },
-    select: { id: true },
+    where: { id: userId },
+    select: { id: true, role: true },
   });
 }
 
 export async function GET() {
   const session = await auth();
-  const fan = await getFan(session?.user?.id);
+  const member = await getMember(session?.user?.id);
+  const fan = member?.role === 'FAN' ? member : null;
   const requests = await db.featureRequest.findMany({
     where: { status: { in: ['open', 'planned', 'in_progress', 'shipped'] } },
     orderBy: [{ votes: 'desc' }, { createdAt: 'desc' }],
@@ -43,7 +44,7 @@ export async function GET() {
   const now = Date.now();
   return NextResponse.json({
     eligible: Boolean(fan),
-    canSuggest: Boolean(session?.user?.id),
+    canSuggest: Boolean(member),
     requests: requests.map((request) => ({
       id: request.id,
       title: request.title,
@@ -69,8 +70,9 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   const session = await auth();
-  const fan = await getFan(session?.user?.id);
-  if (!session?.user?.id) {
+  const member = await getMember(session?.user?.id);
+  const fan = member?.role === 'FAN' ? member : null;
+  if (!member) {
     return NextResponse.json(
       { error: 'Sign in to suggest product changes.' },
       { status: 403 },
@@ -168,7 +170,7 @@ export async function POST(request: NextRequest) {
   }
 
   const rateLimit = await consumeRateLimit(
-    rateLimitKey('community-proposal', session.user.id, ip),
+    rateLimitKey('community-proposal', member.id, ip),
     { limit: 2, windowMs: 24 * 60 * 60 * 1000 },
   );
   if (!rateLimit.allowed) {
@@ -180,7 +182,7 @@ export async function POST(request: NextRequest) {
 
   const created = await db.featureRequest.create({
     data: {
-      userId: session.user.id,
+      userId: member.id,
       status: 'pending_review',
       title: proposal.data.title,
       description: proposal.data.description,
@@ -189,7 +191,7 @@ export async function POST(request: NextRequest) {
     },
   });
   await recordAuditEvent({
-    actorUserId: session.user.id,
+    actorUserId: member.id,
     action: 'community_proposal_created',
     entityType: 'FeatureRequest',
     entityId: created.id,
