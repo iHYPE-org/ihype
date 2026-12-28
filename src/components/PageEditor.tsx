@@ -32,7 +32,7 @@ type TrackRow = { hexId: string; title: string; artworkUrl: string | null; album
 /** Live · Scheduled · Held, from the two release columns (release-schedule.ts). */
 function trackReleaseLabel(track: TrackRow, t: (key: string, fallback: string) => string, locale: Locale): string {
   if (!track.isPublished && !track.publishAt) return t('pageEditor.releaseHeld', 'Held for review');
-  if (track.isPublished && (!track.publishAt || new Date(track.publishAt).getTime() <= Date.now())) return t('pageEditor.releaseLive', 'Live');
+  if (track.isPublished && (!track.publishAt || new Date(track.publishAt).getTime() <= Date.now())) return t('pageEditor.releaseLive', 'Released');
   return `${t('pageEditor.releaseScheduled', 'Scheduled')} · ${formatDate(locale, track.publishAt as string, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`;
 }
 /** A `datetime-local` value for an ISO instant, in the viewer's zone. */

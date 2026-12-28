@@ -22,6 +22,7 @@ import { identifyAudio } from '@/lib/acrcloud';
 
 export interface FingerprintScanResult extends SampleVettingResult {
   configured: boolean;
+  completed: boolean;
   matchedSource?: string;
 }
 
@@ -34,6 +35,7 @@ export async function runAcousticFingerprintScan(fileBytes: Uint8Array): Promise
         cleared: true,
         requiresManualReview: false,
         configured: false,
+        completed: false,
         reasoning:
           'Acoustic fingerprinting (ACR) is not configured — set ACRCLOUD_HOST / ACRCLOUD_ACCESS_KEY / ACRCLOUD_ACCESS_SECRET to enable ACRCloud matching.',
       };
@@ -42,6 +44,7 @@ export async function runAcousticFingerprintScan(fileBytes: Uint8Array): Promise
         cleared: true,
         requiresManualReview: false,
         configured: true,
+        completed: true,
         reasoning: 'No acoustic-fingerprint match against ACRCloud’s commercial-recording catalog.',
       };
     case 'match':
@@ -54,6 +57,7 @@ export async function runAcousticFingerprintScan(fileBytes: Uint8Array): Promise
         cleared: false,
         requiresManualReview: false,
         configured: true,
+        completed: true,
         matchedSource: outcome.matchedSource,
         reasoning: `Acoustic fingerprint matched a known commercial recording via ACRCloud: ${outcome.matchedSource}${
           outcome.score != null ? ` (match score ${outcome.score})` : ''
@@ -68,6 +72,7 @@ export async function runAcousticFingerprintScan(fileBytes: Uint8Array): Promise
         cleared: true,
         requiresManualReview: false,
         configured: true,
+        completed: false,
         reasoning: `ACRCloud scan could not complete (${
           outcome.status === 'error' ? outcome.detail : 'unknown'
         }); allowed by default.`,
@@ -80,6 +85,7 @@ export async function runMelodicFeatureMatch(_fileBytes: Uint8Array): Promise<Fi
     cleared: true,
     requiresManualReview: false,
     configured: false,
+    completed: false,
     reasoning:
       'Melodic/chord-progression motif matching (cover-song / humming detection) is a separate ACRCloud bucket configuration, not enabled here; the acoustic-fingerprint layer covers exact/near-exact commercial-recording matches.',
   };
