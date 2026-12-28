@@ -1,3 +1,5 @@
+import { wallClockInZone } from '@/lib/zoned-time';
+
 /** A calendar month is a civil month, not an instant. Use UTC to do month
  * arithmetic and the event's persisted venue clock to place each show. */
 export function calendarMonth(value: string | undefined, now = new Date()) {
@@ -12,9 +14,8 @@ export function calendarMonthKey(date: Date): string {
 }
 export function venueCalendarParts(date: Date, timeZone: string | null | undefined) {
   const read = (zone: string) => {
-    const parts = new Intl.DateTimeFormat('en-US', {timeZone:zone,year:'numeric',month:'numeric',day:'numeric'}).formatToParts(date);
-    const part = (type: 'year'|'month'|'day') => Number(parts.find(p=>p.type===type)?.value);
-    return {year:part('year'),month:part('month')-1,day:part('day')};
+    const [year, month, day] = wallClockInZone(date, zone).slice(0, 10).split('-').map(Number);
+    return {year,month:month-1,day};
   };
   try { return read(timeZone || 'UTC'); } catch { return read('UTC'); }
 }
