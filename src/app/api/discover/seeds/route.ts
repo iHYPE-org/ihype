@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { log } from '@/lib/logger';
-import { releasedMediaWhere } from '@/lib/media-release';
+import { publicPlayableMediaWhere, publicArtistMediaProfileWhere, publicArtistMediaProfileSelect, canReadPublicArtistMedia } from '@/lib/public-media-access';
+import type { Prisma } from '@prisma/client';
 import { loadCoRequesterIds, loadRequestSignals } from '@/lib/request-signals';
 
 const LAMBDA = 0.05;
@@ -25,7 +26,8 @@ export async function GET(request: NextRequest) {
   const city = (url.searchParams.get('city') ?? '').trim();
 
   /**
-   * The profile constraint every pool in this route must share.
+   * Every pool is a public recommendation surface, not an owner preview.
+   * Share the canonical verification, discovery and playable-media boundary.
    *
    * It exists because the filter used to be applied to ONE of the three pools.
    * `personalizedMedia` honoured `genres`; `randomPool` did not, and it
@@ -38,11 +40,12 @@ export async function GET(request: NextRequest) {
    * member tapped, and "portland" and "Portland" are the same place.
    */
   const profileFilter = {
-    discoverable: true,
+    ...publicArtistMediaProfileWhere(),
     ...(genres.length > 0 ? { genres: { hasSome: genres } } : {}),
     ...(city ? { city: { equals: city, mode: 'insensitive' as const } } : {}),
   };
   const hasFilter = genres.length > 0 || city.length > 0;
+  const playableWhere = publicPlayableMediaWhere();
 
   try {
     const actioned = await db.seed.findMany({
@@ -52,7 +55,6 @@ export async function GET(request: NextRequest) {
     const actionedIds = new Set(actioned.map(s => s.mediaId));
 
     // --- Collaborative filtering (v2) with time-decay scoring --------
-    type SeedMedia = { id: string; hexId: string; title: string; artworkUrl: string | null; album: { artworkUrl: string | null } | null; profile: { name: string; slug: string; city: string | null; genres: string[]; avatarImage: string | null; nowPlaying: string | null; journalContent: string | null } | null };
     const seedSelect = {
       id: true,
       hexId: true,
@@ -60,8 +62,12 @@ export async function GET(request: NextRequest) {
       artworkUrl: true,
       album: { select: { artworkUrl: true } },
       profileId: true,
-      profile: { select: { name: true, slug: true, city: true, genres: true, avatarImage: true, nowPlaying: true, journalContent: true } },
+      profile: { select: { name: true, slug: true, city: true, genres: true, avatarImage: true, nowPlaying: true, journalContent: true, ...publicArtistMediaProfileSelect } },
     } as const;
+    type SeedMedia = Prisma.ArtistMediaAssetGetPayload<{ select: typeof seedSelect }>;
+    // The indexed email exclusion is supplemented by the canonical username
+    // check before any result is returned; identity fields are not serialized.
+    const eligibleRows = (rows: SeedMedia[]) => rows.filter((row) => row.profile && canReadPublicArtistMedia(row.profile));
     const rowProfileId = (row: { profileId: string }) => row.profileId;
     let cfMedia: SeedMedia[] = [];
     /* Fan requests as a deck signal (2026-09-01, `fan-demand.ts`). A fan who
@@ -93,20 +99,21 @@ export async function GET(request: NextRequest) {
           where: {
             profileId: { in: requestProfileIds },
             id: { notIn: [...actionedIds] },
-            ...releasedMediaWhere(),
-            profile: { discoverable: true },
+            ...playableWhere,
+            profile: { is: profileFilter },
           },
           take: 40,
           orderBy: { createdAt: 'desc' },
           select: seedSelect,
-        }).catch(() => [] as (SeedMedia & { profileId: string })[]);
+        }).catch(() => [] as SeedMedia[]);
         // One card per act, requested acts first, so five asks do not become
         // five tracks by one band.
         const seen = new Set<string>();
         const wantedBy = new Map(requests.wantedAt.map((entry) => [entry.artistProfileId, entry.venueName]));
+        const eligible = eligibleRows(rows);
         const ordered = [
-          ...rows.filter((row) => row.profile && requests.requestedArtistIds.includes(rowProfileId(row))),
-          ...rows.filter((row) => row.profile && !requests.requestedArtistIds.includes(rowProfileId(row))),
+          ...eligible.filter((row) => requests.requestedArtistIds.includes(rowProfileId(row))),
+          ...eligible.filter((row) => !requests.requestedArtistIds.includes(rowProfileId(row))),
         ];
         for (const row of ordered) {
           const profileId = rowProfileId(row);
@@ -167,24 +174,17 @@ export async function GET(request: NextRequest) {
             .slice(0, 50)
             .map(([pid]) => pid);
           if (rankedProfileIds.length > 0) {
-            cfMedia = await db.artistMediaAsset.findMany({
+            cfMedia = eligibleRows(await db.artistMediaAsset.findMany({
               where: {
                 profileId: { in: rankedProfileIds },
                 id: { notIn: [...actionedIds] },
-                ...releasedMediaWhere(),
-                profile: { discoverable: true }
+                ...playableWhere,
+                profile: { is: profileFilter }
               },
               take: 15,
               orderBy: { createdAt: 'desc' },
-              select: {
-                id: true,
-                hexId: true,
-                title: true,
-                artworkUrl: true,
-                album: { select: { artworkUrl: true } },
-                profile: { select: { name: true, slug: true, city: true, genres: true, avatarImage: true, nowPlaying: true, journalContent: true } }
-              }
-            });
+              select: seedSelect,
+            }));
           }
         }
       }
@@ -192,42 +192,28 @@ export async function GET(request: NextRequest) {
 
     const personalizedMedia = cfMedia.length
       ? cfMedia
-      : await db.artistMediaAsset.findMany({
+      : eligibleRows(await db.artistMediaAsset.findMany({
           where: {
             id: { notIn: [...actionedIds] },
-            ...releasedMediaWhere(),
-            profile: profileFilter,
+            ...playableWhere,
+            profile: { is: profileFilter },
           },
           take: 15,
           orderBy: { createdAt: 'desc' },
-          select: {
-            id: true,
-            hexId: true,
-            title: true,
-            artworkUrl: true,
-            album: { select: { artworkUrl: true } },
-            profile: { select: { name: true, slug: true, city: true, genres: true, avatarImage: true, nowPlaying: true, journalContent: true } }
-          },
-        });
+          select: seedSelect,
+        }));
     const requestIds = new Set(requestMedia.map((item) => item.id));
     const personalizedIds = new Set(personalizedMedia.map((item) => item.id));
-    const randomPool = await db.artistMediaAsset.findMany({
+    const randomPool = eligibleRows(await db.artistMediaAsset.findMany({
       where: {
         id: { notIn: [...actionedIds, ...personalizedIds, ...requestIds] },
-        ...releasedMediaWhere(),
-        profile: profileFilter,
+        ...playableWhere,
+        profile: { is: profileFilter },
       },
       take: 100,
       orderBy: { createdAt: 'desc' },
-      select: {
-        id: true,
-        hexId: true,
-        title: true,
-        artworkUrl: true,
-        album: { select: { artworkUrl: true } },
-        profile: { select: { name: true, slug: true, city: true, genres: true, avatarImage: true, nowPlaying: true, journalContent: true } },
-      },
-    });
+      select: seedSelect,
+    }));
     for (let index = randomPool.length - 1; index > 0; index -= 1) {
       const value = new Uint32Array(1);
       crypto.getRandomValues(value);
