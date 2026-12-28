@@ -16,6 +16,7 @@ import { ShowSequencePlayer } from '@/components/ShowSequencePlayer';
 import { createAdPlayToken, marketplaceAdIdFromClipId } from '@/lib/ad-play-token';
 import { TicketSaleCard } from '@/components/TicketSaleCard';
 import { db } from '@/lib/db';
+import { getDemoCreatorExclusion } from '@/lib/runtime-flags';
 import { loadShowRsvpState, loadShowSetlist } from '@/lib/show-social';
 import { resolveAffiliatePromoter } from '@/lib/referral-attribution';
 import { getShowVisibilitySignals } from '@/lib/integrity';
@@ -54,7 +55,7 @@ import { showReminderLinkKeys } from '@/lib/show-reminder';
    and tsc names any the page reaches for that is not here. */
 const getShowPage = cache((slug: string) =>
   db.show.findUnique({
-    where: { slug },
+    where: { slug, ...getDemoCreatorExclusion() },
     include: {
       venueProfile: {
         select: {
