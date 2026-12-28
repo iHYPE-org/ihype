@@ -10,6 +10,12 @@ on:
       - prisma/migrations/**
       - prisma.config.ts
   workflow_dispatch:
+    inputs:
+      sync_runtime_database:
+        description: 'Copy the verified staging database URL to the staging Worker only'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -148,11 +154,13 @@ jobs:
 
   staging-credential-diagnostics:
     # This isolated branch is manually dispatched only. No Checkout, packages,
-    # migrations, production credentials, or Worker deployment.
+    # migrations, production credentials, or application code deployment.
+    # Optional secret synchronization targets only the existing staging Worker.
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/staging-credential-diagnostics'
     runs-on: ubuntu-latest
     environment: Staging - ihype
-    timeout-minutes: 3
+    timeout-minutes: 5
+    concurrency: ihype-staging-deployment
     steps:
       - name: Check only connection settings (no secret values in logs)
         env:
@@ -195,4 +203,44 @@ jobs:
           if (result.error?.code === 'ENOENT') { console.log('UNVERIFIED: psql not available.'); process.exit(1); }
           state('Staging database accepted the connection', result.status === 0);
           if (result.status !== 0) process.exit(1);
+          JS
+
+      - name: Sync verified database URL to ihype-staging only
+        if: inputs.sync_runtime_database == true
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.STAGING_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node --input-type=module <<'JS'
+          // The preceding step authenticates the identical environment secret to the
+          // exact approved staging tenant over TLS. No values are printed.
+          const { DATABASE_URL, CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID } = process.env;
+          if (CLOUDFLARE_ACCOUNT_ID !== '5ba946e155246b7681971bcfb9ba6177'
+              || !CLOUDFLARE_API_TOKEN || !DATABASE_URL) {
+            console.error('FAIL: staging deployment credentials unavailable or account mismatch.');
+            process.exit(1);
+          }
+          const endpoint = 'https://api.cloudflare.com/client/v4/accounts/'
+            + CLOUDFLARE_ACCOUNT_ID + '/workers/scripts/ihype-staging/secrets';
+          try {
+            const response = await fetch(endpoint, {
+              method: 'PUT',
+              redirect: 'error',
+              headers: { Authorization: 'Bearer ' + CLOUDFLARE_API_TOKEN,
+                'Content-Type': 'application/json' },
+              body: JSON.stringify({ name: 'DATABASE_URL', text: DATABASE_URL, type: 'secret_text' }),
+              signal: AbortSignal.timeout(30000),
+            });
+            const result = await response.json();
+            if (!response.ok || result.success !== true || result.result?.name !== 'DATABASE_URL'
+              || result.result?.type !== 'secret_text') {
+              console.error('FAIL: Cloudflare did not confirm the staging secret update (HTTP ' + response.status + ').');
+              process.exit(1);
+            }
+            console.log('PASS: Cloudflare confirmed the exact staging Worker database secret update.');
+          } catch {
+            console.error('UNVERIFIED: Cloudflare secret update could not be confirmed.');
+            process.exit(1);
+          }
           JS
