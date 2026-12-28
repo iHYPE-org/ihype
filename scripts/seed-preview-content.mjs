@@ -3,11 +3,9 @@
  * Fills an empty platform with believable content, so every surface can be
  * LOOKED AT before there are real members on it.
  *
- * Production has one user, two profiles and zero shows. That is correct for a
- * pre-launch invite-only platform, and it also means discover, the map, the
- * charts, a venue calendar and an artist page all render as blank frames —
- * so nobody can tell a working screen from a broken one, which is exactly the
- * position this was written to get out of.
+ * Historical prelaunch fixture. Use only an isolated scratch database or the
+ * dedicated staging database, never production. Real members and catalog
+ * activity must not be simulated on the public service.
  *
  * ## Everything it writes lives under one reserved namespace
  *
@@ -16,20 +14,16 @@
  *
  *   - It cannot collide with a real member. `@preview.ihype.org` is a
  *     subdomain the platform controls and never issues addresses on, and
- *     `isReservedPlatformEmail` already keeps signups off `@ihype.org`.
+ *     `isReservedPlatformEmail` keeps signups off `@preview.ihype.org`.
  *   - It makes removal exact. `--remove` deletes precisely this namespace and
  *     nothing else, so seeded content can never become content nobody dares
  *     delete because they cannot tell it from the real thing.
  *
- * ## Why not the existing demo-user mechanism
+ * ## Synthetic content
  *
- * `runtime-flags.ts` has one, and it is the wrong tool here. `demoIdentifiers`
- * is a fixed list of four addresses (fan/artist/promoter/venue@ihype.org), and
- * `shouldHideDemoContent()` HIDES them in production whenever demo logins are
- * off — which is the default. Seeding into that namespace would put content in
- * the database that the production site then refuses to show, which is the
- * opposite of the point. This namespace is deliberately outside that filter,
- * so what is seeded is what is seen.
+ * The preview identities are classified as demo content for public visibility
+ * and reporting. Never refresh or remove them in production with this script;
+ * real users can have references to the historical previews.
  *
  * ## It is additive, and re-running it is a REFRESH
  *
@@ -52,6 +46,7 @@
 import { createHash, randomInt } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { previewDatabaseUrl } from './lib/preview-database-url.mjs';
 
 const PREVIEW_DOMAIN = 'preview.ihype.org';
 const PREVIEW_PREFIX = 'preview-';
@@ -62,12 +57,7 @@ const email = (slug) => `${slug}@${PREVIEW_DOMAIN}`;
 const day = 24 * 60 * 60 * 1000;
 
 function databaseUrl() {
-  const url = process.env.DATABASE_URL;
-  if (!url) {
-    console.error('DATABASE_URL is required. Point it at the database you mean to seed.');
-    process.exit(1);
-  }
-  return url;
+  return previewDatabaseUrl(process.env.DATABASE_URL);
 }
 
 /** Real venues are a scene's skeleton, so these carry real Portland geography. */
