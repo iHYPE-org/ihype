@@ -5,7 +5,7 @@ import type { Session } from 'next-auth';
 import { db, withDbRetry } from '@/lib/db';
 import { canManageOwnedResource } from '@/lib/permissions';
 import { consumeRateLimit } from '@/lib/rate-limit';
-import { isVideoUploadEnabled, muxRequest } from '@/lib/mux-video';
+import { getMuxUploadMode, isVideoUploadEnabled, MUX_STAGING_ORIGIN, muxRequest } from '@/lib/mux-video';
 import { isAllowedMuxDirectUploadUrl } from '@/lib/mux-upload-url';
 
 export const dynamic = 'force-dynamic';
@@ -52,7 +52,8 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const session = await auth();
   if (!session?.user?.id) return NextResponse.json({ error: 'Login required.' }, { status: 401 });
-  if (!isVideoUploadEnabled()) {
+  const mode = getMuxUploadMode();
+  if (mode === 'disabled') {
     return NextResponse.json({ error: '4K video uploads are not configured yet.' }, { status: 503 });
   }
   let body: z.infer<typeof createSchema>;
@@ -74,6 +75,9 @@ export async function POST(request: Request) {
   // A signed Mux direct upload avoids passing gigabytes through the Workers
   // runtime. Scope CORS to the current origin, never "*".
   const base = new URL(request.url).origin;
+  if ((mode === 'test') !== (base === MUX_STAGING_ORIGIN)) {
+    return NextResponse.json({ error: 'Video uploads are not authorized for this environment.' }, { status: 503 });
+  }
   const origin = request.headers.get('origin');
   if (origin && origin !== base) {
     return NextResponse.json({ error: 'Cross-origin uploads are not allowed.' }, { status: 403 });
@@ -104,10 +108,12 @@ export async function POST(request: Request) {
   }));
   let createdMuxUploadId: string | null = null;
   try {
-    const upload = await muxRequest<{ id: string; url: string }>('/uploads', 'POST', {
+    const upload = await muxRequest<{ id: string; url: string; test?: boolean; new_asset_settings?: { test?: boolean } }>('/uploads', 'POST', {
+      ...(mode === 'test' ? { test: true } : {}),
       timeout: 3600,
       cors_origin: base,
       new_asset_settings: {
+        ...(mode === 'test' ? { test: true } : {}),
         video_quality: 'basic',
         max_resolution_tier: body.quality,
         playback_policies: [], // Explicit owner publishing creates the public ID later.
@@ -115,6 +121,12 @@ export async function POST(request: Request) {
       },
     });
     createdMuxUploadId = upload.id || null;
+    // A test URL is never returned without explicit confirmation from Mux.
+    // Likewise, do not return a temporary watermark asset to a real member.
+    const providerTest = upload.test === true || upload.new_asset_settings?.test === true;
+    if (providerTest !== (mode === 'test')) {
+      throw new Error('Video provider returned an unexpected upload mode.');
+    }
     if (!upload.id || !isAllowedMuxDirectUploadUrl(upload.url)) {
       throw new Error('Video provider did not return a valid upload URL.');
     }
@@ -124,7 +136,9 @@ export async function POST(request: Request) {
     }));
     return NextResponse.json({
       id: video.id, uploadUrl: upload.url, maxFileBytes: MAX_VIDEO_BYTES,
-      message: 'Upload directly to Mux. The video will remain unpublished until you approve it.',
+      message: mode === 'test'
+        ? 'Staging test video only. Watermarked and automatically deleted after 24 hours.'
+        : 'Upload directly to Mux. The video will remain unpublished until you approve it.',
     }, { status: 201, headers: { 'Cache-Control': 'private, no-store' } });
   } catch {
     // A Mux upload can exist even if our DB write or response fails. Cancel
