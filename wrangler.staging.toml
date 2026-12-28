@@ -23,12 +23,18 @@ binding = "ASSETS"
 [vars]
 AUTH_TRUST_HOST = "true"
 AUTH_URL = "https://staging.ihype.org"
+EMAIL_FROM = "no-reply@ihype.org"
 NEXT_PUBLIC_APP_URL = "https://staging.ihype.org"
 NEXT_PUBLIC_BASE_URL = "https://staging.ihype.org"
 R2_PUBLIC_BASE_URL = "https://staging.ihype.org"
 FEATURE_ENABLE_TICKET_PAYMENTS = "false"
 FEATURE_ENABLE_VIDEO_UPLOADS = "false"
 FEATURE_ENABLE_R2_VIDEO_ARCHIVE = "false"
+
+# Use only the dedicated staging Supabase pool, never the production binding.
+[[hyperdrive]]
+binding = "HYPERDRIVE"
+id = "8a0ec0d11b4c47aa9c168ceccef2473a"
 
 [[r2_buckets]]
 binding = "R2"
