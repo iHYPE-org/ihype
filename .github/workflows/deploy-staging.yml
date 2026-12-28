@@ -10,12 +10,6 @@ on:
       - prisma/migrations/**
       - prisma.config.ts
   workflow_dispatch:
-    inputs:
-      sync_runtime_database:
-        description: 'Copy the verified staging database URL to the staging Worker only'
-        type: boolean
-        required: false
-        default: false
 
 permissions:
   contents: read
@@ -155,7 +149,7 @@ jobs:
   staging-credential-diagnostics:
     # This isolated branch is manually dispatched only. No Checkout, packages,
     # migrations, production credentials, or application code deployment.
-    # Optional secret synchronization targets only the existing staging Worker.
+    # Manual dispatch of this exact branch synchronizes only the existing staging Worker after successful validation.
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/staging-credential-diagnostics'
     runs-on: ubuntu-latest
     environment: Staging - ihype
@@ -206,7 +200,6 @@ jobs:
           JS
 
       - name: Sync verified database URL to ihype-staging only
-        if: inputs.sync_runtime_database == true
         env:
           DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
