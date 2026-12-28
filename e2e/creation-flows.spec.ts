@@ -319,9 +319,11 @@ test.describe('uploading a track', () => {
        reveal is staggered client-side, so the timeout is generous. */
     /* Watch the failure texts too, so a refused upload names itself instead
        of burning the whole timeout looking like silence. */
-    const verdict = page.getByText(/All checks cleared|Held for review|Could not upload|Verify this page/i).first();
+    const verdict = page.getByText(/Upload saved|Held for review|Could not upload|Verify this page/i).first();
     await expect(verdict).toBeVisible({ timeout: 60_000 });
-    await expect(verdict).toHaveText(/All checks cleared|Held for review/i);
+    await expect(verdict).toHaveText(/Upload saved|Held for review/i);
+    await expect(panel.getByText('Not configured', { exact: true }).first()).toBeVisible();
+    await expect(panel.getByText(/All checks cleared|live now/i)).toHaveCount(0);
   });
 });
 
@@ -362,7 +364,7 @@ test.describe('creating an event', () => {
        walk instead of breaking it. */
     const localDate = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
     await page.locator('#event-date:visible').fill(localDate);
-    await page.locator('#event-time:visible').fill('19:00');
+    await page.locator('#event-time:visible').fill('20:00');
     await page.locator('#event-zone:visible').fill('America/New_York');
     await expect(page.getByRole('button',{name:/Continue/}).first()).toBeDisabled();
     await page.locator('#event-zone-confirmed:visible').check();
@@ -389,12 +391,16 @@ test.describe('creating an event', () => {
        them ahead of the split agreement as Part B. */
     await offerLink.click();
     await page.waitForURL(/\/lineup$/);
+    // 8 PM New York is on the following UTC date year-round. The signed
+    // agreement workspace must identify the same night as event creation.
+    const venueDate = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(localDate + 'T20:00:00-04:00'));
+    await expect(page.locator('.lsp-sub')).toContainText(venueDate);
     const artistSlug = artistProfile.slug;
     const slugField = await settled(page, 'input.vlc-input-slug');
     await slugField.fill(artistSlug);
     await page.locator('input.vlc-input-pct').fill('70');
     await page.getByLabel('Purchaser’s contact (email or phone)').fill('booking@example.com');
-    await page.getByLabel('Doors').fill('19:00');
+    await page.getByLabel('Doors').fill('20:00');
     await page.getByLabel('Load-in').fill('16:00');
     await page.getByLabel('Soundcheck', { exact: true }).fill('17:00');
     await page.getByLabel('Set start').fill('21:00');
@@ -415,7 +421,7 @@ test.describe('creating an event', () => {
     const show = await db.show.findUniqueOrThrow({ where: { slug }, select: { id: true, status: true, timeZone:true, startsAt:true } });
     expect(show.timeZone).toBe('America/New_York');
     expect(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(show.startsAt)).toBe(localDate);
-    expect(new Intl.DateTimeFormat('en-GB',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(show.startsAt)).toBe('19:00');
+    expect(new Intl.DateTimeFormat('en-GB',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(show.startsAt)).toBe('20:00');
     await expect.poll(async () => Boolean((await db.showLineupSlot.findFirst({ where: { showId: show.id } }))?.venueConsentAt)).toBe(true);
     expect(show.status).toBe('DRAFT');
     const actPage = await artistContext.newPage();

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 
@@ -51,6 +52,31 @@ test.describe('admin console', () => {
     !canReachConsole(),
     'needs a seeded database, AUTH_SECRET and ADMIN_DEVICE_SECRET (forwarded by scripts/e2e-workerd.mjs)',
   );
+
+  test('all application tables preserve default-deny RLS after applying the reconciliation migration to scratch', async () => {
+    expect(['localhost', '127.0.0.1', '[::1]']).toContain(new URL(databaseUrl()).hostname);
+    const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+    try {
+      // Workerd CI builds its scratch schema with prisma db push, which
+      // intentionally does NOT execute SQL migrations (including RLS).
+      // Apply the exact checked-in migration to the guarded loopback scratch
+      // database to test the actual DDL, rather than assert a db-push side effect.
+      const sql = readFileSync('prisma/migrations/20261228210200_reconcile_public_table_rls/migration.sql', 'utf8');
+      await prisma.$executeRawUnsafe(sql);
+      await prisma.$executeRawUnsafe(sql); // idempotent on a repaired database.
+      const unprotected = await prisma.$queryRaw<{ table_name: string }[]>`
+        SELECT c.relname::text AS table_name
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relkind = 'r'
+          AND c.relname <> '_prisma_migrations' AND NOT c.relrowsecurity
+        ORDER BY c.relname
+      `;
+      expect(unprotected).toEqual([]);
+    } finally {
+      await prisma.$disconnect();
+    }
+  });
 
   test('every domain tab renders, and an unknown one falls back to Overview', async ({ browser }) => {
     const seeded = await seedSessionCookie(ADMIN_EMAIL, { role: 'ADMIN', adminSession: true });

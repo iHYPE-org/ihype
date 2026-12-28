@@ -20,7 +20,8 @@ describe('vetTrackAudioContent', () => {
     const result = await vetTrackAudioContent(new Uint8Array([1, 2, 3, 4]), 'Test Track', 'Test Artist');
     expect(result.cleared).toBe(true);
     expect(result.requiresManualReview).toBe(false);
-    expect(result.reasoning).toMatch(/unavailable|no transcribable/i);
+    expect(result.reasoning).toMatch(/unavailable/i);
+    expect(result.completed).toBe(false);
   });
 });
 
@@ -43,6 +44,8 @@ describe('runTrackScanPipeline', () => {
     expect(result.layers[2].configured).toBe(false);
     expect(result.layers[0].configured).toBe(true);
     expect(result.layers[3].configured).toBe(true);
+    expect(result.layers.map((layer) => layer.completed)).toEqual([true, false, false, false]);
+    expect(result.reasoning).toMatch(/one or more checks were not performed/i);
     // No AI binding + no ID3 tag in this sandbox: every layer fails open, so
     // the aggregate result clears.
     expect(result.cleared).toBe(true);

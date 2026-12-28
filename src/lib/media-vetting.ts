@@ -132,7 +132,7 @@ export function vetId3Metadata(fileBytes: Uint8Array, declaredArtistName: string
  *
  * Fail-open by design, same as every vetting function in this codebase.
  */
-export async function vetTrackAudioContent(audioBytes: Uint8Array, title: string, artistName: string): Promise<SampleVettingResult> {
+export async function vetTrackAudioContent(audioBytes: Uint8Array, title: string, artistName: string): Promise<SampleVettingResult & { completed: boolean }> {
   const transcription = await runTranscription(audioBytes);
   if (transcription.status !== 'ok') {
     // Track uploads stay fail-open (unlike ad spots, which now fail to a
@@ -144,6 +144,7 @@ export async function vetTrackAudioContent(audioBytes: Uint8Array, title: string
     return {
       cleared: true,
       requiresManualReview: false,
+      completed: transcription.status === 'no-speech',
       reasoning: transcription.status === 'no-speech'
         ? 'No transcribable lyrics/vocals detected (instrumental or non-vocal); allowed by default.'
         : `Transcription unavailable (${transcription.detail}); lyrics were not inspected, allowed by default.`,
@@ -166,12 +167,13 @@ JSON shape: {"cleared": boolean, "requiresManualReview": boolean, "reasoning": "
   });
 
   if (!result) {
-    return { cleared: true, requiresManualReview: false, reasoning: 'Automated audio-content vetting unavailable; allowed by default.' };
+    return { cleared: true, requiresManualReview: false, completed: false, reasoning: 'Automated audio-content vetting unavailable; allowed by default.' };
   }
 
   return {
     cleared: !!result.cleared && !result.requiresManualReview,
     requiresManualReview: !!result.requiresManualReview,
+    completed: true,
     reasoning: typeof result.reasoning === 'string' && result.reasoning
       ? result.reasoning.slice(0, 300)
       : 'No reasoning provided.',
@@ -182,6 +184,7 @@ export interface TrackScanLayer {
   layer: 0 | 1 | 2 | 3;
   name: string;
   configured: boolean;
+  completed: boolean;
   cleared: boolean;
   requiresManualReview: boolean;
   reasoning: string;
@@ -200,11 +203,9 @@ export interface TrackScanResult {
  * rows 80/81/83): (0) ID3 tag check, (1) acoustic fingerprinting (ACR),
  * (2) melodic/chord feature matching, (3) vocal/synth AI analysis.
  *
- * Layers 1 & 2 are honestly unconfigured (see src/lib/audio-fingerprint.ts)
- * — they never block an upload or count toward `requiresManualReview`,
- * they're surfaced in `layers` purely so the UI can show "not configured"
- * rather than silently omitting them. Only layers 0 and 3, which do real
- * work, can flag a track.
+ * Layer 1 is optional ACRCloud matching; layer 2 is not configured. The
+ * response distinguishes not configured, completed, and unavailable checks.
+ * Fail-open checks never flag an upload solely because a provider is missing.
  *
  * Fail-open by design, same as every vetting function in this codebase: a
  * flagged track still gets uploaded, just kept out of the free-use crate
@@ -220,10 +221,10 @@ export async function runTrackScanPipeline(
   const vocal = await vetTrackAudioContent(fileBytes, data.title, data.artistName);
 
   const layers: TrackScanLayer[] = [
-    { layer: 0, name: 'ID3 tag check', configured: true, ...id3 },
+    { layer: 0, name: 'ID3 tag check', configured: true, completed: true, ...id3 },
     { layer: 1, name: 'Acoustic fingerprinting (ACR)', ...acr },
     { layer: 2, name: 'Feature & motif matching', ...feature },
-    { layer: 3, name: 'Vocal & synth AI analysis', configured: true, ...vocal },
+    { layer: 3, name: 'Vocal / lyrics analysis', configured: true, ...vocal },
   ];
 
   const blocking = layers.filter((l) => l.configured);
@@ -235,6 +236,8 @@ export async function runTrackScanPipeline(
     requiresManualReview: !!flagged?.requiresManualReview,
     reasoning: flagged
       ? `Layer "${flagged.name}": ${flagged.reasoning}`
-      : 'All configured layers cleared.',
+      : layers.every((layer) => layer.completed)
+        ? 'All completed checks found no flags.'
+        : 'No flags from completed checks; one or more checks were not performed.',
   };
 }

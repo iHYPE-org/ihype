@@ -1,19 +1,13 @@
 'use client';
 
 import type { Locale } from '@/lib/i18n/locales';
+import Link from 'next/link';
 import { formatDoorTime } from '@/lib/format-locale';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MmmMeTicket } from '@/lib/mmm-me';
 import { TicketClaimForm } from '@/components/TicketTransferPanel';
 import { OfflineTicketWarmer } from '@/components/OfflineTicketWarmer';
 import { useI18n } from '@/components/I18nProvider';
-
-const DEMO_QR = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><rect width="120" height="120" fill="white"/><g fill="#07101f"><path d="M8 8h36v36H8zm8 8v20h20V16zM76 8h36v36H76zm8 8v20h20V16zM8 76h36v36H8zm8 8v20h20V84zM54 8h12v12H54zm0 22h12v24H54zm22 24h12v12H76zm22 0h14v14H98zM54 76h12v36H54zm22 0h12v12H76zm12 12h24v24H88zM76 100h12v12H76z"/></g></svg>')}`;
-
-const DEMO_TICKETS: MmmMeTicket[] = [
-  { serializedId: 'DEMO-7F3A-2026', title: 'Harbor Lights', where: 'Signal Hall · Portland', startsAt: '2026-10-09T19:30:00-04:00', timeZone: 'America/New_York', faceValue: '$18', processingFee: null, scannedAt: null, qrDataUrl: DEMO_QR },
-  { serializedId: 'DEMO-2C91-2026', title: 'Static Bloom', where: 'The Foundry · Biddeford', startsAt: '2026-06-14T20:00:00-04:00', timeZone: 'America/New_York', faceValue: '$14', processingFee: null, scannedAt: '2026-06-14T19:42:00-04:00', qrDataUrl: DEMO_QR },
-];
 
 /**
  * My Tickets, inside ME.
@@ -46,8 +40,7 @@ function dayParts(iso: string, locale: Locale, timeZone: string | null) {
   };
 }
 
-/** `tickets` is null when the wallet read FAILED — never draw the demo rows
- *  over that, because a member with real tickets would read two fake ones. */
+/** A failed wallet read is distinct from a genuinely empty ticket list. */
 export function MmmTickets({ tickets }: { tickets: MmmMeTicket[] | null }) {
   if (tickets === null) return <WalletUnavailable />;
   return <WalletList tickets={tickets} />;
@@ -71,17 +64,14 @@ function WalletList({ tickets }: { tickets: MmmMeTicket[] }) {
   useLayoutEffect(() => {
     if (!open && restorePending.current) { restorePending.current=false; if (opener.current?.isConnected) opener.current.focus({preventScroll:true}); opener.current=null; }
   }, [open]);
-  const demo = tickets.length === 0;
-  const visibleTickets = demo ? DEMO_TICKETS : tickets;
+  const empty = tickets.length === 0;
 
-  /* The paths the service worker should hold for the door. REAL tickets only —
-     a demo row's id resolves to nothing, and warming it would spend a request
-     to cache a 404. Memoised because the warmer keys its effect on this array,
+  /* The paths the service worker should hold for the door. Memoised because the warmer keys its effect on this array,
      and a fresh one each render would re-warm on every keystroke elsewhere in
      the shell. */
   const ticketPaths = useMemo(
-    () => (demo ? [] : tickets.map((ticket) => `/app/me/tickets/${ticket.serializedId}`)),
-    [demo, tickets],
+    () => tickets.map((ticket) => `/app/me/tickets/${ticket.serializedId}`),
+    [tickets],
   );
 
   return (
@@ -92,19 +82,19 @@ function WalletList({ tickets }: { tickets: MmmMeTicket[] }) {
           under an empty state reads as part of it — and BELOW it otherwise,
           because the tickets are what the member came for and an edge-case
           form leading the wallet read as a banner (2026-09-22). */}
-      {demo && (
+      {empty && (
         <div style={{ padding: '0 2px 14px' }}>
           <TicketClaimForm />
         </div>
       )}
-      {demo && (
-        <div className="mmm-demo-head mmm-ticket-demo-head">
-          <span className="mmm-demo-badge">{t('mmmTickets.demoBadge', 'Demo content')}</span>
+      {empty && (
+        <div className="mmm-empty">
           <p>{t('mmmTickets.demoBody', 'Your real tickets, entry codes and transfer status will appear here.')}</p>
+          <Link className="mmm-btn-ghost" href="/app/map?layer=events" style={{ display:'inline-flex', alignItems:'center', minHeight:44 }}>{t('mmmMe.activity.exploreMap', 'Explore the map')}</Link>
         </div>
       )}
       <div className="mmm-ticket-list">
-        {visibleTickets.map((ticket) => {
+        {tickets.map((ticket) => {
           const when = dayParts(ticket.startsAt, locale, ticket.timeZone);
           const attended = Boolean(ticket.scannedAt);
           return (
@@ -143,7 +133,7 @@ function WalletList({ tickets }: { tickets: MmmMeTicket[] }) {
         })}
       </div>
 
-      {!demo && (
+      {!empty && (
         <div style={{ padding: '18px 2px 0' }}>
           <TicketClaimForm />
         </div>
@@ -156,12 +146,12 @@ function WalletList({ tickets }: { tickets: MmmMeTicket[] }) {
           and a utility above the content reads as a banner. */}
       <OfflineTicketWarmer paths={ticketPaths} />
 
-      {open && <TicketSheet demo={demo} onClose={closeTicket} ticket={open} />}
+      {open && <TicketSheet onClose={closeTicket} ticket={open} />}
     </>
   );
 }
 
-function TicketSheet({ demo, onClose, ticket }: { demo?: boolean; onClose: () => void; ticket: MmmMeTicket }) {
+function TicketSheet({ onClose, ticket }: { onClose: () => void; ticket: MmmMeTicket }) {
   const { locale, t } = useI18n();
   const when = dayParts(ticket.startsAt, locale, ticket.timeZone);
   const closeRef = useRef<HTMLButtonElement | null>(null);
@@ -188,7 +178,7 @@ function TicketSheet({ demo, onClose, ticket }: { demo?: boolean; onClose: () =>
       >
         <header className="mmm-ticket-sheet-heading">
           <div className="mmm-ticket-eyebrow">
-            {demo ? `${t('mmmTickets.demoTicket', 'Demo ticket')} · ` : ''}{ticket.scannedAt ? t('mmmTickets.attended', 'Attended') : t('mmmTickets.upcoming', 'Upcoming')} · {when.full}
+            {ticket.scannedAt ? t('mmmTickets.attended', 'Attended') : t('mmmTickets.upcoming', 'Upcoming')} · {when.full}
           </div>
           <button aria-label={t('mmmTickets.close', 'Close ticket')} className="mmm-ticket-close" onClick={onClose} ref={closeRef} type="button">
             ✕
@@ -240,13 +230,9 @@ function TicketSheet({ demo, onClose, ticket }: { demo?: boolean; onClose: () =>
             with a new serializedId, so the old QR dies on transfer. It lives on
             the legacy ticket page for now; this links there rather than
             pretending to do it here. */}
-        {demo ? (
-          <span aria-disabled="true" className="mmm-ticket-transfer">{t('mmmTickets.transferPreview', 'Transfer preview')}</span>
-        ) : (
-          <a className="mmm-ticket-transfer" href={`/app/me/tickets/${ticket.serializedId}`}>
-            {t('mmmTickets.transfer', 'Transfer this ticket')}
-          </a>
-        )}
+        <a className="mmm-ticket-transfer" href={`/app/me/tickets/${ticket.serializedId}`}>
+          {t('mmmTickets.transfer', 'Transfer this ticket')}
+        </a>
       </div>
     </div>
   );

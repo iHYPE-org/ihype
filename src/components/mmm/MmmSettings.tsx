@@ -1,6 +1,6 @@
 'use client';
 
-import { shareHypeLink } from '@/lib/share-hype-link';
+import { shareHypeLink, hypeReferralUrl } from '@/lib/share-hype-link';
 
 import { useEffect, useState } from 'react';
 import { clearPrivateCaches } from '@/lib/private-cache';
@@ -387,12 +387,12 @@ export function MmmSettings() {
   /* One sentence, used by the OS share sheet and by the three channel links
      below it, so a member's link never arrives bare with no idea what it is. */
   const hypeLinkShareText = inviteHexId
-    ? t('settingsPage.hypeLinkShareTextFee', 'Come discover local music with me on iHYPE: {link}').replace('{link}', `https://ihype.org/h/${inviteHexId}`)
+    ? t('settingsPage.hypeLinkShareTextFee', 'Come discover local music with me on iHYPE: {link}').replace('{link}', hypeReferralUrl(inviteHexId))
     : '';
 
   async function shareInviteLink() {
     if (!inviteHexId) return;
-    const link = `https://ihype.org/h/${inviteHexId}`;
+    const link = hypeReferralUrl(inviteHexId);
     const result = await shareHypeLink(link, t('settingsPage.shareTitle', 'Join me on iHYPE'), t('settingsPage.shareText', 'Join me on iHYPE — music discovery, tickets, and more.'));
     if (result === 'copied') {
       setInviteCopied(true);
@@ -542,7 +542,7 @@ export function MmmSettings() {
                       {inviteCopied ? t('settingsPage.copied', 'Copied ✓') : t('settingsPage.share', 'Share')}
                     </button>
                   }
-                  detail={`ihype.org/h/${inviteHexId}`}
+                  detail={hypeReferralUrl(inviteHexId).replace(/^https:\/\//, '')}
                   label={t('settingsPage.yourHypeLink', 'Invite friends to iHYPE')}
                 />
                 {/* Somewhere to send it. "Share" is the OS sheet, which is the

@@ -635,7 +635,7 @@ function EventForm({ draftKey, myProfiles, ownedVenue, ownedArtist }: { draftKey
                 {t('eventsNewPage.openLineupOffer', 'Send the lineup offer →')}
               </Link>
             )}
-            <Link className="btn-ghost" href="/app/music/discover" style={{ display: 'block', textAlign: 'center', textDecoration: 'none' }}>
+            <Link className="btn-ghost" href={ownsVenue && venueProfile ? `/app/me/profiles?profile=${encodeURIComponent(venueProfile.id)}&workspace=dashboard` : ownsHeadliner && headliner ? `/app/me/profiles?profile=${encodeURIComponent(headliner.id)}&workspace=dashboard` : '/app/me'} style={{ display: 'block', textAlign: 'center', textDecoration: 'none' }}>
               {t('eventsNewPage.backToDashboard', 'Back to dashboard')}
             </Link>
           </div>

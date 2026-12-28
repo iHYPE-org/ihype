@@ -8,6 +8,7 @@ import {
   ShowStatus
 } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { previewDatabaseUrl } from '../scripts/lib/preview-database-url.mjs';
 import { buildArtistMediaCollection } from '../src/lib/media';
 import { isProductionSeedingAllowed } from '../src/lib/runtime-flags';
 import { createSerializedTicketId } from '../src/lib/tickets';
@@ -15,10 +16,7 @@ import { createSerializedTicketId } from '../src/lib/tickets';
 // Prisma 7 requires a driver adapter — a bare `new PrismaClient()` throws at
 // construction ("PrismaClient failed to initialize ... provide adapter").
 // Mirrors prisma/launch-seed.ts, which was already updated for this.
-const connectionString = process.env.DATABASE_URL;
-if (!connectionString) {
-  throw new Error('DATABASE_URL is required.');
-}
+const connectionString = previewDatabaseUrl(process.env.DATABASE_URL);
 
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString })

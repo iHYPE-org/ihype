@@ -1,5 +1,5 @@
 import type { Locale } from '@/lib/i18n/locales';
-import { formatDate, formatUsd } from '@/lib/format-locale';
+import { formatDate, formatDoorTime, formatUsd } from '@/lib/format-locale';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
@@ -119,7 +119,7 @@ export default async function LineupOfferPage({ params }: { params: Promise<{ sl
       <div className="lsp-eyebrow">{t('showsSlugLineupPage.lineupOffer', 'Lineup offer')}</div>
       <h1 className="lsp-title">{show.title}</h1>
       <p className="lsp-sub">
-        {fmtDate(show.startsAt, locale)} @ {venue.name} · {t('showsSlugLineupPage.performanceExplainer', 'Each act signs its own Artist Performance Agreement with the venue: the performance terms, and the Show Revenue Split Agreement as Part B. The venue receives every ticket sale and pays each act its share within 7 days of the show. iHYPE holds none of the money.')}
+        {formatDoorTime(locale, show.startsAt, show.timeZone, { weekday: 'short', month: 'short', day: 'numeric' })} @ {venue.name} · {t('showsSlugLineupPage.performanceExplainer', 'Each act signs its own Artist Performance Agreement with the venue: the performance terms, and the Show Revenue Split Agreement as Part B. The venue receives every ticket sale and pays each act its share within 7 days of the show. iHYPE holds none of the money.')}
       </p>
 
       {venue.paymentReportHoldAt && (

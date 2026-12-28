@@ -10,6 +10,7 @@ type ScanLayer = {
   layer: 0 | 1 | 2 | 3;
   name: string;
   configured: boolean;
+  completed?: boolean;
   cleared: boolean;
   requiresManualReview: boolean;
   reasoning: string;
@@ -91,7 +92,7 @@ export function TrackUploadPanel({
       // kind of thing they only discover from a listener.
       setFinalMessage(flagged
         ? `${t('trackUploadPanel.heldForReviewPrefix', 'Held for review:')} ${flagged.reasoning} ${t('trackUploadPanel.heldForReviewSuffix', 'It stays off your page until someone checks it, usually within 48 hours.')}`
-        : t('trackUploadPanel.allChecksClearedMessage', 'All checks cleared — live now.'));
+        : t('trackUploadPanel.allChecksClearedMessage', 'Upload saved. Review the check results above; unavailable checks do not establish rights clearance. Public visibility depends on profile verification and release date.'));
     }, totalMs));
     return () => timers.forEach(clearTimeout);
   }, [scanLayers]);
@@ -295,11 +296,14 @@ export function TrackUploadPanel({
             return (
               <div className={`track-scan-layer track-scan-layer-${state}`} key={layer.layer}>
                 <span className="track-scan-layer-icon">
-                  {state === 'pending' ? '·' : state === 'checking' ? '…' : !layer.configured ? '—' : flaggedHere ? '!' : '✓'}
+                  {state === 'pending' ? '·' : state === 'checking' ? '…' : !layer.configured || layer.completed === false ? '—' : flaggedHere ? '!' : '✓'}
                 </span>
                 <span className="track-scan-layer-name">{layer.name}</span>
                 {state === 'done' && !layer.configured && (
                   <span className="track-scan-layer-note">{t('trackUploadPanel.notConfiguredLabel', 'Not configured')}</span>
+                )}
+                {state === 'done' && layer.configured && layer.completed === false && (
+                  <span className="track-scan-layer-note">{t('trackUploadPanel.checkUnavailableLabel', 'Check unavailable')}</span>
                 )}
                 {state === 'done' && layer.configured && flaggedHere && (
                   <span className="track-scan-layer-note track-scan-layer-note-flag">{layer.reasoning}</span>

@@ -17,6 +17,7 @@ describe('runAcousticFingerprintScan (ACRCloud layer 1)', () => {
     mockIdentify.mockResolvedValue({ status: 'not-configured' });
     const r = await runAcousticFingerprintScan(bytes);
     expect(r.configured).toBe(false);
+    expect(r.completed).toBe(false);
     expect(r.cleared).toBe(true); // does not block — but the pipeline ignores unconfigured layers
     expect(r.reasoning).toMatch(/not configured/i);
   });
@@ -25,6 +26,7 @@ describe('runAcousticFingerprintScan (ACRCloud layer 1)', () => {
     mockIdentify.mockResolvedValue({ status: 'no-match' });
     const r = await runAcousticFingerprintScan(bytes);
     expect(r.configured).toBe(true);
+    expect(r.completed).toBe(true);
     expect(r.cleared).toBe(true);
     expect(r.requiresManualReview).toBe(false);
   });
@@ -33,6 +35,7 @@ describe('runAcousticFingerprintScan (ACRCloud layer 1)', () => {
     mockIdentify.mockResolvedValue({ status: 'match', matchedSource: 'Daft Punk — One More Time', score: 92 });
     const r = await runAcousticFingerprintScan(bytes);
     expect(r.configured).toBe(true);
+    expect(r.completed).toBe(true);
     // configured + !cleared → the pipeline flags the upload (auto_flag_copyright)
     expect(r.cleared).toBe(false);
     expect(r.requiresManualReview).toBe(false);
@@ -45,6 +48,7 @@ describe('runAcousticFingerprintScan (ACRCloud layer 1)', () => {
     mockIdentify.mockResolvedValue({ status: 'error', detail: 'ACRCloud HTTP 503' });
     const r = await runAcousticFingerprintScan(bytes);
     expect(r.configured).toBe(true);
+    expect(r.completed).toBe(false);
     expect(r.cleared).toBe(true); // fail-open: a broken scan must not block uploads
     expect(r.requiresManualReview).toBe(false);
     expect(r.reasoning).toMatch(/could not complete/i);
@@ -56,6 +60,7 @@ describe('runMelodicFeatureMatch (layer 2)', () => {
   it('stays honestly unconfigured (ACRCloud identify covers layer 1, not melodic cover detection)', async () => {
     const r = await runMelodicFeatureMatch(bytes);
     expect(r.configured).toBe(false);
+    expect(r.completed).toBe(false);
     expect(r.cleared).toBe(true);
   });
 });

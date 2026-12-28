@@ -107,7 +107,7 @@ export default async function ArtistDashboardPage({ params }: { params: Promise<
           <h1 className="ad-title">{profile.name}</h1>
         </div>
         <div className="ad-header-actions">
-          <Link className="ad-btn ad-btn-solid" href="/app/me/events/new">{t('artistsSlugDashboardPage.createEvent', '+ Create Event')}</Link>
+          <Link className="ad-btn ad-btn-solid" href={`/app/me/events/new?artist=${encodeURIComponent(profile.id)}`}>{t('artistsSlugDashboardPage.createEvent', '+ Create Event')}</Link>
         </div>
       </div>
 
@@ -194,9 +194,9 @@ export default async function ArtistDashboardPage({ params }: { params: Promise<
         <div>
           <div className="ad-section-head"><span className="ad-eyebrow-sm">{t('artistsSlugDashboardPage.quickActions', 'Quick Actions')}</span></div>
           <div className="ad-actions-list">
-            <Link className="ad-btn ad-btn-outline ad-btn-full" href="/app/me/profiles">{t('artistsSlugDashboardPage.uploadTrack', 'Upload a track')}</Link>
+            <Link className="ad-btn ad-btn-outline ad-btn-full" href={`/app/me/profiles?profile=${encodeURIComponent(profile.id)}&workspace=media`}>{t('artistsSlugDashboardPage.uploadTrack', 'Upload a track')}</Link>
             <Link className="ad-btn ad-btn-outline ad-btn-full" href={`/app/me/artists/${profile.slug}/analytics`}>{t('artistsSlugDashboardPage.viewAnalytics', 'View analytics')}</Link>
-            <Link className="ad-btn ad-btn-outline ad-btn-full" href="/app/me/profiles">{t('artistsSlugDashboardPage.editMyPage', 'Edit my page')}</Link>
+            <Link className="ad-btn ad-btn-outline ad-btn-full" href={`/app/me/profiles?profile=${encodeURIComponent(profile.id)}&workspace=dashboard`}>{t('artistsSlugDashboardPage.editMyPage', 'Edit my page')}</Link>
             {/* Fan mail: one email to every follower who asked to hear from
                 this act, capped at once a week by `Profile.fanMailLastSentAt`.
                 The route has always required the session to OWN the profile,
