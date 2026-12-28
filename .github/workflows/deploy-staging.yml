@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   package:
-    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/codex/staging-credential-diagnostics'
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/codex/staging-hyperdrive-setup'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -54,7 +54,7 @@ jobs:
           retention-days: 1
 
   migration-rehearsal:
-    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/codex/staging-credential-diagnostics'
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/codex/staging-hyperdrive-setup'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
@@ -146,14 +146,14 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.STAGING_CLOUDFLARE_ACCOUNT_ID }}
         run: npx --no-install wrangler deploy --config wrangler.staging.toml --autoconfig=false
 
-  staging-credential-diagnostics:
+  staging-hyperdrive-setup:
     # This isolated branch is manually dispatched only. No Checkout, packages,
     # migrations, production credentials, or application code deployment.
-    # Manual dispatch of this exact branch synchronizes only the existing staging Worker after successful validation.
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/staging-credential-diagnostics'
+    # Manual dispatch of this exact branch creates only an isolated staging Hyperdrive after validation.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/staging-hyperdrive-setup'
     runs-on: ubuntu-latest
     environment: Staging - ihype
-    timeout-minutes: 5
+    timeout-minutes: 7
     concurrency: ihype-staging-deployment
     steps:
       - name: Check only connection settings (no secret values in logs)
@@ -199,41 +199,73 @@ jobs:
           if (result.status !== 0) process.exit(1);
           JS
 
-      - name: Sync verified database URL to ihype-staging only
+      - name: Create or identify the isolated iHYPE staging Hyperdrive
         env:
           DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_HYPERDRIVE_API_TOKEN || secrets.STAGING_CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.STAGING_CLOUDFLARE_ACCOUNT_ID }}
         run: |
           node --input-type=module <<'JS'
-          // The preceding step authenticates the identical environment secret to the
-          // exact approved staging tenant over TLS. No values are printed.
           const { DATABASE_URL, CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID } = process.env;
+          const name = 'ihype-staging-hyperdrive';
+          const ref = 'rayldncrvaqvzygsdnjr';
+          const host = 'db.' + ref + '.supabase.co';
+          const fail = message => { console.error('FAIL: ' + message); process.exit(1); };
           if (CLOUDFLARE_ACCOUNT_ID !== '5ba946e155246b7681971bcfb9ba6177'
               || !CLOUDFLARE_API_TOKEN || !DATABASE_URL) {
-            console.error('FAIL: staging deployment credentials unavailable or account mismatch.');
-            process.exit(1);
+            fail('Staging provider credentials unavailable or account mismatch.');
           }
+          let source, password;
+          try { source = new URL(DATABASE_URL); password = decodeURIComponent(source.password); }
+          catch { fail('Invalid staging connection settings.'); }
+          const direct = source.hostname === host && source.username === 'postgres';
+          const pooled = /^aws-\d+-us-east-1\.pooler\.supabase\.com$/.test(source.hostname)
+            && source.username === 'postgres.' + ref;
+          if ((!direct && !pooled) || !['postgres:', 'postgresql:'].includes(source.protocol)
+              || (source.port && source.port !== '5432') || source.pathname !== '/postgres'
+              || !password || source.searchParams.get('sslmode') !== 'require'
+              || ![...source.searchParams].every(([k,v]) => (k==='sslmode' && v==='require') || (k==='schema' && v==='public'))
+              || source.hash) fail('Staging origin guard failed.');
           const endpoint = 'https://api.cloudflare.com/client/v4/accounts/'
-            + CLOUDFLARE_ACCOUNT_ID + '/workers/scripts/ihype-staging/secrets';
-          try {
-            const response = await fetch(endpoint, {
-              method: 'PUT',
-              redirect: 'error',
-              headers: { Authorization: 'Bearer ' + CLOUDFLARE_API_TOKEN,
-                'Content-Type': 'application/json' },
-              body: JSON.stringify({ name: 'DATABASE_URL', text: DATABASE_URL, type: 'secret_text' }),
-              signal: AbortSignal.timeout(30000),
-            });
-            const result = await response.json();
-            if (!response.ok || result.success !== true || result.result?.name !== 'DATABASE_URL'
-              || result.result?.type !== 'secret_text') {
-              console.error('FAIL: Cloudflare did not confirm the staging secret update (HTTP ' + response.status + ').');
-              process.exit(1);
+            + CLOUDFLARE_ACCOUNT_ID + '/hyperdrive/configs';
+          const headers = { Authorization: 'Bearer ' + CLOUDFLARE_API_TOKEN, 'Content-Type':'application/json' };
+          const matches = c => c?.name === name && /^[a-f0-9]{32}$/i.test(c?.id ?? '')
+            && c.origin?.host === host && c.origin?.user === 'postgres'
+            && Number(c.origin?.port) === 5432 && c.origin?.database === 'postgres'
+            && c.caching?.disabled === true && Number(c.origin_connection_limit) === 5
+            && (!c.mtls?.sslmode || c.mtls.sslmode === 'require');
+          async function api(url, method, body) {
+            let response, data;
+            try {
+              response = await fetch(url, { method, headers, redirect: 'error',
+                ...(body === undefined ? {} : {body: JSON.stringify(body)}), signal: AbortSignal.timeout(30000) });
+              data = await response.json();
+            } catch { fail('Provider request outcome unverified; inspect dashboard before retrying.'); }
+            if (!response.ok || data.success !== true) {
+              fail('Hyperdrive ' + method + ' was not confirmed (HTTP ' + response.status + ').');
             }
-            console.log('PASS: Cloudflare confirmed the exact staging Worker database secret update.');
-          } catch {
-            console.error('UNVERIFIED: Cloudflare secret update could not be confirmed.');
-            process.exit(1);
+            return data;
+          }
+          // List first so retries never create duplicates or modify another resource.
+          const listed = await api(endpoint + '?page=1&per_page=100','GET');
+          if (!Array.isArray(listed.result)
+              || (listed.result_info?.total_count ?? listed.result.length) > listed.result.length) {
+            fail('Cannot verify complete existing configuration list.');
+          }
+          const existing = listed.result.filter(c => c.name === name);
+          if (existing.length > 1) fail('Duplicate staging configuration names. Stop.');
+          if (existing.length === 1) {
+            if (!matches(existing[0])) fail('Existing name does not match staging origin/settings. Stop.');
+            console.log('PASS: verified existing isolated staging Hyperdrive ID: ' + existing[0].id);
+          } else {
+            // A Supabase session-pooler credential uses the same project password
+            // as its direct postgres user. Hyperdrive establishes its own pool.
+            // Provider validates the direct connection at creation.
+            const created = await api(endpoint,'POST',{
+              name, origin:{host, port:5432, database:'postgres', scheme:'postgres', user:'postgres', password},
+              caching:{disabled:true}, mtls:{sslmode:'require'}, origin_connection_limit:5,
+            });
+            if (!matches(created.result)) fail('Creation response does not verify staging configuration. Inspect dashboard.');
+            console.log('PASS: created isolated staging Hyperdrive ID: ' + created.result.id);
           }
           JS
