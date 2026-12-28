@@ -48,7 +48,7 @@ export async function POST(request: NextRequest) {
             id: 'community-ballot:' + ballot.id + ':' + id,
             userId: id, type: 'COMMUNITY_VOTE',
             body: 'A quarterly community ballot includes a summary of your suggestion.',
-            link: '/feedback',
+            link: '/app/me/info/community',
           })),
           skipDuplicates: true,
         });

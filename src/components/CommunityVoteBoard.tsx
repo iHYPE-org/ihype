@@ -61,6 +61,11 @@ export function CommunityVoteBoard() {
   const [canSuggest, setCanSuggest] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [pendingVote, setPendingVote] = useState<string | null>(null);
+  const [activePage, setActivePage] = useState(1);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [hasMoreActive, setHasMoreActive] = useState(false);
+  const [hasMoreHistory, setHasMoreHistory] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   useEffect(() => {
     fetch('/api/feedback')
@@ -70,6 +75,8 @@ export function CommunityVoteBoard() {
       })
       .then((d) => {
         setRequests(d.requests ?? []);
+        setHasMoreActive(Boolean(d.hasMoreActive));
+        setHasMoreHistory(Boolean(d.hasMoreHistory));
         setEligible(Boolean(d.eligible));
         setCanSuggest(Boolean(d.canSuggest));
         setLoadFailed(false);
@@ -77,6 +84,29 @@ export function CommunityVoteBoard() {
       .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false));
   }, []);
+
+  async function more(kind: 'active' | 'history') {
+    setLoadingMore(true);
+    setMessage('');
+    try {
+      const next = (kind === 'active' ? activePage : historyPage) + 1;
+      const res = await fetch('/api/feedback?' + (kind === 'active' ? 'activePage=' : 'historyPage=') + next);
+      if (!res.ok) throw new Error('feedback');
+      const data = await res.json();
+      const entries: FeatureRequest[] = (data.requests ?? []).filter((row: FeatureRequest) => row.votingOpen === (kind === 'active'));
+      setRequests(prev => {
+        const unique = new Map([...prev, ...entries].map(row => [row.id, row]));
+        return [...unique.values()].sort((a, b) => Number(b.votingOpen) - Number(a.votingOpen));
+      });
+      if (kind === 'active') {
+        setActivePage(next); setHasMoreActive(Boolean(data.hasMoreActive));
+      } else {
+        setHistoryPage(next); setHasMoreHistory(Boolean(data.hasMoreHistory));
+      }
+    } catch {
+      setMessage(t('communityVoteBoard.unavailable', 'The board could not be loaded just now. Refresh to try again.'));
+    } finally { setLoadingMore(false); }
+  }
 
   async function vote(id: string) {
     setMessage('');
@@ -93,7 +123,7 @@ export function CommunityVoteBoard() {
           r.id === id
             ? { ...r, votes: data.votes, hasVoted: true, quorumMet: data.quorumMet }
             : r
-        )).sort((a, b) => b.votes - a.votes));
+        )));
       } else {
         const data = await res.json().catch(() => ({}));
         setMessage(data.error ?? t('communityVoteBoard.voteError', 'Could not register that vote.'));
@@ -176,6 +206,7 @@ export function CommunityVoteBoard() {
         <p style={{ fontSize: '0.9375rem', color: 'var(--ink-a65)' }}>{t('communityVoteBoard.emptyState', 'No reviewed ballot proposals yet. Send an idea for a future quarterly vote.')}</p>
       ) : (
         <div>
+          {hasMoreActive && <button className="ihype-btn-ghost" type="button" disabled={loadingMore} onClick={() => more('active')}>{t('communityVoteBoard.moreBallots', 'More current ballot options')}</button>}
           {requests.map((fr) => (
             <div key={fr.id} style={rowStyle}>
               <button
@@ -223,6 +254,7 @@ export function CommunityVoteBoard() {
               )}
             </div>
           ))}
+          {hasMoreHistory && <button className="ihype-btn-ghost" type="button" disabled={loadingMore} onClick={() => more('history')}>{t('communityVoteBoard.moreHistory', 'Older proposals')}</button>}
         </div>
       )}
     </div>

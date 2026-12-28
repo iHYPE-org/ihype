@@ -25,26 +25,60 @@ async function getMember(userId: string | undefined) {
   });
 }
 
-export async function GET() {
+const BALLOT_PAGE_SIZE = 50;
+const HISTORY_PAGE_SIZE = 20;
+
+function pageNumber(value: string | null) {
+  const number = Number(value);
+  return Number.isSafeInteger(number) && number > 0 ? Math.min(number, 10000) : 1;
+}
+
+export async function GET(request: NextRequest) {
   const session = await auth();
   const member = await getMember(session?.user?.id);
   const fan = member?.role === 'FAN' ? member : null;
-  const requests = await db.featureRequest.findMany({
-    where: { status: { in: ['open', 'planned', 'in_progress', 'shipped'] } },
-    orderBy: [{ votes: 'desc' }, { createdAt: 'desc' }],
-    take: 50,
-    include: {
-      featureVotes: {
-        where: { userId: fan?.id ?? '__anonymous__' },
-        select: { id: true },
-        take: 1,
-      },
+  const now = new Date();
+  const votingWindow = {
+    status: 'open',
+    votingOpensAt: { lte: now },
+    OR: [{ votingClosesAt: null }, { votingClosesAt: { gt: now } }],
+  };
+  const history = {
+    status: { in: ['open', 'planned', 'in_progress', 'shipped'] },
+    NOT: votingWindow,
+  };
+  const includeVotes = {
+    featureVotes: {
+      where: { userId: fan?.id ?? '__anonymous__' },
+      select: { id: true },
+      take: 1,
     },
-  });
-  const now = Date.now();
+  } as const;
+  const activePage = pageNumber(request.nextUrl.searchParams.get('activePage'));
+  const historyPage = pageNumber(request.nextUrl.searchParams.get('historyPage'));
+  const [activeRequests, historyRequests] = await Promise.all([
+    db.featureRequest.findMany({
+      where: votingWindow,
+      orderBy: [{ votingOpensAt: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
+      skip: (activePage - 1) * BALLOT_PAGE_SIZE, take: BALLOT_PAGE_SIZE + 1,
+      include: includeVotes,
+    }),
+    db.featureRequest.findMany({
+      where: history,
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      skip: (historyPage - 1) * HISTORY_PAGE_SIZE, take: HISTORY_PAGE_SIZE + 1,
+      include: includeVotes,
+    }),
+  ]);
+  const requests = [
+    ...activeRequests.slice(0, BALLOT_PAGE_SIZE),
+    ...historyRequests.slice(0, HISTORY_PAGE_SIZE),
+  ];
   return NextResponse.json({
     eligible: Boolean(fan),
     canSuggest: Boolean(member),
+    hasMoreActive: activeRequests.length > BALLOT_PAGE_SIZE,
+    hasMoreHistory: historyRequests.length > HISTORY_PAGE_SIZE,
     requests: requests.map((request) => ({
       id: request.id,
       title: request.title,
@@ -62,8 +96,8 @@ export async function GET() {
       hasVoted: fan ? request.featureVotes.length > 0 : false,
       votingOpen:
         request.status === 'open'
-        && request.votingOpensAt.getTime() <= now
-        && (!request.votingClosesAt || request.votingClosesAt.getTime() > now),
+        && request.votingOpensAt.getTime() <= now.getTime()
+        && (!request.votingClosesAt || request.votingClosesAt.getTime() > now.getTime()),
     })),
   });
 }
@@ -133,7 +167,7 @@ export async function POST(request: NextRequest) {
             const id = `community-quorum:${proposal.id}`;
             await tx.notification.upsert({
               where: { id },
-              create: { id, userId: author.id, type: 'COMMUNITY_VOTE', body: `Your proposal “${proposal.title}” reached its voting quorum.`, link: '/feedback' },
+              create: { id, userId: author.id, type: 'COMMUNITY_VOTE', body: `Your proposal “${proposal.title}” reached its voting quorum.`, link: '/app/me/info/community' },
               update: {},
             });
           }

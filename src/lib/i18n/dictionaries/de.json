@@ -3159,5 +3159,11 @@
   "quarterlyReview.published": "Geprüfte Quartalsoption veröffentlicht.",
   "quarterlyReview.summaryBody": "Geprüfte öffentliche Zusammenfassung",
   "quarterlyReview.summaryTitle": "Geprüfter Abstimmungstitel",
-  "quarterlyReview.title": "Vierteljährliche Vorschlagsprüfung"
+  "quarterlyReview.title": "Vierteljährliche Vorschlagsprüfung",
+  "communityVoteBoard.moreBallots": "Weitere aktuelle Abstimmungsoptionen",
+  "communityVoteBoard.moreHistory": "Ältere Vorschläge",
+  "quarterlyReview.pendingCount": "Private Vorschläge zur Prüfung: {count}",
+  "quarterlyReview.publicCount": "Geprüfte Vorschläge und Entscheidungen: {count}",
+  "quarterlyReview.previousPage": "Vorherige Seite",
+  "quarterlyReview.nextPage": "Nächste Seite"
 }

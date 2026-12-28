@@ -761,5 +761,11 @@
   "quarterlyReview.published": "Reviewed quarterly ballot option published.",
   "quarterlyReview.summaryBody": "Reviewed public summary",
   "quarterlyReview.summaryTitle": "Reviewed ballot title",
-  "quarterlyReview.title": "Quarterly suggestion review"
+  "quarterlyReview.title": "Quarterly suggestion review",
+  "communityVoteBoard.moreBallots": "More current ballot options",
+  "communityVoteBoard.moreHistory": "Older proposals",
+  "quarterlyReview.pendingCount": "Private suggestions awaiting review: {count}",
+  "quarterlyReview.publicCount": "Reviewed proposals and decisions: {count}",
+  "quarterlyReview.previousPage": "Previous page",
+  "quarterlyReview.nextPage": "Next page"
 }

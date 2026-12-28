@@ -3159,5 +3159,11 @@
   "quarterlyReview.published": "검토된 분기별 투표 안건을 게시했습니다.",
   "quarterlyReview.summaryBody": "검토된 공개 요약",
   "quarterlyReview.summaryTitle": "검토된 투표 제목",
-  "quarterlyReview.title": "분기별 제안 검토"
+  "quarterlyReview.title": "분기별 제안 검토",
+  "communityVoteBoard.moreBallots": "현재 투표 안건 더 보기",
+  "communityVoteBoard.moreHistory": "이전 제안",
+  "quarterlyReview.pendingCount": "검토 대기 중인 비공개 제안: {count}",
+  "quarterlyReview.publicCount": "검토된 제안 및 결정: {count}",
+  "quarterlyReview.previousPage": "이전 페이지",
+  "quarterlyReview.nextPage": "다음 페이지"
 }

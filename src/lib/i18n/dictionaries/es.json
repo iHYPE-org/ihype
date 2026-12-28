@@ -3159,5 +3159,11 @@
   "quarterlyReview.published": "Opción trimestral revisada publicada.",
   "quarterlyReview.summaryBody": "Resumen público revisado",
   "quarterlyReview.summaryTitle": "Título revisado de votación",
-  "quarterlyReview.title": "Revisión trimestral de sugerencias"
+  "quarterlyReview.title": "Revisión trimestral de sugerencias",
+  "communityVoteBoard.moreBallots": "Más opciones de votación actuales",
+  "communityVoteBoard.moreHistory": "Propuestas anteriores",
+  "quarterlyReview.pendingCount": "Sugerencias privadas pendientes de revisión: {count}",
+  "quarterlyReview.publicCount": "Propuestas y decisiones revisadas: {count}",
+  "quarterlyReview.previousPage": "Página anterior",
+  "quarterlyReview.nextPage": "Página siguiente"
 }

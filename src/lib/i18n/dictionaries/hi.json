@@ -3159,5 +3159,11 @@
   "quarterlyReview.published": "समीक्षित तिमाही मतदान विकल्प प्रकाशित हुआ।",
   "quarterlyReview.summaryBody": "समीक्षित सार्वजनिक सारांश",
   "quarterlyReview.summaryTitle": "समीक्षित मतदान शीर्षक",
-  "quarterlyReview.title": "तिमाही सुझाव समीक्षा"
+  "quarterlyReview.title": "तिमाही सुझाव समीक्षा",
+  "communityVoteBoard.moreBallots": "और वर्तमान मतदान विकल्प",
+  "communityVoteBoard.moreHistory": "पुराने प्रस्ताव",
+  "quarterlyReview.pendingCount": "समीक्षा की प्रतीक्षा में निजी सुझाव: {count}",
+  "quarterlyReview.publicCount": "समीक्षित प्रस्ताव और निर्णय: {count}",
+  "quarterlyReview.previousPage": "पिछला पृष्ठ",
+  "quarterlyReview.nextPage": "अगला पृष्ठ"
 }

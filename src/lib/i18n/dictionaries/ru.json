@@ -3159,5 +3159,11 @@
   "quarterlyReview.published": "Проверенный вариант квартального голосования опубликован.",
   "quarterlyReview.summaryBody": "Проверенная публичная сводка",
   "quarterlyReview.summaryTitle": "Проверенный заголовок для голосования",
-  "quarterlyReview.title": "Ежеквартальный обзор предложений"
+  "quarterlyReview.title": "Ежеквартальный обзор предложений",
+  "communityVoteBoard.moreBallots": "Еще варианты текущего голосования",
+  "communityVoteBoard.moreHistory": "Предыдущие предложения",
+  "quarterlyReview.pendingCount": "Приватные предложения на рассмотрении: {count}",
+  "quarterlyReview.publicCount": "Проверенные предложения и решения: {count}",
+  "quarterlyReview.previousPage": "Предыдущая страница",
+  "quarterlyReview.nextPage": "Следующая страница"
 }

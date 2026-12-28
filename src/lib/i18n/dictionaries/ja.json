@@ -3158,5 +3158,11 @@
   "quarterlyReview.published": "確認済み四半期投票案を公開しました。",
   "quarterlyReview.summaryBody": "確認済み公開要約",
   "quarterlyReview.summaryTitle": "確認済み投票タイトル",
-  "quarterlyReview.title": "四半期提案の確認"
+  "quarterlyReview.title": "四半期提案の確認",
+  "communityVoteBoard.moreBallots": "現在の投票案をもっと見る",
+  "communityVoteBoard.moreHistory": "過去の提案",
+  "quarterlyReview.pendingCount": "確認待ちの非公開提案: {count}",
+  "quarterlyReview.publicCount": "確認済み提案と決定: {count}",
+  "quarterlyReview.previousPage": "前のページ",
+  "quarterlyReview.nextPage": "次のページ"
 }

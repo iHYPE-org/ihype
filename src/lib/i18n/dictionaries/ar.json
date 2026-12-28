@@ -3159,5 +3159,11 @@
   "quarterlyReview.published": "نُشر خيار التصويت ربع السنوي المراجع.",
   "quarterlyReview.summaryBody": "الملخص العام المراجع",
   "quarterlyReview.summaryTitle": "عنوان التصويت المراجع",
-  "quarterlyReview.title": "مراجعة الاقتراحات ربع السنوية"
+  "quarterlyReview.title": "مراجعة الاقتراحات ربع السنوية",
+  "communityVoteBoard.moreBallots": "مزيد من خيارات التصويت الحالية",
+  "communityVoteBoard.moreHistory": "المقترحات الأقدم",
+  "quarterlyReview.pendingCount": "اقتراحات خاصة تنتظر المراجعة: {count}",
+  "quarterlyReview.publicCount": "مقترحات وقرارات مراجعة: {count}",
+  "quarterlyReview.previousPage": "الصفحة السابقة",
+  "quarterlyReview.nextPage": "الصفحة التالية"
 }

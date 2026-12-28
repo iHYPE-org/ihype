@@ -3159,5 +3159,11 @@
   "quarterlyReview.published": "Opzione trimestrale esaminata pubblicata.",
   "quarterlyReview.summaryBody": "Riepilogo pubblico esaminato",
   "quarterlyReview.summaryTitle": "Titolo di voto esaminato",
-  "quarterlyReview.title": "Revisione trimestrale dei suggerimenti"
+  "quarterlyReview.title": "Revisione trimestrale dei suggerimenti",
+  "communityVoteBoard.moreBallots": "Altre opzioni di voto attuali",
+  "communityVoteBoard.moreHistory": "Proposte precedenti",
+  "quarterlyReview.pendingCount": "Suggerimenti privati da esaminare: {count}",
+  "quarterlyReview.publicCount": "Proposte e decisioni esaminate: {count}",
+  "quarterlyReview.previousPage": "Pagina precedente",
+  "quarterlyReview.nextPage": "Pagina successiva"
 }

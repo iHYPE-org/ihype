@@ -25,7 +25,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       await tx.$executeRaw`
         INSERT INTO "Notification" ("id", "userId", "type", "body", "read", "link", "createdAt")
         SELECT 'community-status:' || ${id} || ':' || ${status} || ':' || u.id,
-               u.id, 'COMMUNITY_VOTE', ${body}, false, '/feedback', NOW()
+               u.id, 'COMMUNITY_VOTE', ${body}, false, '/app/me/info/community', NOW()
         FROM "User" u
         JOIN (
           SELECT "userId" FROM "FeatureVote" WHERE "featureRequestId" = ${id}

@@ -16,6 +16,7 @@ test('private recommendations are moderated into quarterly options without expos
   const stamp = Date.now().toString();
   const title = 'Private suggestion ' + stamp;
   const publicTitle = 'Reviewed music theme ' + stamp;
+  const legacyPrefix = 'Quarterly history fixture ' + stamp;
   let rawId: string | undefined;
   let ballotId: string | undefined;
   let deviceId: string | undefined;
@@ -24,7 +25,8 @@ test('private recommendations are moderated into quarterly options without expos
     await fan.addInitScript(() => localStorage.setItem('ihype_cookie_consent', 'accepted'));
     await outsider.addInitScript(() => localStorage.setItem('ihype_cookie_consent', 'accepted'));
     const page = await fan.newPage();
-    await page.goto('/app/me/info/community');
+    await page.goto('/feedback');
+    await expect(page).toHaveURL(/\/app\/me\/info\/community$/);
     await expect(page.getByText(/aggregated into shared themes for a quarterly community vote/i).first()).toBeVisible();
     await page.getByRole('textbox', { name: 'Short title for your idea' }).fill(title);
     await page.getByRole('textbox', { name: "Describe what you'd want built." }).fill('Synthetic private details, not for public display.');
@@ -50,6 +52,10 @@ test('private recommendations are moderated into quarterly options without expos
       { name: getDeviceCookieName(), value: signDeviceCookieValue(device), domain, path: '/', secure },
     ]);
     expect((await admin.request.post('/api/admin/feedback/aggregate', { data })).status()).toBe(409);
+    await prisma.featureRequest.createMany({ data: Array.from({ length: 55 }, (_, index) => ({
+      title: legacyPrefix + ' ' + index, description: 'Synthetic reviewed history.',
+      status: 'shipped', votes: 99999, createdAt: new Date('2025-01-01T00:00:00Z'),
+    })) });
     await prisma.featureRequest.update({ where: { id: raw.id }, data: { createdAt: new Date(communityQuarter(new Date()).start.getTime() - 1000) } });
     const published = await admin.request.post('/api/admin/feedback/aggregate', { data });
     expect(published.status(), await published.text()).toBe(201);
@@ -58,13 +64,23 @@ test('private recommendations are moderated into quarterly options without expos
     expect((await prisma.featureRequest.findUniqueOrThrow({ where: { id: raw.id } })).status).toBe('aggregated');
     const ballot = await prisma.featureRequest.findUniqueOrThrow({ where: { id: ballotId } });
     expect(ballot.votingClosesAt?.toISOString()).toBe(communityQuarter(new Date()).end.toISOString());
-    const board = await (await outsider.request.get('/api/feedback')).text();
-    expect(board).toContain(publicTitle);
-    expect(board).not.toContain(title);
+    const board = await (await outsider.request.get('/api/feedback')).json();
+    const old = board.requests.filter((row: { title: string }) => row.title.startsWith(legacyPrefix));
+    expect(old.length).toBeLessThanOrEqual(20);
+    expect(board.hasMoreHistory).toBe(true);
+    const optionIndex = board.requests.findIndex((row: { id: string }) => row.id === ballot.id);
+    expect(optionIndex).toBeGreaterThanOrEqual(0);
+    expect(board.requests[optionIndex].votingOpen).toBe(true);
+    expect(optionIndex).toBeLessThan(board.requests.findIndex((row: { votingOpen: boolean }) => !row.votingOpen));
+    expect(JSON.stringify(board)).not.toContain(title);
+    const audit = await prisma.auditLog.findFirstOrThrow({ where: { entityId: ballot.id, action: 'community_suggestions_aggregated' } });
+    expect(audit.metadata).toMatchObject({ sourceIds: [raw.id] });
     expect((await admin.request.post('/api/admin/feedback/aggregate', { data })).status()).toBe(409);
     expect((await fan.request.post('/api/feedback', { data: { action: 'vote', id: ballot.id } })).status()).toBe(200);
     expect((await fan.request.post('/api/feedback', { data: { action: 'vote', id: ballot.id } })).status()).toBe(409);
-    expect(await prisma.notification.count({ where: { userId: author.user.id, id: 'community-ballot:' + ballot.id + ':' + author.user.id } })).toBe(1);
+    const notice = await prisma.notification.findUniqueOrThrow({ where: { id: 'community-ballot:' + ballot.id + ':' + author.user.id } });
+    expect(notice.userId).toBe(author.user.id);
+    expect(notice.link).toBe('/app/me/info/community');
   } finally {
     if (ballotId) {
       await prisma.notification.deleteMany({ where: { id: { startsWith: 'community-ballot:' + ballotId + ':' } } });
@@ -72,6 +88,7 @@ test('private recommendations are moderated into quarterly options without expos
       await prisma.featureRequest.deleteMany({ where: { id: ballotId } });
     }
     if (rawId) await prisma.featureRequest.deleteMany({ where: { id: rawId } });
+    await prisma.featureRequest.deleteMany({ where: { title: { startsWith: legacyPrefix } } });
     if (deviceId) await prisma.adminDevice.deleteMany({ where: { id: deviceId } });
     await fan.close(); await admin.close(); await outsider.close(); await prisma.$disconnect();
   }

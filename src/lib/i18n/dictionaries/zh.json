@@ -3157,5 +3157,11 @@
   "quarterlyReview.published": "审核后的季度投票选项已发布。",
   "quarterlyReview.summaryBody": "审核后的公开摘要",
   "quarterlyReview.summaryTitle": "审核后的投票标题",
-  "quarterlyReview.title": "季度建议审核"
+  "quarterlyReview.title": "季度建议审核",
+  "communityVoteBoard.moreBallots": "更多当前投票选项",
+  "communityVoteBoard.moreHistory": "较早的提案",
+  "quarterlyReview.pendingCount": "待审核的私下建议：{count}",
+  "quarterlyReview.publicCount": "审核后的提案和决定：{count}",
+  "quarterlyReview.previousPage": "上一页",
+  "quarterlyReview.nextPage": "下一页"
 }
