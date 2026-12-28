@@ -26,13 +26,19 @@ test('legacy R2 audio is revocable and saved media uses current catalog identity
     fanId = fan.user.id;
     const profileId = owner.profiles[0].id;
     const genre = `PrivacyQA-${stamp}`;
-    await prisma.profile.update({ where: { id: profileId }, data: { discoverable: true, genres: [genre] } });
+    await prisma.profile.update({ where: { id: profileId }, data: { discoverable: true, genres: [genre, 'Electronic'] } });
     const seedCards = async (context: typeof fanContext) => {
       const response = await context.request.get('/api/discover/seeds?genres=' + encodeURIComponent(genre));
       expect(response.status()).toBe(200);
       const body = await response.json() as { seeds: { hexId: string; url: string }[] };
       expect(JSON.stringify(body)).not.toContain('ihype.test');
       return body.seeds;
+    };
+    const radioTracks = async (context: typeof fanContext) => {
+      const response = await context.request.get('/api/stations/electronic/tracks?limit=50');
+      expect(response.status()).toBe(200);
+      const body = await response.json() as { tracks: { hexId?: string }[] };
+      return body.tracks.map(row => row.hexId);
     };
     const upload = await ownerContext.request.post('/api/artist-media', { multipart: {
       profileId, title: 'Scratch Audio Privacy', publishAt: new Date(Date.now() + 86400000).toISOString(),
@@ -53,6 +59,7 @@ test('legacy R2 audio is revocable and saved media uses current catalog identity
     expect((await ownerContext.request.get(raw, range)).status()).toBe(206);
     expect((await ownerContext.request.get(proxy, range)).status()).toBe(206);
     expect(await seedCards(fanContext)).toEqual([]);
+    expect(await radioTracks(fanContext)).not.toContain(asset.hexId);
 
     // Scratch-only release decision; no live corpus, customer or external
     // media is accessed. Reuse the very same URL after each state change.
@@ -66,6 +73,7 @@ test('legacy R2 audio is revocable and saved media uses current catalog identity
     expect(head.headers()['cache-control']).toContain('no-store');
     expect((await fanContext.request.get(proxy, range)).status()).toBe(206);
     expect(await seedCards(fanContext)).toEqual([expect.objectContaining({ hexId: asset.hexId, url: proxy })]);
+    expect(await radioTracks(fanContext)).toContain(asset.hexId);
 
     // A metadata-only row cannot become a playable Discover card.
     await prisma.artistMediaAsset.update({ where: { id: asset.id }, data: { storageUrl: '', fileDataBase64: null } });
@@ -114,10 +122,13 @@ test('legacy R2 audio is revocable and saved media uses current catalog identity
     await prisma.profile.update({ where: { id: profileId }, data: { verificationStatus: 'PENDING' } });
     expect(await seedCards(fanContext)).toEqual([]);
     expect(await seedCards(ownerContext)).toEqual([]); // Owner preview is not a public recommendation.
+    expect(await radioTracks(fanContext)).not.toContain(asset.hexId);
+    expect(await radioTracks(ownerContext)).not.toContain(asset.hexId);
     expect((await request.get(raw, range)).status()).toBe(404);
     expect((await fanContext.request.get(proxy, range)).status()).toBe(404);
     await prisma.profile.update({ where: { id: profileId }, data: { verificationStatus: 'VERIFIED', discoverable: false } });
     expect(await seedCards(fanContext)).toEqual([]);
+    expect(await radioTracks(fanContext)).not.toContain(asset.hexId);
     expect((await request.get(raw, range)).status()).toBe(404);
     expect((await ownerContext.request.get(proxy, range)).status()).toBe(206);
     await prisma.profile.update({ where: { id: profileId }, data: { discoverable: true } });

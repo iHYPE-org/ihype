@@ -19,7 +19,7 @@
  * every station on the platform while looking like it complied.
  *
  * So eligibility here is the codebase's existing radio rule — published,
- * released, and by a discoverable profile — which is already opt-out-shaped and
+ * released, and by a verified, discoverable artist — which is already opt-out-shaped and
  * is what `/api/radio` has always used. Landing §2's actual field is a
  * migration plus a product decision about which consent applies; it is called
  * out in DESIGN_SYNC row 267 rather than guessed at here.
@@ -29,7 +29,7 @@
  */
 
 import type { Prisma } from '@prisma/client';
-import { releasedMediaWhere } from '@/lib/media-release';
+import { publicPlayableMediaWhere } from '@/lib/public-media-access';
 
 export const STATION_KINDS = ['for_you', 'local', 'new', 'friends', 'genre'] as const;
 export type StationKind = (typeof STATION_KINDS)[number];
@@ -103,7 +103,7 @@ export type StationContext = {
  * Builds the Prisma `where` that resolves one station at request time.
  *
  * Every kind is ANDed with the eligibility rule, so no station can serve an
- * unpublished, unreleased, non-discoverable, or missing-audio row regardless
+ * unpublished, unreleased, unverified, non-discoverable, or missing-audio row regardless
  * of its own predicate. A kind with no signal to work from returns a clause that matches
  * nothing rather than silently falling back to "everything" — an empty For You
  * is honest, whereas For You quietly meaning New is not.
@@ -113,8 +113,7 @@ export function stationWhere(
   context: StationContext,
 ): Prisma.ArtistMediaAssetWhereInput {
   const eligible: Prisma.ArtistMediaAssetWhereInput = {
-    ...releasedMediaWhere(context.now),
-    profile: { discoverable: true },
+    ...publicPlayableMediaWhere(context.now),
     // The computed station API returns storageUrl directly as mediaUrl, and
     // toQueue drops null/empty URLs. Filter before both count and pagination
     // so an unavailable row cannot advertise a track or consume a music slot.

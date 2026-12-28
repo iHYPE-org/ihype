@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { STATIONS, findStation, stationWhere, type StationContext } from '@/lib/stations';
 import { toQueue } from '@/lib/mmm-play';
+import { publicPlayableMediaWhere } from '@/lib/public-media-access';
 
 const now = new Date('2026-12-24T12:00:00Z');
 const localProfileWhere = {
@@ -16,17 +17,17 @@ const context: StationContext = {
   wantedAtVenue: [{ profileId: 'both', venueName: 'Room' }, { profileId: 'wanted', venueName: 'Room' }],
 };
 const eligible = {
-  isPublished: true,
-  OR: [{ publishAt: null }, { publishAt: { lte: now } }],
-  profile: { discoverable: true },
+  ...publicPlayableMediaWhere(now),
   storageUrl: { not: null, notIn: [''] },
 };
 
 describe('computed station eligibility', () => {
   it.each(STATIONS.map((station) => [station.slug, station] as const))(
-    '%s requires released/discoverable and non-null, non-empty storage URL before counts and pagination',
+    '%s requires verified, released, discoverable audio with a storage URL before counts and pagination',
     (_slug, station) => {
       expect(stationWhere(station, context).AND).toEqual(expect.arrayContaining([eligible]));
+      expect(eligible.profile).toMatchObject({ is: { type: 'ARTIST', verificationStatus: 'VERIFIED', discoverable: true } });
+      expect(eligible.mimeType).toEqual({ startsWith: 'audio/' });
     },
   );
 
