@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkProviders } from './nightly-provider-check.mjs';
+import { checkProviders, providersAllReachable } from './nightly-provider-check.mjs';
 
 test('missing credentials do not call providers', async () => {
   const results = await checkProviders({}, () => { throw Error('unexpected request'); });
@@ -26,4 +26,13 @@ test('accepts live Stripe secret formats and rejects test keys', async () => {
   }
   const results = await checkProviders({ NIGHTLY_STRIPE_READ_KEY: 'sk_test_fixture' }, () => { throw Error('unexpected request'); });
   assert.equal(results[0].status, 'UNCONFIGURED');
+});
+
+test('strict nightly evidence does not pass on missing or failed provider checks', () => {
+  const good = Array.from({ length: 3 }, () => ({ status: 'REACHABLE' }));
+  assert.equal(providersAllReachable(good), true);
+  assert.equal(providersAllReachable(good.slice(0, 2)), false);
+  for (const status of ['UNCONFIGURED', 'FAILED', 'UNREACHABLE', 'INVALID RESPONSE']) {
+    assert.equal(providersAllReachable([{ status }, ...good.slice(1)]), false);
+  }
 });

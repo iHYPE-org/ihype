@@ -119,6 +119,7 @@ const DEFAULT_TEST_SHARDS = [
   ['e2e/local-scene.spec.ts', 'e2e/artist-radio.spec.ts'],
   ['e2e/auth.spec.ts', 'e2e/passkey.spec.ts'],
   ['e2e/mmm-shell.spec.ts'],
+  ['e2e/quarterly-suggestions.spec.ts'],
   ['e2e/data-saving-playback.spec.ts'],
   ['e2e/ad-playback-integrity.spec.ts', 'e2e/media-privacy.spec.ts'],
   ['e2e/listening-discovery-library.spec.ts'],

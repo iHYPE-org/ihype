@@ -18,18 +18,15 @@
 #     line named all three as advisory until 2026-09-14.
 #   * A dependency advisory lands against code nobody is touching.
 #
-# **Cost.** Nothing. This runs on our own machine, where minutes are free (see
-# docs/runbooks/ci-self-hosted-runner.md). The org's $5 GitHub budget is for
-# `deploy-production.yml`, which stays on hosted runners because it holds the
-# production secrets — a self-hosted job does not draw against it. That is why
-# a nightly is affordable here and would not have been before 2026-08-26.
+# **Cost.** This public repository uses a standard GitHub-hosted runner,
+# whose compute minutes are included for public repositories. No larger
+# billed runner, live payment/media exercise, or additional paid service.
 #
-# **Money items block rather than fail.** The walk reports BLOCKED for anything
-# needing Stripe unless `STRIPE_TEST_SECRET_KEY` is set on the repository. Set
-# it and the ticket, advertising and settlement items run for real every night;
-# leave it and the other three dozen still run. `scripts/e2e-workerd.mjs`
-# refuses a `sk_live_` key outright, so a misconfigured secret cannot touch
-# real money.
+# **Money items report BLOCKED rather than being mislabelled as broken.**
+# All other journeys still run if test Stripe credentials are absent. The
+# nightly completeness gate fails when anything is blocked or missing, so
+# an incomplete rehearsal cannot renew the healthy heartbeat. The scratch
+# Workerd harness refuses live Stripe keys outright.
 #
 # **A BLOCK hides every other reason an item could not run.** Both Stripe
 # secrets were set on 2026-09-14; the first run that had them turned four
@@ -52,6 +49,10 @@ on:
     paths:
       - '.github/workflows/nightly.yml'
       - 'scripts/alpha-acceptance-walk.mts'
+      - 'scripts/e2e-workerd.mjs'
+      - 'scripts/feature-health.mts'
+      - 'src/lib/feature-health.ts'
+      - 'scripts/nightly-provider-check.mjs'
 
 permissions:
   contents: read
@@ -312,11 +313,13 @@ jobs:
       - name: Install Chromium for nightly browser QA
         run: npx playwright install chromium --with-deps
 
-      - name: Nightly browser QA
+      - name: Full nightly browser QA
         id: browser-qa
+        # The entire CI registry, not a shortlist that omits new features.
+        # Latest full run: 264 tests, 28 shards, bounded scratch execution.
         continue-on-error: true
-        timeout-minutes: 10
-        run: node scripts/e2e-workerd.mjs e2e/admin-console.spec.ts e2e/info-links.spec.ts e2e/public-smoke.spec.ts e2e/profile-sites.spec.ts
+        timeout-minutes: 30
+        run: node scripts/e2e-workerd.mjs
         env:
           E2E_WORKERD_DATABASE_URL: postgresql://ihype:ihype@localhost:55432/ihype
           AUTH_SECRET: ci-only-e2e-workerd-secret-0123456789
@@ -324,6 +327,21 @@ jobs:
           ADMIN_DEVICE_SECRET: ci-only-admin-device-secret-0123456789
           NEXT_PUBLIC_BASE_URL: http://localhost:8787
           NEXT_PUBLIC_APP_URL: http://localhost:8787
+          # Match ordinary CI browser coverage; only the separate walk gets
+          # test Stripe credentials and the rehearsal hatch.
+          FEATURE_ENABLE_TICKET_PAYMENTS: 'false'
+          STRIPE_SECRET_KEY: ''
+          STRIPE_WEBHOOK_SECRET: ''
+          STRIPE_CONNECT_WEBHOOK_SECRET: ''
+
+      - name: Record browser evidence
+        if: always()
+        run: |
+          if [ '${{ steps.browser-qa.outcome }}' = success ]; then
+            echo 'Full registered Workerd browser suite: PASS (includes passkey, magic-link and offline-ticket browser checks; not a physical handset test).' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Full registered Workerd browser suite: FAILED OR INCOMPLETE; consult Playwright logs.' >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Public acceptance walk
         # Every member journey against the real Workers build: signup, uploads
@@ -341,16 +359,23 @@ jobs:
             curl -sf http://localhost:8787/api/health >/dev/null 2>&1 && break
             sleep 2
           done
+          # Capture failure without letting the shell skip diagnosis.
+          set +e
           npm run launch:walk -- --report=nightly-walk-report.json 2>&1 | tee nightly-walk.log
           STATUS=${PIPESTATUS[0]}
+          set -e
           kill "$SERVER_PID" 2>/dev/null || true
 
           # The board FIRST, because it is the thing a person reads at 08:00:
           # it says which member experience broke, not which item number did.
           # Rendered from the saved report rather than grepped out of the log,
           # so the summary cannot describe a different run than the one above.
+          REPORT_STATUS=2
           if [ -f nightly-walk-report.json ]; then
-            npm run --silent feature:health -- nightly-walk-report.json --markdown >> "$GITHUB_STEP_SUMMARY" || true
+            REPORT_STATUS=0
+            npm run --silent feature:health -- nightly-walk-report.json --markdown --require-complete >> "$GITHUB_STEP_SUMMARY" || REPORT_STATUS=$?
+          else
+            echo '::error title=Nightly acceptance incomplete::The walk never wrote its report.'
           fi
           {
             echo '## Public acceptance walk'
@@ -358,7 +383,8 @@ jobs:
             tail -40 nightly-walk.log
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          exit "$STATUS"
+          if [ "$STATUS" -ne 0 ]; then exit "$STATUS"; fi
+          exit "$REPORT_STATUS"
         env:
           ALPHA_BASE_URL: http://localhost:8787
           ALPHA_SONG: e2e/fixtures/media/alpha-song.wav
@@ -418,7 +444,7 @@ jobs:
         if: always() && github.ref == 'refs/heads/main'
         run: |
           node --test scripts/nightly-provider-check.test.mjs
-          node scripts/nightly-provider-check.mjs
+          node scripts/nightly-provider-check.mjs --require-reachable
         env:
           NIGHTLY_STRIPE_READ_KEY: ${{ secrets.NIGHTLY_STRIPE_READ_KEY }}
           NIGHTLY_RESEND_READ_KEY: ${{ secrets.NIGHTLY_RESEND_READ_KEY }}
@@ -426,15 +452,16 @@ jobs:
           NIGHTLY_MUX_TOKEN_SECRET: ${{ secrets.NIGHTLY_MUX_TOKEN_SECRET }}
 
       - name: Check production liveness
-        if: always()
+        if: always() && github.ref == 'refs/heads/main'
         run: |
           if curl --fail --silent --show-error --max-time 15 \
             https://ihype.org/api/health -o production-health.json &&
             node -e "const f=require('./production-health.json'); if(f.status!=='ok'||f.scope!=='liveness')process.exit(1)"; then
             echo "Production public liveness: OK (database query; not a full integration check)." >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "::warning title=Production liveness unverified::The public health endpoint failed, was blocked, timed out, or returned an unexpected response. Investigate the production monitor."
+            echo "::error title=Production liveness unverified::The public health endpoint failed, timed out, or returned an unexpected response. Investigate the production monitor."
             echo "Production public liveness: FAILED OR UNVERIFIED. Inspect the workflow log and external monitor." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           fi
 
       - name: Keep API inventory
@@ -459,8 +486,8 @@ jobs:
         # failed step.
         if: always()
         run: |
-          if [ "${{ steps.browser-qa.outcome }}" = "failure" ]; then
-            echo "::error title=Nightly browser QA failed::See the browser QA step and Playwright traces."
+          if [ "${{ steps.browser-qa.outcome }}" != "success" ]; then
+            echo "::error title=Nightly browser QA incomplete or failed::See the browser QA step and Playwright traces."
             exit 1
           fi
           code='${{ steps.backup-cadence.outputs.code }}'

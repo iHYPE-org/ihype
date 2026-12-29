@@ -16,7 +16,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     }
     await db.$transaction(async (tx) => {
       const proposal = await tx.featureRequest.findUnique({ where: { id }, select: { status: true, title: true, userId: true } });
-      if (!proposal || proposal.status === status) return;
+      if (!proposal || proposal.status === status || ['pending_review', 'aggregated'].includes(proposal.status)) return;
       const result = await tx.featureRequest.updateMany({ where: { id, status: proposal.status }, data: { status } });
       if (!result.count) return;
       const body = `Community proposal “${proposal.title}” changed to ${status}.`;
@@ -25,7 +25,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       await tx.$executeRaw`
         INSERT INTO "Notification" ("id", "userId", "type", "body", "read", "link", "createdAt")
         SELECT 'community-status:' || ${id} || ':' || ${status} || ':' || u.id,
-               u.id, 'COMMUNITY_VOTE', ${body}, false, '/feedback', NOW()
+               u.id, 'COMMUNITY_VOTE', ${body}, false, '/app/me/info/community', NOW()
         FROM "User" u
         JOIN (
           SELECT "userId" FROM "FeatureVote" WHERE "featureRequestId" = ${id}

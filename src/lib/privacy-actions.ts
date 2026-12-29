@@ -229,6 +229,8 @@ export async function executeAccountErasure(
   ]);
   await Promise.all([
     db.notification.deleteMany({ where: { userId } }),
+    // Private suggestion text is not part of the public ballot record.
+    db.featureRequest.deleteMany({ where: { userId, status: { in: ['pending_review', 'aggregated'] } } }),
     db.notificationPreference.deleteMany({ where: { userId } }),
     db.musicQuizResponse.deleteMany({ where: { userId } }),
     db.seed.deleteMany({ where: { userId } }),

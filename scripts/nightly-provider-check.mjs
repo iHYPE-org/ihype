@@ -26,6 +26,12 @@ export async function checkProviders(env = process.env, request = fetch) {
   }));
 }
 
+// A missing/failed configured provider is incomplete nightly evidence, not
+// proof of a particular live transaction failure.
+export function providersAllReachable(results) {
+  return results.length === 3 && results.every((r) => r.status === 'REACHABLE');
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const results = await checkProviders();
   const output = ['## Live provider API checks', '', '| Provider | Result |', '| --- | --- |', ...results.map((r) => `| ${r.name} | ${r.status}${r.code ? ' (HTTP ' + r.code + ')' : ''} |`), '', 'These read-only checks establish API access for dedicated credentials only; they do not prove delivery, playback, uploads, webhooks, or production application credentials.', ''].join('\n');
@@ -36,5 +42,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   }
   if (results.some((r) => !['REACHABLE', 'UNCONFIGURED'].includes(r.status))) {
     console.error('::warning title=Live provider check failed::Review the provider check results and credential permissions.');
+  }
+  if (process.argv.includes('--require-reachable') && !providersAllReachable(results)) {
+    console.error('::error title=Live provider checks incomplete::A required read-only check was unavailable. See the provider summary.');
+    process.exitCode = 1;
   }
 }

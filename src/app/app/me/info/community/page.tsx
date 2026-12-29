@@ -32,7 +32,7 @@ export default async function MmmCommunityPage() {
       <header className="mmm-info-report-head">
         <p className="mmm-eyebrow mmm-eyebrow-accent">{t('mmmNav.tab.me', 'Me')} · {t('mmmStrip.info', 'Info')}</p>
         <h1>{t('mmmCommunityPage.title', 'Community roadmap')}</h1>
-        <p>{t('mmmCommunityPage.lede', 'What members have asked for, and what they have voted up. Anyone signed in can add one.')}</p>
+        <p>{t('mmmCommunityPage.lede', 'Share a recommendation privately and vote on the community’s reviewed quarterly priorities.')}</p>
       </header>
       <CommunityVoteBoard />
     </article>

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   JOURNEYS,
+  completeWalkProblems,
   exitCodeFor,
   itemKey,
   orphanKeys,
@@ -26,7 +27,7 @@ function walkItemNames(): string[] {
   const source = readFileSync(WALK, 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, ' ')
     .replace(/(^|[^:])\/\/[^\n]*/g, '$1');
-  return [...source.matchAll(/await item\('([^']+)'/g)].map((m) => m[1]);
+  return [...source.matchAll(/await\s+item\(\s*(['"])(.*?)\1/g)].map((m) => m[2]);
 }
 
 describe('itemKey', () => {
@@ -51,7 +52,10 @@ describe('the mapping matches the walk, in both directions', () => {
    */
   it('every walk item belongs to at least one journey', () => {
     const names = walkItemNames();
-    expect(names.length).toBeGreaterThan(30);
+    expect(names.length).toBeGreaterThan(50);
+    // Double-quoted labels contain apostrophes; the old single-quote-only
+    // parser missed these three actual paths even though the walk ran them.
+    expect(names.map(itemKey)).toEqual(expect.arrayContaining(['32c', '32d', '32f']));
 
     const results: ItemResult[] = names.map((item) => ({ item, status: 'PASS', detail: '' }));
     expect(orphanKeys(results)).toEqual([]);
@@ -175,6 +179,24 @@ describe('rollUp', () => {
       ['3. Login', 'PASS'],
     ]));
     expect(health.find((h) => h.journey.id === 'join')?.state).toBe('HEALTHY');
+  });
+});
+
+describe('strict scheduled acceptance evidence', () => {
+  const rows: ItemResult[] = [...new Set(JOURNEYS.flatMap((j) => j.keys))]
+    .map((key) => ({ item: `${key}. Scratch journey`, status: 'PASS', detail: '' }));
+
+  it('requires all declared walk keys, and keeps browser-only journeys separate', () => {
+    expect(rows.length).toBeGreaterThan(30);
+    expect(completeWalkProblems(rows)).toEqual([]);
+  });
+
+  it('detects blocked, failed, missing and unclassified rows without altering ordinary CI exit behavior', () => {
+    const incomplete: ItemResult[] = rows.filter((r) => itemKey(r.item) !== '7').map((r) =>
+      itemKey(r.item) === '28' ? { ...r, status: 'BLOCKED' } : itemKey(r.item) === '39' ? { ...r, status: 'FAIL' } : r);
+    incomplete.push({ item: 'extra. Not covered', status: 'PASS', detail: '' });
+    expect(completeWalkProblems(incomplete)).toEqual(expect.arrayContaining(['7: MISSING', '28: BLOCKED', '39: FAIL', 'extra: UNCLASSIFIED']));
+    expect(completeWalkProblems([])).toContain('No acceptance rows reported');
   });
 });
 
