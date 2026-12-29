@@ -58,7 +58,14 @@ export function CommunityVoteBoard() {
      made over a fetch that never landed (DESIGN_SYNC row 450). */
   const [loadFailed, setLoadFailed] = useState(false);
   const [eligible, setEligible] = useState(false);
+  const [canSuggest, setCanSuggest] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [pendingVote, setPendingVote] = useState<string | null>(null);
+  const [activePage, setActivePage] = useState(1);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [hasMoreActive, setHasMoreActive] = useState(false);
+  const [hasMoreHistory, setHasMoreHistory] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   useEffect(() => {
     fetch('/api/feedback')
@@ -68,12 +75,38 @@ export function CommunityVoteBoard() {
       })
       .then((d) => {
         setRequests(d.requests ?? []);
+        setHasMoreActive(Boolean(d.hasMoreActive));
+        setHasMoreHistory(Boolean(d.hasMoreHistory));
         setEligible(Boolean(d.eligible));
+        setCanSuggest(Boolean(d.canSuggest));
         setLoadFailed(false);
       })
       .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false));
   }, []);
+
+  async function more(kind: 'active' | 'history') {
+    setLoadingMore(true);
+    setMessage('');
+    try {
+      const next = (kind === 'active' ? activePage : historyPage) + 1;
+      const res = await fetch('/api/feedback?' + (kind === 'active' ? 'activePage=' : 'historyPage=') + next);
+      if (!res.ok) throw new Error('feedback');
+      const data = await res.json();
+      const entries: FeatureRequest[] = (data.requests ?? []).filter((row: FeatureRequest) => row.votingOpen === (kind === 'active'));
+      setRequests(prev => {
+        const unique = new Map([...prev, ...entries].map(row => [row.id, row]));
+        return [...unique.values()].sort((a, b) => Number(b.votingOpen) - Number(a.votingOpen));
+      });
+      if (kind === 'active') {
+        setActivePage(next); setHasMoreActive(Boolean(data.hasMoreActive));
+      } else {
+        setHistoryPage(next); setHasMoreHistory(Boolean(data.hasMoreHistory));
+      }
+    } catch {
+      setMessage(t('communityVoteBoard.unavailable', 'The board could not be loaded just now. Refresh to try again.'));
+    } finally { setLoadingMore(false); }
+  }
 
   async function vote(id: string) {
     setMessage('');
@@ -90,7 +123,7 @@ export function CommunityVoteBoard() {
           r.id === id
             ? { ...r, votes: data.votes, hasVoted: true, quorumMet: data.quorumMet }
             : r
-        )).sort((a, b) => b.votes - a.votes));
+        )));
       } else {
         const data = await res.json().catch(() => ({}));
         setMessage(data.error ?? t('communityVoteBoard.voteError', 'Could not register that vote.'));
@@ -105,20 +138,24 @@ export function CommunityVoteBoard() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setMessage('');
-    const res = await fetch('/api/feedback', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title, description }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      setRequests((prev) => [data.request, ...prev]);
-      setTitle('');
-      setDescription('');
-      setMessage(t('communityVoteBoard.submitSuccess', 'Submitted — thanks for the idea.'));
-    } else {
-      const data = await res.json().catch(() => ({}));
-      setMessage(data.error ?? t('communityVoteBoard.submitError', 'Could not submit that idea.'));
+    setSubmitting(true);
+    try {
+      const res = await fetch('/api/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title, description }),
+      });
+      if (res.ok) {
+        setTitle('');
+        setDescription('');
+        setMessage(t('communityVoteBoard.submitSuccess', 'Submitted privately. Thank you for your recommendation.'));
+      } else {
+        setMessage(t('communityVoteBoard.submitError', 'Could not submit that idea.'));
+      }
+    } catch {
+      setMessage(t('communityVoteBoard.submitError', 'Could not submit that idea.'));
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -127,9 +164,13 @@ export function CommunityVoteBoard() {
       <p style={{ fontSize: '0.9375rem', color: 'var(--ink-a65)', lineHeight: 1.55 }}>
         {t('communityVoteBoard.governanceNote', 'One fan account gets one vote per proposal. Results, quorum, voting windows, and any emergency security exception remain public. Security fixes may ship immediately when disclosure or delay would put people or the platform at risk.')}
       </p>
-      {eligible ? <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 24 }}>
+      <p style={{ fontSize: '0.9375rem', color: 'var(--ink-a65)', lineHeight: 1.55 }}>
+        {t('communityVoteBoard.quarterlyNote', 'All suggestions are reviewed and aggregated into shared themes for a quarterly community vote. Your original submission is private; only the reviewed summaries are published. Please do not include personal or sensitive information.')}
+      </p>
+      {canSuggest ? <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 24 }}>
         <input
           style={inputStyle}
+          aria-label={t('communityVoteBoard.titlePlaceholder', 'Short title for your idea')}
           placeholder={t('communityVoteBoard.titlePlaceholder', 'Short title for your idea')}
           required
           value={title}
@@ -138,6 +179,7 @@ export function CommunityVoteBoard() {
         />
         <textarea
           style={{ ...inputStyle, resize: 'vertical' }}
+          aria-label={t('communityVoteBoard.descriptionPlaceholder', "Describe what you'd want built.")}
           placeholder={t('communityVoteBoard.descriptionPlaceholder', "Describe what you'd want built.")}
           required
           rows={3}
@@ -145,14 +187,14 @@ export function CommunityVoteBoard() {
           onChange={(e) => setDescription(e.target.value)}
           maxLength={2000}
         />
-        {message && <p style={{ fontSize: '0.9375rem', color: 'var(--accent-text)', margin: 0 }}>{message}</p>}
-        <button className="ihype-btn-primary" type="submit" style={{ alignSelf: 'flex-start', padding: '11px 22px' }}>
+        {message && <p role="status" style={{ fontSize: '0.9375rem', color: 'var(--accent-text)', margin: 0 }}>{message}</p>}
+        <button className="ihype-btn-primary" type="submit" disabled={submitting} style={{ alignSelf: 'flex-start', padding: '11px 22px' }}>
           {t('communityVoteBoard.submitButton', 'Submit idea')}
         </button>
       </form> : (
         <p style={{ marginBottom: 24, fontSize: '0.9375rem', color: 'var(--ink-a65)' }}>
-          <Link href="/login?callbackUrl=/app/me/info/community">{t('communityVoteBoard.signIn', 'Sign in with a fan account')}</Link>{' '}
-          {t('communityVoteBoard.signInSuffix', 'to propose changes and vote.')}
+          <Link href="/login?callbackUrl=/app/me/info/community">{t('communityVoteBoard.signIn', 'Sign in')}</Link>{' '}
+          {t('communityVoteBoard.signInSuffix', 'to send a suggestion. Fan accounts can vote.')}
         </p>
       )}
 
@@ -161,9 +203,10 @@ export function CommunityVoteBoard() {
       ) : loadFailed ? (
         <p role="status" style={{ fontSize: '0.9375rem', color: 'var(--ink-a65)' }}>{t('communityVoteBoard.unavailable', 'The board could not be loaded just now. Refresh to try again.')}</p>
       ) : requests.length === 0 ? (
-        <p style={{ fontSize: '0.9375rem', color: 'var(--ink-a65)' }}>{t('communityVoteBoard.emptyState', 'No feature requests yet — be the first to suggest one.')}</p>
+        <p style={{ fontSize: '0.9375rem', color: 'var(--ink-a65)' }}>{t('communityVoteBoard.emptyState', 'No reviewed ballot proposals yet. Send an idea for a future quarterly vote.')}</p>
       ) : (
         <div>
+          {hasMoreActive && <button className="ihype-btn-ghost" type="button" disabled={loadingMore} onClick={() => more('active')}>{t('communityVoteBoard.moreBallots', 'More current ballot options')}</button>}
           {requests.map((fr) => (
             <div key={fr.id} style={rowStyle}>
               <button
@@ -211,6 +254,7 @@ export function CommunityVoteBoard() {
               )}
             </div>
           ))}
+          {hasMoreHistory && <button className="ihype-btn-ghost" type="button" disabled={loadingMore} onClick={() => more('history')}>{t('communityVoteBoard.moreHistory', 'Older proposals')}</button>}
         </div>
       )}
     </div>

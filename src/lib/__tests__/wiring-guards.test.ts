@@ -762,8 +762,7 @@ describe('workflow expressions', () => {
  * own comment says to add a new spec in the same commit that writes it. Six
  * commits did not: `door-offline`, `locale-hydration`, `show-door-time`,
  * `accessibility-settings`, `public-search` and `admin-console` sat in `e2e/`
- * executing nowhere — not here, and not in the nightly, which only ever calls
- * this script with `--serve` to host the acceptance walk. Each had been
+ * executing nowhere — not here, and not in the old nightly shortlist. Each had been
  * written as the durable proof of a specific fix, so six fixes were guarded by
  * a file nobody ran.
  *
@@ -795,6 +794,17 @@ describe('every e2e spec is in a CI shard', () => {
     expect(named.length).toBeGreaterThan(10);
     const gone = [...new Set(named)].filter((f) => !existsSync(f));
     expect(gone, `the harness names specs that are not there: ${gone.join(', ')}`).toEqual([]);
+  });
+
+  it('nightly runs the full registered suite, and separately requires complete walk and provider evidence', () => {
+    const nightly = readFileSync('.github/workflows/nightly.yml', 'utf8');
+    const step = nightly.split('\n').filter((line) => !line.trimStart().startsWith('#')).join('\n');
+    expect(step).toMatch(/^\s*run: node scripts\/e2e-workerd\.mjs\s*$/m);
+    expect(step).not.toMatch(/^\s*run: node scripts\/e2e-workerd\.mjs\s+e2e\//m);
+    expect(step).toContain('--markdown --require-complete');
+    expect(step).toContain('node scripts/nightly-provider-check.mjs --require-reachable');
+    expect(step).toContain('exit "$REPORT_STATUS"');
+    expect(step).toContain('steps.browser-qa.outcome }}" != "success"');
   });
 });
 

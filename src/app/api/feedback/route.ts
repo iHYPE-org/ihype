@@ -17,32 +17,68 @@ const proposalSchema = z.object({
   description: z.string().trim().min(12).max(2000),
 });
 
-async function getFan(userId: string | undefined) {
+async function getMember(userId: string | undefined) {
   if (!userId) return null;
   return db.user.findFirst({
-    where: { id: userId, role: 'FAN' },
-    select: { id: true },
+    where: { id: userId },
+    select: { id: true, role: true },
   });
 }
 
-export async function GET() {
+const BALLOT_PAGE_SIZE = 50;
+const HISTORY_PAGE_SIZE = 20;
+
+function pageNumber(value: string | null) {
+  const number = Number(value);
+  return Number.isSafeInteger(number) && number > 0 ? Math.min(number, 10000) : 1;
+}
+
+export async function GET(request: NextRequest) {
   const session = await auth();
-  const fan = await getFan(session?.user?.id);
-  const requests = await db.featureRequest.findMany({
-    where: { status: { not: 'declined' } },
-    orderBy: [{ votes: 'desc' }, { createdAt: 'desc' }],
-    take: 50,
-    include: {
-      featureVotes: {
-        where: { userId: fan?.id ?? '__anonymous__' },
-        select: { id: true },
-        take: 1,
-      },
+  const member = await getMember(session?.user?.id);
+  const fan = member?.role === 'FAN' ? member : null;
+  const now = new Date();
+  const votingWindow = {
+    status: 'open',
+    votingOpensAt: { lte: now },
+    OR: [{ votingClosesAt: null }, { votingClosesAt: { gt: now } }],
+  };
+  const history = {
+    status: { in: ['open', 'planned', 'in_progress', 'shipped'] },
+    NOT: votingWindow,
+  };
+  const includeVotes = {
+    featureVotes: {
+      where: { userId: fan?.id ?? '__anonymous__' },
+      select: { id: true },
+      take: 1,
     },
-  });
-  const now = Date.now();
+  } as const;
+  const activePage = pageNumber(request.nextUrl.searchParams.get('activePage'));
+  const historyPage = pageNumber(request.nextUrl.searchParams.get('historyPage'));
+  const [activeRequests, historyRequests] = await Promise.all([
+    db.featureRequest.findMany({
+      where: votingWindow,
+      orderBy: [{ votingOpensAt: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
+      skip: (activePage - 1) * BALLOT_PAGE_SIZE, take: BALLOT_PAGE_SIZE + 1,
+      include: includeVotes,
+    }),
+    db.featureRequest.findMany({
+      where: history,
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      skip: (historyPage - 1) * HISTORY_PAGE_SIZE, take: HISTORY_PAGE_SIZE + 1,
+      include: includeVotes,
+    }),
+  ]);
+  const requests = [
+    ...activeRequests.slice(0, BALLOT_PAGE_SIZE),
+    ...historyRequests.slice(0, HISTORY_PAGE_SIZE),
+  ];
   return NextResponse.json({
     eligible: Boolean(fan),
+    canSuggest: Boolean(member),
+    hasMoreActive: activeRequests.length > BALLOT_PAGE_SIZE,
+    hasMoreHistory: historyRequests.length > HISTORY_PAGE_SIZE,
     requests: requests.map((request) => ({
       id: request.id,
       title: request.title,
@@ -60,18 +96,19 @@ export async function GET() {
       hasVoted: fan ? request.featureVotes.length > 0 : false,
       votingOpen:
         request.status === 'open'
-        && request.votingOpensAt.getTime() <= now
-        && (!request.votingClosesAt || request.votingClosesAt.getTime() > now),
+        && request.votingOpensAt.getTime() <= now.getTime()
+        && (!request.votingClosesAt || request.votingClosesAt.getTime() > now.getTime()),
     })),
   });
 }
 
 export async function POST(request: NextRequest) {
   const session = await auth();
-  const fan = await getFan(session?.user?.id);
-  if (!fan) {
+  const member = await getMember(session?.user?.id);
+  const fan = member?.role === 'FAN' ? member : null;
+  if (!member) {
     return NextResponse.json(
-      { error: 'A fan account is required to propose or vote on product changes.' },
+      { error: 'Sign in to suggest product changes.' },
       { status: 403 },
     );
   }
@@ -86,6 +123,7 @@ export async function POST(request: NextRequest) {
 
   const vote = voteSchema.safeParse(body);
   if (vote.success) {
+    if (!fan) return NextResponse.json({ error: 'A fan account is required to vote.' }, { status: 403 });
     const rateLimit = await consumeRateLimit(
       rateLimitKey('community-vote', fan.id, ip),
       { limit: 30, windowMs: 60 * 60 * 1000 },
@@ -129,7 +167,7 @@ export async function POST(request: NextRequest) {
             const id = `community-quorum:${proposal.id}`;
             await tx.notification.upsert({
               where: { id },
-              create: { id, userId: author.id, type: 'COMMUNITY_VOTE', body: `Your proposal “${proposal.title}” reached its voting quorum.`, link: '/feedback' },
+              create: { id, userId: author.id, type: 'COMMUNITY_VOTE', body: `Your proposal “${proposal.title}” reached its voting quorum.`, link: '/app/me/info/community' },
               update: {},
             });
           }
@@ -166,7 +204,7 @@ export async function POST(request: NextRequest) {
   }
 
   const rateLimit = await consumeRateLimit(
-    rateLimitKey('community-proposal', fan.id, ip),
+    rateLimitKey('community-proposal', member.id, ip),
     { limit: 2, windowMs: 24 * 60 * 60 * 1000 },
   );
   if (!rateLimit.allowed) {
@@ -178,19 +216,20 @@ export async function POST(request: NextRequest) {
 
   const created = await db.featureRequest.create({
     data: {
-      userId: fan.id,
+      userId: member.id,
+      status: 'pending_review',
       title: proposal.data.title,
       description: proposal.data.description,
-      votingClosesAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+      votingClosesAt: null,
       quorumRequired: 1,
     },
   });
   await recordAuditEvent({
-    actorUserId: fan.id,
+    actorUserId: member.id,
     action: 'community_proposal_created',
     entityType: 'FeatureRequest',
     entityId: created.id,
     ipAddress: ip,
   });
-  return NextResponse.json({ ok: true, request: created }, { status: 201 });
+  return NextResponse.json({ ok: true }, { status: 201 });
 }

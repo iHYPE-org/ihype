@@ -127,9 +127,9 @@ export async function getWorkbenchQueues(): Promise<WorkbenchQueue[]> {
       select: { createdAt: true },
     }).catch(() => null),
 
-    db.featureRequest.count({ where: { status: 'open' } }).catch(() => 0),
+    db.featureRequest.count({ where: { status: { in: ['open', 'pending_review'] } } }).catch(() => 0),
     db.featureRequest.findFirst({
-      where: { status: 'open' },
+      where: { status: { in: ['open', 'pending_review'] } },
       orderBy: { createdAt: 'asc' },
       select: { createdAt: true },
     }).catch(() => null),

@@ -164,6 +164,7 @@ const nextConfig = {
          rather than on the ME panel it used to be folded into. The URL is in
          sent email and older release notes. */
       { source: '/community', destination: '/app/me/info/community', permanent: false },
+      { source: '/feedback', destination: '/app/me/info/community', permanent: false },
       { source: '/events/new', destination: '/app/me/events/new', permanent: false },
       { source: '/me/analytics', destination: '/app/me', permanent: false },
       { source: '/me/booking', destination: '/app/me/booking', permanent: false },
