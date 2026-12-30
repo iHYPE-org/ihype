@@ -26,6 +26,8 @@ jobs:
           package-manager-cache: false
       - run: test -n "$NEXT_PUBLIC_TURNSTILE_SITE_KEY"
       - run: npm ci
+      - name: Test staging Access smoke safety
+        run: node --test scripts/staging-access-smoke.test.mjs
       - run: npm run cf:build
       - name: Save staging candidate bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
