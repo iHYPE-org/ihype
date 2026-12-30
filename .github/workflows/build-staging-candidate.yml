@@ -53,10 +53,26 @@ jobs:
       - name: Verify bundle paths and Worker fingerprint
         run: |
           set -euo pipefail
-          test -f "$RUNNER_TEMP/staging-candidate/candidate-worker.sha256"
-          expected="$(cat "$RUNNER_TEMP/staging-candidate/candidate-worker.sha256")"
-          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
-          test -d "$RUNNER_TEMP/staging-candidate/assets"
-          test -f "$RUNNER_TEMP/staging-candidate/server-functions/default/worker.js"
-          actual="$(sha256sum "$RUNNER_TEMP/staging-candidate/server-functions/default/worker.js" | cut -d ' ' -f 1)"
-          test "$actual" = "$expected"
+          root="$RUNNER_TEMP/staging-candidate"
+          if [ ! -f "$root/candidate-worker.sha256" ]; then
+            echo '::error::Candidate fingerprint file missing from downloaded artifact.'
+            exit 1
+          fi
+          expected="$(cat "$root/candidate-worker.sha256")"
+          if ! [[ "$expected" =~ ^[0-9a-f]{64}$ ]]; then
+            echo '::error::Candidate fingerprint is malformed.'
+            exit 1
+          fi
+          if [ ! -d "$root/assets" ]; then
+            echo '::error::Candidate assets directory missing from downloaded artifact.'
+            exit 1
+          fi
+          if [ ! -f "$root/server-functions/default/worker.js" ]; then
+            echo '::error::Candidate Worker file missing from downloaded artifact.'
+            exit 1
+          fi
+          actual="$(sha256sum "$root/server-functions/default/worker.js" | cut -d ' ' -f 1)"
+          if [ "$actual" != "$expected" ]; then
+            echo '::error::Candidate Worker fingerprint differs after artifact transfer.'
+            exit 1
+          fi
