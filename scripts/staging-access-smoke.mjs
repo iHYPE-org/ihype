@@ -40,7 +40,8 @@ export async function runStagingAccessSmoke({ clientId, clientSecret, fetchImpl 
         throw new Error('Staging liveness did not report healthy.');
       }
     } else {
-      const body = await response.text();
+      let body;
+      try { body = await response.text(); } catch { throw new Error(`Staging check ${check.path} returned an unreadable page.`); }
       if (/cloudflare access|log in to staging/i.test(body)) {
         throw new Error(`Staging check ${check.path} returned an Access sign-in page.`);
       }
