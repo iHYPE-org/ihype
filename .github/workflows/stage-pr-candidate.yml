@@ -6,6 +6,10 @@ on:
         description: 'Open same-repository pull request number'
         required: true
         type: string
+      build_run_id:
+        description: 'Successful staging candidate build run ID'
+        required: true
+        type: string
       head_sha:
         description: 'Exact 40-character pull request head SHA'
         required: true
@@ -31,10 +35,11 @@ jobs:
           CANDIDATE_SHA: ${{ inputs.head_sha }}
           REPO: ${{ github.repository }}
           MAIN_SHA: ${{ github.sha }}
+          BUILD_RUN_ID: ${{ inputs.build_run_id }}
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ && "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid PR number or SHA'; exit 1; }
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ && "$BUILD_RUN_ID" =~ ^[1-9][0-9]*$ && "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid PR number or SHA'; exit 1; }
           gh api "repos/$REPO/pulls/$PR_NUMBER" > "$RUNNER_TEMP/pr.json"
           jq -e --arg repo "$REPO" --arg sha "$CANDIDATE_SHA" '.state == "open" and .base.ref == "main" and .head.repo.full_name == $repo and .head.sha == $sha' "$RUNNER_TEMP/pr.json" >/dev/null
           gh api "repos/$REPO/compare/$MAIN_SHA...$CANDIDATE_SHA" | jq -e --arg main "$MAIN_SHA" '.merge_base_commit.sha == $main' >/dev/null
@@ -47,40 +52,12 @@ jobs:
             gh api "repos/$REPO/actions/workflows/$workflow/runs?head_sha=$CANDIDATE_SHA&event=pull_request&per_page=100" > "$RUNNER_TEMP/runs.json"
             jq -e --arg sha "$CANDIDATE_SHA" '[.workflow_runs[] | select(.head_sha == $sha)] | sort_by(.run_number) | last | .status == "completed" and .conclusion == "success"' "$RUNNER_TEMP/runs.json" >/dev/null
           done
+          gh api "repos/$REPO/actions/runs/$BUILD_RUN_ID" > "$RUNNER_TEMP/build-run.json"
+          jq -e --arg sha "$CANDIDATE_SHA" --argjson pr "$PR_NUMBER" '.event == "pull_request" and .status == "completed" and .conclusion == "success" and .head_sha == $sha and .path == ".github/workflows/build-staging-candidate.yml" and any(.pull_requests[]; .number == $pr)' "$RUNNER_TEMP/build-run.json" >/dev/null
           echo "sha=$CANDIDATE_SHA" >> "$GITHUB_OUTPUT"
 
-  package:
-    needs: validate
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    env:
-      NEXT_PUBLIC_APP_URL: https://staging.ihype.org
-      NEXT_PUBLIC_BASE_URL: https://staging.ihype.org
-      NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.STAGING_TURNSTILE_SITE_KEY }}
-      FEATURE_ENABLE_TICKET_PAYMENTS: 'false'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ needs.validate.outputs.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version: '24'
-          package-manager-cache: false
-      - run: test -n "$NEXT_PUBLIC_TURNSTILE_SITE_KEY"
-      - run: npm ci
-      - run: npm run cf:build
-      - name: Upload candidate bundle
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: staging-candidate-${{ needs.validate.outputs.sha }}
-          path: .open-next/
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 1
-
   deploy:
-    needs: [validate, package]
+    needs: validate
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -108,6 +85,8 @@ jobs:
         with:
           name: staging-candidate-${{ needs.validate.outputs.sha }}
           path: .open-next/
+          run-id: ${{ inputs.build_run_id }}
+          github-token: ${{ github.token }}
       - name: Validate bundle with trusted staging budget
         run: node scripts/worker-size-budget.mjs
         env:
