@@ -112,7 +112,7 @@ async function heartbeat(env: Env): Promise<void> {
 /** Report a job outcome so the app can track consecutive failures and alert. */
 async function reportOutcome(env: Env, path: string, outcome: { ok: true } | { status: number }): Promise<void> {
   try {
-    await fetch(`${env.APP_BASE_URL}/api/cron/report-failure`, {
+    const response = await fetch(`${env.APP_BASE_URL}/api/cron/report-failure`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${env.CRON_SECRET}`,
@@ -121,6 +121,9 @@ async function reportOutcome(env: Env, path: string, outcome: { ok: true } | { s
       body: JSON.stringify({ path, ...outcome }),
       signal: AbortSignal.timeout(15_000),
     });
+    if (!response.ok) {
+      console.error(`[cron] outcome report for ${path} returned ${response.status}`);
+    }
   } catch (err) {
     console.error(`[cron] outcome report for ${path} failed:`, err);
   }
