@@ -414,7 +414,7 @@ export function MmmMe({ data }: { data: MmmMeData }) {
               <Link className="mmm-btn-primary" href="/app/me/advertising" style={{ flex: 1, display: 'block', textDecoration: 'none' }}>{t('mmmMe.page.openDashboard', 'Open dashboard')}</Link>
             ) : (
               <>
-                <Link className="mmm-btn-primary" href="/app/me/profiles" style={{ flex: 1, display: 'block', textDecoration: 'none' }}>{t('mmmMe.page.edit', 'Edit page')}</Link>
+                <Link className="mmm-btn-primary" href={`/app/me/profiles?profile=${encodeURIComponent(data.page.profileId)}&workspace=dashboard`} style={{ flex: 1, display: 'block', textDecoration: 'none' }}>{t('mmmMe.page.edit', 'Edit page')}</Link>
                 {/* `kind` is 'artists' | 'venues', and both now have a pane inside the
                     shell — so previewing your own page no longer means leaving the
                     design to look at it. */}

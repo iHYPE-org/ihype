@@ -54,7 +54,7 @@ export default async function VenueDashboardPage({ params }: { params: Promise<{
         </div>
         <div className="vdash-head-actions">
           <Link className="vdash-btn vdash-btn-outline" href={`/app/me/venues/${profile.slug}/booking-inbox`}>{t('venuesSlugDashboardPage.bookingInbox', 'Booking Inbox')}</Link>
-          <Link className="vdash-btn vdash-btn-solid" href="/app/me/events/new">{t('venuesSlugDashboardPage.createEvent', '+ Create Event')}</Link>
+          <Link className="vdash-btn vdash-btn-solid" href={`/app/me/events/new?venue=${encodeURIComponent(profile.id)}`}>{t('venuesSlugDashboardPage.createEvent', '+ Create Event')}</Link>
         </div>
       </header>
 
@@ -172,7 +172,7 @@ export default async function VenueDashboardPage({ params }: { params: Promise<{
               <Link className="vdash-action" href={`/app/me/shows/${data.nextScannableShowSlug}/scan`}>{t('venuesSlugDashboardPage.doorCheckInScanner', 'Door check-in scanner')}</Link>
             )}
             <Link className="vdash-action" href={`/app/me/venues/${profile.slug}/analytics`}>{t('venuesSlugDashboardPage.viewAnalytics', 'View analytics')}</Link>
-            <Link className="vdash-action" href="/app/me/profiles">{t('venuesSlugDashboardPage.editMyPage', 'Edit my page')}</Link>
+            <Link className="vdash-action" href={`/app/me/profiles?profile=${encodeURIComponent(profile.id)}&workspace=dashboard`}>{t('venuesSlugDashboardPage.editMyPage', 'Edit my page')}</Link>
             {/* Same control, same reasoning as the artist dashboard: a venue's
                 followers asked to hear about its nights, and nothing in the
                 product could write to them. */}

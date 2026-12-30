@@ -215,12 +215,13 @@ export async function GET() {
     entityId: userId,
   });
 
+  const suggestions = await db.featureRequest.findMany({ where: { userId }, select: { id: true, title: true, description: true, status: true, createdAt: true } });
   const payload = {
     exportedAt: new Date().toISOString(),
     formatVersion: 3,
     notice:
       'Credential secrets, session tokens, payment processor identifiers, push credentials, raw binary media, and third-party personal details are intentionally excluded. Activity by other people is represented only by aggregate counts.',
-    data: sanitizeForExport(userData),
+    data: sanitizeForExport({ ...userData, suggestions }),
   };
 
   return new NextResponse(JSON.stringify(payload, null, 2), {

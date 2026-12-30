@@ -1,5 +1,6 @@
 import { ImageResponse } from 'next/og';
 import { db } from '@/lib/db';
+import { getDemoCreatorExclusion } from '@/lib/runtime-flags';
 import { canPublicShareShow } from '@/lib/show-detail';
 import { getServerT } from '@/lib/i18n/server';
 import { formatDoorTime } from '@/lib/format-locale';
@@ -16,7 +17,7 @@ export default async function OgImage({ params }: { params: Promise<{ slug: stri
   const { slug } = await params;
   const t = await getServerT();
   const show = await db.show.findUnique({
-    where: { slug },
+    where: { slug, ...getDemoCreatorExclusion() },
     select: {
       title: true, startsAt: true, timeZone: true, status: true, creatorId: true, moderationStatus: true,
       venueProfile: { select: { name: true, city: true, stateRegion: true } },

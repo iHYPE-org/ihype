@@ -249,8 +249,10 @@ frame sizes, using the same session fixture and proxy handling `measure:layout`
 has used since 2026-08-25. The claim below that "none of them can be generated
 here" was never tested; the machinery was already in the repository.
 
-The exact sequence, because two of these steps are not optional and were both
-learned by producing unusable frames (2026-09-09):
+The exact sequence, using only an isolated local scratch database. Never point
+`DATABASE_URL` at production, and never represent synthetic screenshots as real
+member activity. Two of these steps were learned by producing unusable frames
+(2026-09-09):
 
 ```
 npm run seed:preview                     # 13 profiles, 26 tracks, 8 shows

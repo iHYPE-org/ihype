@@ -93,11 +93,20 @@ const demoIdentifiers = new Set([
   'venue@ihype.org',
 ]);
 
+// Exact, deterministic accounts created by seed-preview-content.mjs before launch.
+// Do not infer that a normal account or profile is fake from a slug prefix.
+const previewSeedEmails = [
+  'state-theatre', 'port-city-music-hall', 'sun-tiki-studios', 'blue', 'oxbow-blending',
+  'harbor-lights', 'the-longshoremen', 'casco-static', 'maren-vale', 'north-atlantic-drift',
+  'the-brine', 'ada-quinn', 'fathom-line',
+].map(slug => `${slug}@preview.ihype.org`);
+
 export const demoUserEmails = [
   'fan@ihype.org',
   'artist@ihype.org',
   'promoter@ihype.org',
   'venue@ihype.org',
+  ...previewSeedEmails,
 ];
 
 function areDemoLoginsEnabled() {
@@ -110,7 +119,8 @@ function areDemoLoginsEnabled() {
 
 function isDemoIdentifier(identifier: string | null | undefined) {
   if (!identifier) return false;
-  return demoIdentifiers.has(identifier.trim().toLowerCase());
+  const normalized = identifier.trim().toLowerCase();
+  return demoIdentifiers.has(normalized) || previewSeedEmails.includes(normalized);
 }
 
 export function isDemoUser(user: { email?: string | null; username?: string | null }) {
@@ -122,29 +132,36 @@ export function shouldHideDemoContent() {
 }
 
 
+// A phone-only member has no email. SQL NOT IN does not include NULL, so
+// preserve those legitimate owners explicitly wherever a demo exclusion is used.
+function nonDemoEmail() {
+  return { OR: [{ email: null }, { email: { notIn: demoUserEmails } }] };
+}
+
 export function getDemoOwnerExclusion() {
-  return shouldHideDemoContent() ? { owner: { email: { notIn: demoUserEmails } } } : {};
+  return shouldHideDemoContent() ? { owner: nonDemoEmail() } : {};
 }
 
 export function getDemoCreatorExclusion() {
-  return shouldHideDemoContent() ? { creator: { email: { notIn: demoUserEmails } } } : {};
+  return shouldHideDemoContent() ? { creator: nonDemoEmail() } : {};
 }
 
 export function getDemoProfileRelationExclusion() {
   return shouldHideDemoContent()
-    ? { profile: { owner: { email: { notIn: demoUserEmails } } } }
+    ? { profile: { owner: nonDemoEmail() } }
     : {};
 }
 
 export function getDemoShowRelationExclusion() {
   return shouldHideDemoContent()
-    ? { show: { creator: { email: { notIn: demoUserEmails } } } }
+    ? { show: { creator: nonDemoEmail() } }
     : {};
 }
 
 export function isReservedPlatformEmail(email: string | null | undefined) {
   if (!email) return false;
-  return email.trim().toLowerCase().endsWith('@ihype.org');
+  const normalized = email.trim().toLowerCase();
+  return normalized.endsWith('@ihype.org') || normalized.endsWith('@preview.ihype.org');
 }
 
 /** Read by `prisma/seed.ts` only — the guard that keeps the seed off production. */

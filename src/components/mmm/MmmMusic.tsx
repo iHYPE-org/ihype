@@ -136,30 +136,6 @@ const RADIO_FILTERS: Array<{ id: string; label: string; kinds: string[] }> = [
   { id: 'history', label: 'Your history', kinds: ['for_you'] },
 ];
 
-/* Preview-only rows make empty local accounts useful for design review. They
-   never enter an API response or the database, and every surface carrying
-   them is visibly labelled DEMO CONTENT. Real rows always replace them.
-
-   `mediaUrl: null` on every one is load-bearing now that the transport can
-   start a list: `toQueue` drops a row with no audio, so the joystick cannot
-   play demo content even on a surface that is showing it. A placeholder that
-   could be played is a placeholder that will be. */
-const DEMO_CHARTS: ChartRow[] = [
-  { id: 'demo-chart-1', title: 'Neon Weather', artistName: 'Velvet Static', artistSlug: '', hypeCount: 2841, mediaUrl: null, artworkUrl: null, loudnessLufs: null },
-  { id: 'demo-chart-2', title: 'Southbound Signals', artistName: 'June Arcade', artistSlug: '', hypeCount: 2317, mediaUrl: null, artworkUrl: null, loudnessLufs: null },
-  { id: 'demo-chart-3', title: 'Borrowed Light', artistName: 'Harborline', artistSlug: '', hypeCount: 1986, mediaUrl: null, artworkUrl: null, loudnessLufs: null },
-  { id: 'demo-chart-4', title: 'No Fixed Address', artistName: 'Mara North', artistSlug: '', hypeCount: 1642, mediaUrl: null, artworkUrl: null, loudnessLufs: null },
-  { id: 'demo-chart-5', title: 'Glassroom', artistName: 'Afterimage Club', artistSlug: '', hypeCount: 1298, mediaUrl: null, artworkUrl: null, loudnessLufs: null },
-  { id: 'demo-chart-6', title: 'Last Train Local', artistName: 'Citywide', artistSlug: '', hypeCount: 1044, mediaUrl: null, artworkUrl: null, loudnessLufs: null },
-];
-
-const DEMO_PLAYLISTS: PlaylistRow[] = [
-  { id: 'demo-list-1', name: 'Saved from Discover', count: 18, isPublic: true, items: [] },
-  { id: 'demo-list-2', name: 'Portland After Dark', count: 12, isPublic: true, items: [] },
-  { id: 'demo-list-3', name: 'New Local Releases', count: 24, isPublic: true, items: [] },
-  { id: 'demo-list-4', name: 'Friday Show Shortlist', count: 7, isPublic: true, items: [] },
-];
-
 /**
  * The MUSIC module — five tabs, each wired to a real endpoint.
  *
@@ -229,16 +205,6 @@ function Loading() {
      look like two different screens. `aria-busy` tells assistive tech the
      region is still filling. */
   return <p aria-busy="true" className="mmm-empty mmm-loading" role="status">{t('mmmMusic.loading', 'Loading…')}</p>;
-}
-
-function DemoHeader({ description }: { description: string }) {
-  const { t } = useI18n();
-  return (
-    <div className="mmm-demo-head">
-      <span className="mmm-demo-badge">{t('mmmMusic.demoContent', 'Demo content')}</span>
-      <p>{description}</p>
-    </div>
-  );
 }
 
 /**
@@ -1151,35 +1117,20 @@ function ChartsTab() {
     );
   }
 
-  /* Demo rows only stand in for the GLOBAL chart with nothing hyped anywhere.
-     A narrower dataset that is empty is telling the truth about this account —
-     no follows, no city, a quiet genre — and filling it with invented rows
-     would answer a real question with a fiction. */
-  const demo = status === 'ready' && rows.length === 0 && dataset === 'area' && scope === 'global';
-  const shown = demo ? DEMO_CHARTS : rows;
+  // Every empty chart is real; do not invent ranks or HYPE counts at launch.
 
   return (
     <div className="mmm-music-list">
       {chips}
       {status === 'loading' && <Loading />}
-      {status === 'ready' && rows.length === 0 && !demo && (
+      {status === 'ready' && rows.length === 0 && (
         <Empty>{emptyChartMessage(t, data?.reason ?? null, dataset, scope)}</Empty>
       )}
-      {demo && <DemoHeader description={t('mmmMusic.chartDemoNote', 'A preview of the weekly chart once HYPE activity can be ranked.')} />}
-      {shown.length > 0 && (
+      {rows.length > 0 && (
       <ol style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-      {shown.map((row, index) => (
+      {rows.map((row, index) => (
         <li key={row.id}>
-          {demo ? <div aria-disabled="true" className="mmm-row mmm-demo-row">
-            <span style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: '1rem', color: 'var(--ink-3)', width: 22 }}>
-              {String(index + 1).padStart(2, '0')}
-            </span>
-            <span style={{ flex: 1, minWidth: 0 }}>
-              <span className="mmm-row-title" style={{ display: 'block' }}>{row.title}</span>
-              <span className="mmm-row-sub" style={{ display: 'block' }}>{row.artistName}</span>
-            </span>
-            <span className="mmm-row-meta">{formatNumber(locale, row.hypeCount)} HYPE</span>
-          </div> : <div className="profile-release-entry">
+          <div className="profile-release-entry">
             {/* The row links to the ACT (a chart ranks artists' tracks by hype);
                 the key beside it plays the track inside the whole chart, so
                 next/previous walk the ranking. Until 2026-09-14 the rows were
@@ -1196,8 +1147,8 @@ function ChartsTab() {
               </span>
               <span className="mmm-row-meta">{formatNumber(locale, row.hypeCount)}</span>
             </Link>
-            <ReleasePlayButton label={row.title} rows={shown} track={row} />
-          </div>}
+            <ReleasePlayButton label={row.title} rows={rows} track={row} />
+          </div>
         </li>
       ))}
       </ol>

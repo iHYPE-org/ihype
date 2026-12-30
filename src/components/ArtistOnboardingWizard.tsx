@@ -312,7 +312,7 @@ export function ArtistOnboardingWizard({
             </div>
             <h1 className="aow-title" style={{ textAlign: 'center' }}>{t('artistOnboardingWizard.doneTitle', "You're set up.")}</h1>
             <p className="aow-sub" style={{ textAlign: 'center', maxWidth: '34ch', margin: '8px auto 24px' }}>
-              {t('artistOnboardingWizard.doneSub', 'Your page is live. Fans can find you, hype your tracks, and buy tickets to your shows.')}
+              {t('artistOnboardingWizard.doneSub', 'Your page is saved. What fans can see depends on verification and publishing. You can keep editing and uploading while verification is pending.')}
             </p>
             <Link className="aow-btn aow-btn-solid" href={`/app/me/artists/${slug}/dashboard`}>
               {t('artistOnboardingWizard.goToMyPage', 'Go to my page →')}

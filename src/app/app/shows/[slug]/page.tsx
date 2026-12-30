@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
+import { getDemoCreatorExclusion } from '@/lib/runtime-flags';
 import { resolveAffiliatePromoter } from '@/lib/referral-attribution';
 import { MmmMissing } from '@/components/mmm/MmmMissing';
 import { getServerI18n } from '@/lib/i18n/server';
@@ -73,7 +74,7 @@ export default async function MmmShowPage({
    */
   const [show, currentFan, affiliatePromoter] = await Promise.all([
     db.show.findUnique({
-      where: { slug },
+      where: { slug, ...getDemoCreatorExclusion() },
       select: {
         id: true,
         title: true,

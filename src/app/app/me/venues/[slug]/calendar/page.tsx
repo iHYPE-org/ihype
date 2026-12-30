@@ -6,8 +6,12 @@ import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { canManageOwnedResource } from '@/lib/permissions';
 import { getServerI18n } from '@/lib/i18n/server';
+import { calendarMonth, calendarMonthKey, venueCalendarParts } from '@/lib/venue-calendar';
 
-type Props = { params: Promise<{ slug: string }> };
+type Props = {
+  params: Promise<{ slug: string }>;
+  searchParams?: Promise<{ month?: string | string[] }>;
+};
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
@@ -19,14 +23,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export const dynamic = 'force-dynamic';
 
 function getDaysInMonth(year: number, month: number) {
-  return new Date(year, month + 1, 0).getDate();
+  return new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
 }
 
 function getFirstDayOfMonth(year: number, month: number) {
-  return new Date(year, month, 1).getDay();
+  return new Date(Date.UTC(year, month, 1)).getUTCDay();
 }
 
-export default async function VenueCalendarPage({ params }: Props) {
+export default async function VenueCalendarPage({ params, searchParams }: Props) {
   const { locale, t } = await getServerI18n();
   const { slug } = await params;
 
@@ -48,32 +52,43 @@ export default async function VenueCalendarPage({ params }: Props) {
   if (!canManageOwnedResource(session, profile.ownerId)) notFound();
 
   const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth();
+  const requested = (await searchParams)?.month;
+  const { year, month } = calendarMonth(typeof requested === 'string' ? requested : undefined, now);
+  const startOfMonth = new Date(Date.UTC(year, month, 1));
+  const nextMonth = new Date(Date.UTC(year, month + 1, 1));
+  // Venue clocks can be on either side of UTC midnight. Overfetch only the
+  // adjacent day, then filter precisely by each show's stored zone.
+  const margin = 86400000;
 
-  const startOfMonth = new Date(year, month, 1);
-  const endOfMonth = new Date(year, month + 1, 0, 23, 59, 59);
-
-  const shows = await db.show.findMany({
+  const candidates = await db.show.findMany({
     where: {
       venueProfileId: profile.id,
       status: { not: 'CANCELED' },
-      startsAt: { gte: startOfMonth, lte: endOfMonth }
+      startsAt: { gte: new Date(startOfMonth.getTime() - margin), lt: new Date(nextMonth.getTime() + margin) }
     },
     select: { id: true, title: true, slug: true, startsAt: true, timeZone: true, status: true },
     orderBy: { startsAt: 'asc' }
   });
 
+  const shows = candidates.filter(show => {
+    const local = venueCalendarParts(show.startsAt, show.timeZone);
+    return local.year === year && local.month === month;
+  });
   const showsByDay = new Map<number, typeof shows>();
   for (const show of shows) {
-    const day = show.startsAt.getDate();
+    const day = venueCalendarParts(show.startsAt, show.timeZone).day;
     if (!showsByDay.has(day)) showsByDay.set(day, []);
     showsByDay.get(day)!.push(show);
   }
 
   const daysInMonth = getDaysInMonth(year, month);
   const firstDay = getFirstDayOfMonth(year, month);
-  const monthName = formatDate(locale, startOfMonth, { month: 'long', year: 'numeric' });
+  const monthName = formatDate(locale, startOfMonth, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const previousKey = calendarMonthKey(new Date(Date.UTC(year, month - 1, 1)));
+  const nextKey = calendarMonthKey(nextMonth);
+  const monthHref = (key: string) => `/app/me/venues/${slug}/calendar?month=${key}`;
+  const isCurrentMonth = year === now.getUTCFullYear() && month === now.getUTCMonth();
+  const showHref = (show: typeof shows[number]) => show.status === 'DRAFT' ? `/app/me/shows/${show.slug}/lineup` : `/app/shows/${show.slug}`;
 
   const cells: Array<number | null> = [];
   for (let i = 0; i < firstDay; i++) cells.push(null);
@@ -92,14 +107,18 @@ export default async function VenueCalendarPage({ params }: Props) {
   return (
     <div className="container section" style={{ maxWidth: 900 }}>
       <div style={{ marginBottom: 16 }}>
-        <Link href={`/app/venues/${slug}`} className="text-link" style={{ fontSize: '0.9375rem' }}>
+        <Link href={`/app/me/venues/${slug}/dashboard`} className="text-link" style={{ fontSize: '0.9375rem' }}>
           {t('venuesSlugCalendarPage.backToPrefix', '← Back to')} {profile.name}
         </Link>
       </div>
       <h1 style={{ fontFamily: 'var(--f-d)', fontWeight: 800, fontSize: '1.75rem', marginBottom: 4 }}>
         {profile.name}
       </h1>
-      <p className="meta" style={{ marginBottom: 24 }}>{monthName} — {shows.length} {shows.length !== 1 ? t('venuesSlugCalendarPage.showsPlural', 'shows') : t('venuesSlugCalendarPage.showSingular', 'show')}</p>
+      <nav aria-label={monthName} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 24 }}>
+        {previousKey >= '2000-01' ? <Link href={monthHref(previousKey)} aria-label={t('mmmMap.previousMonth', 'Previous month')} className="mmm-btn-ghost" style={{ minWidth: 44, minHeight: 44, display: 'grid', placeItems: 'center' }}>‹</Link> : <span style={{ minWidth: 44 }} />}
+        <p className="meta" style={{ margin: 0, textAlign: 'center' }} aria-live="polite">{monthName} — {shows.length} {shows.length !== 1 ? t('venuesSlugCalendarPage.showsPlural', 'shows') : t('venuesSlugCalendarPage.showSingular', 'show')}</p>
+        {nextKey <= '2100-12' ? <Link href={monthHref(nextKey)} aria-label={t('mmmMap.nextMonth', 'Next month')} className="mmm-btn-ghost" style={{ minWidth: 44, minHeight: 44, display: 'grid', placeItems: 'center' }}>›</Link> : <span style={{ minWidth: 44 }} />}
+      </nav>
 
       {/*
         `minmax(0, 1fr)`, never a bare `1fr` — the same spelling the design
@@ -124,7 +143,7 @@ export default async function VenueCalendarPage({ params }: Props) {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 2 }}>
         {cells.map((day, idx) => {
           const dayShows = day ? (showsByDay.get(day) ?? []) : [];
-          const isToday = day === now.getDate();
+          const isToday = isCurrentMonth && day === now.getUTCDate();
           return (
             <div
               key={idx}
@@ -144,7 +163,7 @@ export default async function VenueCalendarPage({ params }: Props) {
                   {dayShows.map((s) => (
                     <Link
                       key={s.id}
-                      href={`/app/shows/${s.slug}`}
+                      href={showHref(s)}
                       style={{
                         display: 'block',
                         marginTop: 4,
@@ -177,10 +196,10 @@ export default async function VenueCalendarPage({ params }: Props) {
           {shows.map((s) => (
             <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '12px 0', borderBottom: '1px solid var(--line)' }}>
               <div style={{ minWidth: 60, fontFamily: 'var(--f-d)', fontWeight: 700, fontSize: '1.25rem', color: 'var(--accent-text)' }}>
-                {s.startsAt.getDate()}
+                {venueCalendarParts(s.startsAt, s.timeZone).day}
               </div>
               <div>
-                <Link href={`/app/shows/${s.slug}`} style={{ fontFamily: 'var(--f-d)', fontWeight: 700, fontSize: '0.9375rem', color: 'var(--ink)', textDecoration: 'none' }}>
+                <Link href={showHref(s)} style={{ fontFamily: 'var(--f-d)', fontWeight: 700, fontSize: '0.9375rem', color: 'var(--ink)', textDecoration: 'none' }}>
                   {s.title}
                 </Link>
                 <p style={{ fontFamily: 'var(--f-m)', fontSize: '0.9375rem', color: 'var(--ink-2)', margin: '2px 0 0' }}>

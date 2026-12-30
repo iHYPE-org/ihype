@@ -256,3 +256,20 @@ test('legacy and canonical visitor profiles share the compact viewer header and 
     await test.info().attach(`viewer-shell-${route}-${width}`, { body: await page.screenshot(), contentType: 'image/png' });
   }
 });
+
+
+test('Me edit links keep the explicitly viewed artist or venue despite remembered workspace', async ({page, context}) => {
+  const seeded = await applySessionCookie(context, `e2e-me-explicit-profile-${Date.now().toString(36)}@ihype.test`, {
+    profiles:[{type:'ARTIST',name:'Scratch Target Artist',verified:true},{type:'VENUE',name:'Scratch Target Venue',verified:true}],
+  });
+  await acceptCookies(page);
+  await page.setViewportSize({width:393,height:600});
+  for (const role of ['venue','artist','venue'] as const) {
+    const target = seeded.profiles.find(p=>p.type===role.toUpperCase())!;
+    await page.goto(`/app/me?role=${role}&panel=profiles`);
+    await page.getByRole('link',{name:'Edit page',exact:true}).click();
+    await expect.poll(()=>new URL(page.url()).searchParams.get('profile')).toBe(target.id);
+    await expect.poll(()=>new URL(page.url()).searchParams.get('workspace')).toBe('dashboard');
+    await expect(page.getByLabel('Choose profile')).toHaveValue(target.id);
+  }
+});

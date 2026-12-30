@@ -115,10 +115,11 @@ const DEFAULT_TEST_SHARDS = [
   // display name, and the HYPE link hand-off. Own shard for the same reason as
   // the two above — these write member state, and a fresh workerd keeps the
   // shard clear of the per-request PrismaClient growth.
-  ['e2e/engagement-flows.spec.ts'],
+  ['e2e/engagement-flows.spec.ts', 'e2e/empty-launch-surfaces.spec.ts'],
   ['e2e/local-scene.spec.ts', 'e2e/artist-radio.spec.ts'],
   ['e2e/auth.spec.ts', 'e2e/passkey.spec.ts'],
   ['e2e/mmm-shell.spec.ts'],
+  ['e2e/quarterly-suggestions.spec.ts'],
   ['e2e/data-saving-playback.spec.ts'],
   ['e2e/ad-playback-integrity.spec.ts', 'e2e/media-privacy.spec.ts'],
   ['e2e/listening-discovery-library.spec.ts'],

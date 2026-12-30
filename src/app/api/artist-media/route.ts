@@ -367,6 +367,7 @@ export async function POST(request: Request) {
       fileSizeBytes: number;
       freeUseEnabled: boolean;
       artworkUrl: string | null;
+      isPublished: boolean;
       createdAt: Date;
     };
 
@@ -453,6 +454,7 @@ export async function POST(request: Request) {
             fileSizeBytes: true,
             freeUseEnabled: true,
             artworkUrl: true,
+            isPublished: true,
             createdAt: true,
           },
         }),
@@ -524,7 +526,7 @@ export async function POST(request: Request) {
         shareUrl: `/api/media/${asset.hexId}`,
       },
       scan: scan.layers,
-      published: vetting.cleared,
+      published: asset.isPublished,
       ...(!vetting.cleared
         ? {
             vetting: {

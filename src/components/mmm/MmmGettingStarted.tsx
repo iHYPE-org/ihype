@@ -361,6 +361,10 @@ export function MmmGettingStarted({ suspended = false }: { suspended?: boolean }
                 );
               })}
             </ol>
+            <div className="mmm-guide-reopen">
+              <Link href="/app/me/info/community" onClick={followStep}>{t('mmmCommunityPage.title', 'Community roadmap')}</Link>
+              <p>{t('mmmCommunityPage.lede', 'Share a recommendation privately and vote on the community’s reviewed quarterly priorities.')}</p>
+            </div>
             {guide.wizardHref && (
               <Link className="mmm-btn-primary mmm-guide-wizard" href={guide.wizardHref} onClick={followStep}>
                 {t('gettingStarted.wizard', 'Or do it all in the guided setup')}
