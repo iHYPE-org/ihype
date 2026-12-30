@@ -10,8 +10,6 @@ jobs:
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    outputs:
-      worker_sha256: ${{ steps.digest.outputs.worker_sha256 }}
     env:
       NEXT_PUBLIC_APP_URL: https://staging.ihype.org
       NEXT_PUBLIC_BASE_URL: https://staging.ihype.org
@@ -32,8 +30,7 @@ jobs:
         run: node --test scripts/staging-access-smoke.test.mjs
       - run: npm run cf:build
       - name: Fingerprint staging Worker bundle
-        id: digest
-        run: echo "worker_sha256=$(sha256sum .open-next/server-functions/default/worker.js | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+        run: sha256sum .open-next/server-functions/default/worker.js | cut -d ' ' -f 1 > .open-next/candidate-worker.sha256
       - name: Save staging candidate bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -54,12 +51,12 @@ jobs:
           name: staging-candidate-${{ github.event.pull_request.head.sha }}
           path: ${{ runner.temp }}/staging-candidate
       - name: Verify bundle paths and Worker fingerprint
-        env:
-          EXPECTED_SHA256: ${{ needs.package.outputs.worker_sha256 }}
         run: |
           set -euo pipefail
-          [[ "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          test -f "$RUNNER_TEMP/staging-candidate/candidate-worker.sha256"
+          expected="$(cat "$RUNNER_TEMP/staging-candidate/candidate-worker.sha256")"
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
           test -d "$RUNNER_TEMP/staging-candidate/assets"
           test -f "$RUNNER_TEMP/staging-candidate/server-functions/default/worker.js"
           actual="$(sha256sum "$RUNNER_TEMP/staging-candidate/server-functions/default/worker.js" | cut -d ' ' -f 1)"
-          test "$actual" = "$EXPECTED_SHA256"
+          test "$actual" = "$expected"
