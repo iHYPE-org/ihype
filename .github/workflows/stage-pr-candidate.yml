@@ -74,6 +74,15 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - run: npm ci
+      - name: Require staging Access credentials before deployment
+        env:
+          STAGING_ACCESS_CLIENT_ID: ${{ secrets.STAGING_ACCESS_CLIENT_ID }}
+          STAGING_ACCESS_CLIENT_SECRET: ${{ secrets.STAGING_ACCESS_CLIENT_SECRET }}
+        run: |
+          if [ -z "$STAGING_ACCESS_CLIENT_ID" ] || [ -z "$STAGING_ACCESS_CLIENT_SECRET" ]; then
+            echo '::error::Configure the staging-only Access client credentials before deploying a candidate.'
+            exit 1
+          fi
       - name: Recheck PR still points to the candidate
         env:
           GH_TOKEN: ${{ github.token }}
@@ -96,6 +105,11 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.STAGING_CLOUDFLARE_ACCOUNT_ID }}
         run: npx --no-install wrangler deploy --config wrangler.staging.toml --autoconfig=false
+      - name: Verify staging Access and liveness
+        env:
+          STAGING_ACCESS_CLIENT_ID: ${{ secrets.STAGING_ACCESS_CLIENT_ID }}
+          STAGING_ACCESS_CLIENT_SECRET: ${{ secrets.STAGING_ACCESS_CLIENT_SECRET }}
+        run: node scripts/staging-access-smoke.mjs
       - name: Record candidate and required follow-up
         env:
           CANDIDATE_SHA: ${{ needs.validate.outputs.sha }}
