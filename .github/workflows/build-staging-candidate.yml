@@ -45,6 +45,8 @@ jobs:
 
   artifact-rehearsal:
     needs: package
+    permissions:
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -53,6 +55,8 @@ jobs:
         with:
           name: staging-candidate-${{ github.event.pull_request.head.sha }}
           path: ${{ runner.temp }}/staging-candidate
+          run-id: ${{ github.run_id }}
+          github-token: ${{ github.token }}
       - name: Verify bundle paths and Worker fingerprint
         run: |
           set -euo pipefail
