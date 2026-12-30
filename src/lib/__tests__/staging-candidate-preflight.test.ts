@@ -31,15 +31,15 @@ describe('staging candidate preflight', () => {
           runs: { workflow_runs: [{ head_sha: sha, run_number: 1, status: 'completed', conclusion: scenario === 'failed_ci' ? 'failure' : 'success' }] },
           build: { event: 'pull_request', status: 'completed', conclusion: scenario === 'missing_build' ? 'failure' : 'success', head_sha: scenario === 'wrong_build' ? 'b'.repeat(40) : sha, path: '.github/workflows/build-staging-candidate.yml', pull_requests: [{ number: scenario === 'wrong_pr' ? 8 : 7 }] },
         };
-        for (const [name, data] of Object.entries(fixture)) writeFileSync(join(dir, name + '.json'), JSON.stringify(data));
+        for (const [name, data] of Object.entries(fixture)) writeFileSync(join(dir, 'fixture-' + name + '.json'), JSON.stringify(data));
         const gh = join(dir, 'gh');
         writeFileSync(gh, `#!/bin/sh
 case "$*" in
   *'/pulls/7/files?'*) if [ "$SCENARIO" = migration ]; then echo prisma/migrations/bad.sql; else echo src/app/page.tsx; fi ;;
-  *'/pulls/7'*) cat "$FIXTURE_DIR/pull.json" ;;
-  *'/compare/'*) cat "$FIXTURE_DIR/compare.json" ;;
-  *'/actions/workflows/'*) cat "$FIXTURE_DIR/runs.json" ;;
-  *'/actions/runs/42'*) cat "$FIXTURE_DIR/build.json" ;;
+  *'/pulls/7'*) cat "$FIXTURE_DIR/fixture-pull.json" ;;
+  *'/compare/'*) cat "$FIXTURE_DIR/fixture-compare.json" ;;
+  *'/actions/workflows/'*) cat "$FIXTURE_DIR/fixture-runs.json" ;;
+  *'/actions/runs/42'*) cat "$FIXTURE_DIR/fixture-build.json" ;;
   *) exit 2 ;;
 esac
 `);
