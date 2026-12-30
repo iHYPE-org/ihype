@@ -61,7 +61,7 @@ describe('cron Worker local runtime rehearsal', () => {
           HEARTBEAT_URL: `http://127.0.0.1:${stubPort}/heartbeat`,
         },
       }));
-      child = spawn(process.execPath, [
+      const workerProcess = spawn(process.execPath, [
         resolve('node_modules/wrangler/bin/wrangler.js'), 'dev',
         '--local', '--test-scheduled', '--ip', '127.0.0.1',
         '--port', String(workerPort), '--config', config,
@@ -74,16 +74,18 @@ describe('cron Worker local runtime rehearsal', () => {
           CI: 'true',
           WRANGLER_SEND_METRICS: 'false',
           NO_COLOR: '1',
+          NODE_ENV: 'test',
         },
         stdio: ['ignore', 'pipe', 'pipe'],
       });
-      child.stdout?.on('data', (chunk: Buffer) => { logs += chunk.toString(); });
-      child.stderr?.on('data', (chunk: Buffer) => { logs += chunk.toString(); });
+      child = workerProcess;
+      workerProcess.stdout?.on('data', (chunk: Buffer) => { logs += chunk.toString(); });
+      workerProcess.stderr?.on('data', (chunk: Buffer) => { logs += chunk.toString(); });
 
       const base = `http://127.0.0.1:${workerPort}`;
       let ready = false;
       for (let attempt = 0; attempt < 120; attempt += 1) {
-        if (child.exitCode !== null) throw new Error(`Local Worker exited early: ${logs.slice(-3000)}`);
+        if (workerProcess.exitCode !== null) throw new Error(`Local Worker exited early: ${logs.slice(-3000)}`);
         try {
           await fetch(base + '/', { signal: AbortSignal.timeout(1000) });
           ready = true;
