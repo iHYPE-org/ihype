@@ -3,6 +3,7 @@ import { isCronRequestAuthorized } from '@/lib/cron-auth';
 import { getAdminAlertRecipients } from '@/lib/env';
 import { kvDel, kvGet, kvIncr, kvPut } from '@/lib/kv';
 import { log } from '@/lib/logger';
+import { escapeHtml } from '@/lib/html-escape';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -36,15 +37,18 @@ export async function POST(request: NextRequest) {
       const alreadyAlerted = await kvGet<number>(alertedKey);
       if (!alreadyAlerted) {
         const status = typeof body?.status === 'number' ? body.status : 'unknown';
-        const { sendGenericEmail } = await import('@/lib/mailer');
-        await sendGenericEmail({
+        const { sendOperationalEmail } = await import('@/lib/mailer');
+        const delivered = await sendOperationalEmail({
           to: getAdminAlertRecipients(),
           subject: `[iHYPE] Cron job failing: ${path}`,
           text: `The cron job ${path} has failed ${streak} consecutive times (latest status: ${status}).\n\nCheck the worker logs and the route handler. This alert will not repeat for 24h or until the job succeeds.`,
-          html: `<p>The cron job <strong>${path}</strong> has failed <strong>${streak}</strong> consecutive times (latest status: ${status}).</p><p>Check the worker logs and the route handler. This alert will not repeat for 24h or until the job succeeds.</p>`
-        }).catch((err) => {
-          log.error('[cron/report-failure]', err instanceof Error ? err : { error: String(err) }, 'alert email failed');
-        });
+          html: `<p>The cron job <strong>${escapeHtml(path)}</strong> has failed <strong>${streak}</strong> consecutive times (latest status: ${status}).</p><p>Check the worker logs and the route handler. This alert will not repeat for 24h or until the job succeeds.</p>`
+        }, 'cron/report-failure');
+        // Suppress repeats only after the provider accepts the alert. A failed
+        // send must remain eligible for retry on the next failing job run.
+        if (!delivered) {
+          return NextResponse.json({ ok: false, streak, alertDelivered: false }, { status: 503 });
+        }
         await kvPut(alertedKey, Date.now(), { ex: FAIL_TTL });
       }
     }
