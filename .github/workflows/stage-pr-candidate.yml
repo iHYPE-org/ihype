@@ -30,12 +30,14 @@ jobs:
           PR_NUMBER: ${{ inputs.pull_request }}
           CANDIDATE_SHA: ${{ inputs.head_sha }}
           REPO: ${{ github.repository }}
+          MAIN_SHA: ${{ github.sha }}
         shell: bash
         run: |
           set -euo pipefail
           [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ && "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid PR number or SHA'; exit 1; }
           gh api "repos/$REPO/pulls/$PR_NUMBER" > "$RUNNER_TEMP/pr.json"
           jq -e --arg repo "$REPO" --arg sha "$CANDIDATE_SHA" '.state == "open" and .base.ref == "main" and .head.repo.full_name == $repo and .head.sha == $sha' "$RUNNER_TEMP/pr.json" >/dev/null
+          gh api "repos/$REPO/compare/$MAIN_SHA...$CANDIDATE_SHA" | jq -e --arg main "$MAIN_SHA" '.merge_base_commit.sha == $main' >/dev/null
           gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" --jq '.[].filename' > "$RUNNER_TEMP/changed-files"
           if grep -E '^(prisma/migrations/|prisma.config.ts$|wrangler|\.github/|scripts/)' "$RUNNER_TEMP/changed-files"; then
             echo 'Candidate changes a migration or deployment control; use a separately reviewed staging plan.'
