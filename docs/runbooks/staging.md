@@ -60,3 +60,40 @@ A run can apply staging migrations successfully before Cloudflare rejects the
 upload. Check the migration step in the failed run. After fixing the Worker
 access, re-run the failed job while the bundle artifact is still available.
 Start a new manual run from `main` if the artifact has expired.
+
+## Proposed automated Access smoke (requires operator review)
+
+The draft candidate workflow can check the staging home page, registration page,
+and public liveness endpoint through Cloudflare Access using a dedicated service
+token. The checks use only GET requests and the exact staging hostname; they do
+not log in to the application, create accounts, validate uploads or prove the
+candidate revision is running. The separate cron Worker is not tested.
+
+Before enabling, an authorized operator should review staging environment
+isolation and protection, the service identity, application policy, token
+lifetime, rotation, and incident response. In Cloudflare Zero Trust:
+
+1. Create a dedicated expiring service token for iHYPE staging CI and configure
+   an expiration alert. Avoid an indefinitely valid credential.
+2. Attach a separate **Service Auth** policy using that one **Service Token**
+   selector to the self-hosted application for `staging.ihype.org` only.
+   Do not alter or attach the shared `ihype - Production` policy to new
+   destinations. Do not disable Access or create a public-path bypass.
+3. In the protected `Staging - ihype` GitHub environment, store the client ID
+   and client secret as `STAGING_ACCESS_CLIENT_ID` and
+   `STAGING_ACCESS_CLIENT_SECRET`. Enter them directly in the secret manager;
+   never commit them, place them in logs, or send them in chat.
+4. Verify nonproduction synthetic-only data and downstream services, enforce
+   the existing environment controls, and review the exact candidate before
+   deployment. Access authenticates the machine, not the application user:
+   application-level authentication and authorization remain required.
+5. Test the service token and smoke checks in staging, including rejecting a
+   missing or invalid credential, before using them as a release gate. Record
+   results without recording values. Review the expiry and rotation procedure.
+
+The app-level script uses a hard-coded HTTPS staging origin and does not follow
+redirects. A candidate deployed to staging may be able to access staging
+runtime resources or requests; the environment and candidate must therefore be
+reviewed as a trust boundary. A smoke failure after the Worker deployment means
+staging may be partially updated: record the candidate revision, follow the
+authorized staging recovery procedure, and do not report the candidate healthy.
