@@ -41,7 +41,7 @@ jobs:
             echo 'Candidate changes a migration or deployment control; use a separately reviewed staging plan.'
             exit 1
           fi
-          for workflow in ci.yml codeql.yml; do
+          for workflow in ci.yml codeql-swift.yml; do
             gh api "repos/$REPO/actions/workflows/$workflow/runs?head_sha=$CANDIDATE_SHA&event=pull_request&per_page=100" > "$RUNNER_TEMP/runs.json"
             jq -e --arg sha "$CANDIDATE_SHA" '[.workflow_runs[] | select(.head_sha == $sha)] | sort_by(.run_number) | last | .status == "completed" and .conclusion == "success"' "$RUNNER_TEMP/runs.json" >/dev/null
           done
