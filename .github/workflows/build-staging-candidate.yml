@@ -30,7 +30,10 @@ jobs:
         run: node --test scripts/staging-access-smoke.test.mjs
       - run: npm run cf:build
       - name: Fingerprint staging Worker bundle
-        run: sha256sum .open-next/server-functions/default/worker.js | cut -d ' ' -f 1 > .open-next/candidate-worker.sha256
+        run: |
+          set -euo pipefail
+          test -f .open-next/worker.js
+          sha256sum .open-next/worker.js | cut -d ' ' -f 1 > .open-next/candidate-worker.sha256
       - name: Save staging candidate bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -67,11 +70,11 @@ jobs:
             echo '::error::Candidate assets directory missing from downloaded artifact.'
             exit 1
           fi
-          if [ ! -f "$root/server-functions/default/worker.js" ]; then
+          if [ ! -f "$root/worker.js" ]; then
             echo '::error::Candidate Worker file missing from downloaded artifact.'
             exit 1
           fi
-          actual="$(sha256sum "$root/server-functions/default/worker.js" | cut -d ' ' -f 1)"
+          actual="$(sha256sum "$root/worker.js" | cut -d ' ' -f 1)"
           if [ "$actual" != "$expected" ]; then
             echo '::error::Candidate Worker fingerprint differs after artifact transfer.'
             exit 1
