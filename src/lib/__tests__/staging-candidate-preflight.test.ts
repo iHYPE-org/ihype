@@ -84,7 +84,7 @@ describe('staging artifact handoff verification', () => {
       const dir = mkdtempSync(join(tmpdir(), 'ihype-artifact-'));
       try {
         const root = join(dir, 'staging-candidate');
-        const workerDir = join(root, 'server-functions', 'default');
+        const workerDir = root;
         mkdirSync(workerDir, { recursive: true });
         if (scenario !== 'missing_assets') mkdirSync(join(root, 'assets'));
         const original = 'synthetic worker file';
