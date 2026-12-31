@@ -133,7 +133,7 @@ esac
 `);
         chmodSync(gh, 0o755);
         const result = spawnSync('bash', ['-euo', 'pipefail', '-c', guard], {
-          encoding: 'utf8', env: { PATH: dir + ':' + (process.env.PATH ?? ''), FIXTURE_DIR: dir,
+          encoding: 'utf8', env: { NODE_ENV: 'test', PATH: dir + ':' + (process.env.PATH ?? ''), FIXTURE_DIR: dir,
             PR_NUMBER: '7', CANDIDATE_SHA: sha, MAIN_SHA: main, REPO: 'iHYPE-org/ihype' },
         });
         expect(result.error).toBeUndefined();
