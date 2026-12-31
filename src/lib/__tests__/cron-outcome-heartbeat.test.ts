@@ -33,7 +33,7 @@ describe('cron heartbeat requires outcome reporting', () => {
       );
       await Promise.all(pending);
       expect(urls.filter((url) => url.endsWith('/api/cron/report-failure'))).toHaveLength(3);
-      expect(urls.includes('https://heartbeat.invalid')).toBe(scenario.heartbeat);
+      expect(urls.some((url) => url === 'https://heartbeat.invalid')).toBe(scenario.heartbeat);
     });
   }
 });
