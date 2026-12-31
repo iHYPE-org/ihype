@@ -29,3 +29,12 @@ test('refuses to send credentials to a different destination', async () => {
   assert.equal(result.state, 'unverified');
   assert.equal(called, false);
 });
+test('uses GitHub only and refuses redirects', async () => {
+  let observed;
+  await checkAutoMergeStatus({ repository: repo, token: 'synthetic', fetchImpl: async (url, options) => {
+    observed = { url, redirect: options.redirect };
+    return { ok: true, json: async () => ({ workflow_runs: [] }) };
+  } });
+  assert.equal(new URL(observed.url).origin, 'https://api.github.com');
+  assert.equal(observed.redirect, 'error');
+});
