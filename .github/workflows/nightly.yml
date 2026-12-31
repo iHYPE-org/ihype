@@ -53,6 +53,8 @@ on:
       - 'scripts/feature-health.mts'
       - 'src/lib/feature-health.ts'
       - 'scripts/nightly-provider-check.mjs'
+      - 'scripts/check-automerge-status.mjs'
+      - 'scripts/check-automerge-status.test.mjs'
 
 permissions:
   contents: read
@@ -199,6 +201,17 @@ jobs:
           if [ "$code" -eq 2 ]; then
             echo "::notice title=Backup cadence::Not measured this run — see the step log."
           fi
+
+      - name: Report auto-merge workflow status
+        # Read-only and non-fatal: this must not stop product or backup checks.
+        # A successful run does not establish eligibility or authorization.
+        if: always() && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo '## Auto-merge workflow' >> "$GITHUB_STEP_SUMMARY"
+          node scripts/check-automerge-status.mjs >> "$GITHUB_STEP_SUMMARY"
 
       - name: Store-distribution readiness
         # **THIS PASSES NOW — as of 2026-09-08 both association files answer 200
