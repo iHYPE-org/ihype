@@ -263,8 +263,8 @@ export default {
       })
     );
 
-    // A dead-man's-switch ping means the entire scheduled batch completed.
-    // Per-job outcomes still identify which route failed.
+    // A healthy heartbeat requires both the jobs and their outcome reports to succeed.
+    // Per-job outcomes identify which route failed.
     if (outcomes.every(Boolean)) {
       ctx.waitUntil(heartbeat(env));
     } else {
