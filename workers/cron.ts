@@ -110,7 +110,7 @@ async function heartbeat(env: Env): Promise<void> {
 }
 
 /** Report a job outcome so the app can track consecutive failures and alert. */
-async function reportOutcome(env: Env, path: string, outcome: { ok: true } | { status: number }): Promise<void> {
+async function reportOutcome(env: Env, path: string, outcome: { ok: true } | { status: number }): Promise<boolean> {
   try {
     const response = await fetch(`${env.APP_BASE_URL}/api/cron/report-failure`, {
       method: 'POST',
@@ -124,8 +124,10 @@ async function reportOutcome(env: Env, path: string, outcome: { ok: true } | { s
     if (!response.ok) {
       console.error(`[cron] outcome report for ${path} returned ${response.status}`);
     }
+    return response.ok;
   } catch (err) {
     console.error(`[cron] outcome report for ${path} failed:`, err);
+    return false;
   }
 }
 
@@ -247,16 +249,15 @@ export default {
           if (!res.ok) {
             const body = await res.text().catch(() => '');
             console.error(`[cron] ${job.path} → ${res.status}: ${body}`);
-            ctx.waitUntil(reportOutcome(env, job.path, { status: res.status }));
+            await reportOutcome(env, job.path, { status: res.status });
             return false;
           } else {
             console.log(`[cron] ${job.path} → ${res.status}`);
-            ctx.waitUntil(reportOutcome(env, job.path, { ok: true }));
-            return true;
+            return await reportOutcome(env, job.path, { ok: true });
           }
         } catch (err) {
           console.error(`[cron] ${job.path} fetch failed:`, err);
-          ctx.waitUntil(reportOutcome(env, job.path, { status: 0 }));
+          await reportOutcome(env, job.path, { status: 0 });
           return false;
         }
       })
@@ -271,3 +272,4 @@ export default {
     }
   },
 };
+
