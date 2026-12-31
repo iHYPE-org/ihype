@@ -22,6 +22,7 @@ describe('cron Worker local runtime rehearsal', () => {
     const seen: Array<{ path: string; ok?: boolean; status?: number }> = [];
     let healthy = false;
     let heartbeats = 0;
+    let rejectReports = false;
     const stub = createServer((request, response) => {
       if (request.url === '/heartbeat') {
         heartbeats += 1;
@@ -32,7 +33,7 @@ describe('cron Worker local runtime rehearsal', () => {
         request.on('end', () => {
           const report = JSON.parse(body) as { path: string; ok?: boolean; status?: number };
           seen.push(report);
-          response.writeHead(!healthy && report.path.endsWith('/show-lifecycle') ? 503 : 200).end();
+          response.writeHead(rejectReports || (!healthy && report.path.endsWith('/show-lifecycle')) ? 503 : 200).end();
         });
       } else if (request.url?.startsWith('/api/cron/')) {
         response.writeHead(!healthy && request.url.endsWith('/show-lifecycle') ? 500 : 200).end();
@@ -109,6 +110,17 @@ describe('cron Worker local runtime rehearsal', () => {
       for (let attempt = 0; attempt < 80 && (seen.length < 6 || heartbeats < 1); attempt += 1) await sleep(100);
       expect(seen.slice(3)).toHaveLength(3);
       expect(seen.slice(3).every((report) => report.ok === true)).toBe(true);
+      expect(heartbeats).toBe(1);
+
+      // The jobs can succeed while the reporting route is unavailable. A
+      // heartbeat in that state would conceal a failure in monitoring.
+      rejectReports = true;
+      const third = await fetch(trigger, { signal: AbortSignal.timeout(15_000) });
+      expect(third.ok).toBe(true);
+      for (let attempt = 0; attempt < 80 && seen.length < 9; attempt += 1) await sleep(100);
+      expect(seen.slice(6)).toHaveLength(3);
+      for (let attempt = 0; attempt < 40 && !logs.includes('3/3 jobs or outcome reports failed; heartbeat suppressed'); attempt += 1) await sleep(100);
+      expect(logs).toContain('3/3 jobs or outcome reports failed; heartbeat suppressed');
       expect(heartbeats).toBe(1);
     } finally {
       child?.kill('SIGTERM');
