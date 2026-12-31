@@ -8,6 +8,7 @@ export async function checkAutoMergeStatus({ repository, token, fetchImpl = fetc
   let response;
   try {
     response = await fetchImpl(`https://api.github.com/repos/${repository}/actions/workflows/automerge-pr.yml/runs?per_page=1`, {
+      redirect: 'error',
       headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
       signal: AbortSignal.timeout(10000),
     });
