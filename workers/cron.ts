@@ -268,7 +268,7 @@ export default {
     if (outcomes.every(Boolean)) {
       ctx.waitUntil(heartbeat(env));
     } else {
-      console.error(`[cron] ${outcomes.filter((ok) => !ok).length}/${outcomes.length} jobs failed; heartbeat suppressed`);
+      console.error(`[cron] ${outcomes.filter((ok) => !ok).length}/${outcomes.length} jobs or outcome reports failed; heartbeat suppressed`);
     }
   },
 };
