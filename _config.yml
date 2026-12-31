@@ -89,6 +89,7 @@ exclude:
   - worker.js
   - workers/
   - wrangler.cron.toml
+  - wrangler.cron-staging.toml
   - wrangler.toml
   - wrangler.staging.toml
 
