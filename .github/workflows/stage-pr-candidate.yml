@@ -100,6 +100,32 @@ jobs:
         run: node scripts/worker-size-budget.mjs
         env:
           WORKER_SIZE_WRANGLER_CONFIG: wrangler.staging.toml
+      - name: Verify downloaded staging bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -d .open-next/assets
+          test -f .open-next/worker.js
+          test -f .open-next/candidate-worker.sha256
+          expected="$(cat .open-next/candidate-worker.sha256)"
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+          actual="$(sha256sum .open-next/worker.js | cut -d ' ' -f 1)"
+          [ "$actual" = "$expected" ]
+      - name: Revalidate candidate immediately before staging
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pull_request }}
+          CANDIDATE_SHA: ${{ needs.validate.outputs.sha }}
+          MAIN_SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPO/git/ref/heads/main" | jq -e --arg sha "$MAIN_SHA" '.object.sha == $sha' >/dev/null
+          gh api "repos/$REPO/pulls/$PR_NUMBER" | jq -e --arg sha "$CANDIDATE_SHA" --arg repo "$REPO" '.state == "open" and .base.ref == "main" and .head.repo.full_name == $repo and .head.sha == $sha' >/dev/null
+          for workflow in ci.yml codeql-swift.yml; do
+            gh api "repos/$REPO/actions/workflows/$workflow/runs?head_sha=$CANDIDATE_SHA&event=pull_request&per_page=100" | jq -e --arg sha "$CANDIDATE_SHA" '[.workflow_runs[] | select(.head_sha == $sha)] | sort_by(.run_number) | last | .status == "completed" and .conclusion == "success"' >/dev/null
+          done
       - name: Deploy candidate to staging Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}

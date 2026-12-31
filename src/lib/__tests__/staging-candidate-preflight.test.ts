@@ -106,3 +106,62 @@ describe('staging artifact handoff verification', () => {
     });
   }
 });
+
+describe('last staging deployment checks', () => {
+  const guardMatch = workflow.match(/name: Revalidate candidate immediately before staging[\s\S]*?shell: bash\n        run: \|\n([\s\S]*?)\n      - name: Deploy candidate to staging Worker/);
+  if (!guardMatch) throw new Error('Last staging guard was not found');
+  const guard = guardMatch[1].replace(/^ {10}/gm, '');
+
+  for (const [scenario, allowed] of [
+    ['valid', true], ['changed_main', false], ['changed_head', false],
+    ['failed_ci', false], ['incomplete_ci', false],
+  ] as const) {
+    it(`${allowed ? 'accepts' : 'rejects'} ${scenario} immediately before deploy`, () => {
+      const dir = mkdtempSync(join(tmpdir(), 'ihype-stage-last-'));
+      try {
+        writeFileSync(join(dir, 'ref.json'), JSON.stringify({ object: { sha: scenario === 'changed_main' ? 'd'.repeat(40) : main } }));
+        writeFileSync(join(dir, 'pull.json'), JSON.stringify({ state: 'open', base: { ref: 'main' }, head: { repo: { full_name: 'iHYPE-org/ihype' }, sha: scenario === 'changed_head' ? 'b'.repeat(40) : sha } }));
+        writeFileSync(join(dir, 'runs.json'), JSON.stringify({ workflow_runs: [{ head_sha: sha, run_number: 1, status: scenario === 'incomplete_ci' ? 'in_progress' : 'completed', conclusion: scenario === 'failed_ci' ? 'failure' : 'success' }] }));
+        const gh = join(dir, 'gh');
+        writeFileSync(gh, `#!/bin/sh
+case "$*" in
+  *'/git/ref/heads/main'*) cat "$FIXTURE_DIR/ref.json" ;;
+  *'/pulls/7'*) cat "$FIXTURE_DIR/pull.json" ;;
+  *'/actions/workflows/'*) cat "$FIXTURE_DIR/runs.json" ;;
+  *) exit 2 ;;
+esac
+`);
+        chmodSync(gh, 0o755);
+        const result = spawnSync('bash', ['-euo', 'pipefail', '-c', guard], {
+          encoding: 'utf8', env: { PATH: dir + ':' + (process.env.PATH ?? ''), FIXTURE_DIR: dir,
+            PR_NUMBER: '7', CANDIDATE_SHA: sha, MAIN_SHA: main, REPO: 'iHYPE-org/ihype' },
+        });
+        expect(result.error).toBeUndefined();
+        expect(result.status === 0, result.stderr).toBe(allowed);
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    });
+  }
+
+  const bundleMatch = workflow.match(/name: Verify downloaded staging bundle\n        shell: bash\n        run: \|\n([\s\S]*?)\n      - name: Revalidate candidate/);
+  if (!bundleMatch) throw new Error('Downloaded bundle guard was not found');
+  const bundleGuard = bundleMatch[1].replace(/^ {10}/gm, '');
+  for (const [scenario, allowed] of [
+    ['matching', true], ['changed', false], ['missing_fingerprint', false],
+    ['invalid_fingerprint', false], ['missing_assets', false], ['missing_worker', false],
+  ] as const) {
+    it(`${allowed ? 'accepts' : 'rejects'} ${scenario} downloaded bundle`, () => {
+      const dir = mkdtempSync(join(tmpdir(), 'ihype-stage-bundle-'));
+      try {
+        const root = join(dir, '.open-next');
+        mkdirSync(root);
+        if (scenario !== 'missing_assets') mkdirSync(join(root, 'assets'));
+        const original = 'synthetic worker file';
+        if (scenario !== 'missing_worker') writeFileSync(join(root, 'worker.js'), scenario === 'changed' ? 'changed' : original);
+        if (scenario !== 'missing_fingerprint') writeFileSync(join(root, 'candidate-worker.sha256'), scenario === 'invalid_fingerprint' ? 'invalid' : createHash('sha256').update(original).digest('hex') + '\n');
+        const result = spawnSync('bash', ['-euo', 'pipefail', '-c', bundleGuard], { cwd: dir, encoding: 'utf8' });
+        expect(result.error).toBeUndefined();
+        expect(result.status === 0, result.stdout + result.stderr).toBe(allowed);
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    });
+  }
+});
