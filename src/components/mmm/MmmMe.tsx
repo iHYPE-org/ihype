@@ -238,6 +238,7 @@ export function MmmMe({ data, accountId }: { data: MmmMeData; accountId?: string
   const searchParams = useSearchParams();
   const [copied, setCopied] = useState(false);
   const [hypeDetails, setHypeDetails] = useState(false);
+  const [creatingProfile, setCreatingProfile] = useState(false);
 
   const pickRole = (role: MmmMeRole, profileId?: string) => {
     const params = new URLSearchParams(searchParams?.toString() ?? '');
@@ -360,7 +361,8 @@ export function MmmMe({ data, accountId }: { data: MmmMeData; accountId?: string
               return;
             }
             const role = event.target.value as MmmMeRole | 'new';
-            if (role === 'new') { router.push('/app/me/profiles'); return; }
+            if (role === 'new') { setCreatingProfile(true); return; }
+            setCreatingProfile(false);
             if (data.availableRoles.includes(role)) { pickRole(role); return; }
             if (role === 'advertiser') router.push('/app/me/advertising/start');
             else if (role === 'artist' || role === 'venue') router.push(`/app/me/profiles?create=${role}`);
@@ -456,6 +458,72 @@ export function MmmMe({ data, accountId }: { data: MmmMeData; accountId?: string
           </div>
         </div>
       )}
+
+      {creatingProfile && <div aria-label={t('mmmMe.newProfile', 'New profile')}>
+      {/* Artist, venue, advertiser. Those are the things an account can ADD,
+          and they are the whole list.
+
+          Creating an artist or venue profile is a real POST /api/profiles and
+          the full form already exists on /pages, so these link there instead of
+          growing a second creator. The chip is not decoration: both types go
+          through the verification queue all three onboarding wizards promise a
+          48-hour turnaround on. Fan is absent because every account already is
+          one — it is implicit and permanent. */}
+      <div className="mmm-me-add-row">
+        <Link className="mmm-me-add" data-kind="artist" href="/app/me/profiles?create=artist">
+          <span aria-hidden="true">＋</span>
+          {t('mmmMe.add.artist', 'Add artist profile')}
+          <span className="mmm-me-add-chip">{t('mmmMe.add.verificationRequired', 'Verification required')}</span>
+        </Link>
+        <Link className="mmm-me-add" data-kind="venue" href="/app/me/profiles?create=venue">
+          <span aria-hidden="true">＋</span>
+          {t('mmmMe.add.venue', 'Add venue profile')}
+          <span className="mmm-me-add-chip">{t('mmmMe.add.verificationRequired', 'Verification required')}</span>
+        </Link>
+        {!data.hasAdvertiser && (
+          /* Advertiser is a real fifth account type with no Profile row, so it
+             is a card here and never a role in the switcher — it has
+             /advertise/dashboard, not a dashboard of this shape. Hidden once
+             the account has one: this is an ADD button and there is nothing to
+             add twice.
+
+             Points at /start, the form that CREATES the AdvertiserAccount. It
+             used to point at /new, the campaign builder — so the one button
+             offering the role could not confer it, and the only route that
+             could (`/api/advertise/register`) refuses an email that already has
+             an account, i.e. every member who could see this button. */
+          <Link className="mmm-me-add" data-kind="advertiser" href="/app/me/advertising/start">
+            <span aria-hidden="true">＋</span>
+            {t('mmmMe.add.advertiser', 'Add advertiser profile')}
+            <span className="mmm-me-add-chip">{t('mmmMe.add.verificationRequired', 'Verification required')}</span>
+          </Link>
+        )}
+        {data.hasAdvertiser && (
+          /* The other half, and it was missing (2026-09-11, owner: "Make sure
+             advertiser role add is included on Me page
+             (artist/venue/advertiser)").
+
+             `hasAdvertiser` had exactly ONE reader — the `!` above — so the
+             moment an account HAD an advertiser account the type vanished
+             from ME entirely: an artist or venue profile keeps a card in the
+             switcher, an advertiser account got no card, no row and no link,
+             because it has no `Profile` row for the switcher to hold. So the
+             one surface that answers "what is this account" stopped listing a
+             type the account actually has.
+
+             An ADD button that hides on success is right; hiding the thing it
+             created is not. This is the same row and the same shape, saying
+             `Open` rather than `＋` — and no verification chip, because an
+             advertiser account is not in the verification queue that chip
+             promises a 48-hour turnaround on. */
+          <Link className="mmm-me-add" data-kind="advertiser" href="/app/me/advertising">
+            <span aria-hidden="true">›</span>
+            {t('mmmMe.open.advertiser', 'Advertiser account')}
+          </Link>
+        )}
+      </div>
+
+      </div>}
 
       <p className="mmm-me-note">
         {t('mmmMe.promotingNoteTracks', 'Sharing is part of membership. Eligible ticket referrals are credited, not paid.')}
