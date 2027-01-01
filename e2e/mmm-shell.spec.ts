@@ -42,11 +42,21 @@ import { MMM_MUSIC_TABS } from '../src/lib/mmm-nav';
 async function chooseMeSection(page: Page, label: string) {
   const center = page.getByRole('navigation', { name: 'Sections in ME' }).locator('[data-carousel-position="center"] button');
   await expect(center).toBeVisible();
-  for (let i = 0; i < 5; i++) {
-    const current = (await center.textContent())?.trim();
+  const order = ['Profiles', 'Stats', 'Notifications', 'Info', 'Settings'];
+  for (let i = 0; i < order.length; i++) {
+    const current = (await center.textContent())?.trim() ?? '';
     if (current === label) return;
-    await center.press('ArrowLeft');
-    if (label === 'Notifications' && current === 'Info') {
+    const index = order.indexOf(current);
+    const destination = order.indexOf(label);
+    expect(index).toBeGreaterThanOrEqual(0);
+    expect(destination).toBeGreaterThanOrEqual(0);
+    const right = (destination - index + order.length) % order.length;
+    const left = (index - destination + order.length) % order.length;
+    const crossesNotification = (direction: number, steps: number) =>
+      Array.from({ length: steps - 1 }, (_, n) => order[(index + direction * (n + 1) + order.length * 2) % order.length]).includes('Notifications');
+    const goRight = label === 'Notifications' ? right <= left : !crossesNotification(1, right) && (crossesNotification(-1, left) || right <= left);
+    await center.press(goRight ? 'ArrowRight' : 'ArrowLeft');
+    if (label === 'Notifications' && ((goRight && current === 'Stats') || (!goRight && current === 'Info'))) {
       await expect(page).toHaveURL(/\/app\/me\/notifications/);
       return;
     }
