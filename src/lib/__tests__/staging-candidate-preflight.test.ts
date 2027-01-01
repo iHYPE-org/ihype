@@ -18,6 +18,7 @@ describe('staging candidate preflight', () => {
     ['wrong_sha', false],
     ['stale_main', false],
     ['migration', false],
+    ['renamed_control', false],
     ['failed_ci', false],
     ['wrong_build', false],
     ['wrong_pr', false],
@@ -36,7 +37,11 @@ describe('staging candidate preflight', () => {
         const gh = join(dir, 'gh');
         writeFileSync(gh, `#!/bin/sh
 case "$*" in
-  *'/pulls/7/files?'*) if [ "$SCENARIO" = migration ]; then echo prisma/migrations/bad.sql; else echo src/app/page.tsx; fi ;;
+  *'/pulls/7/files?'*)
+    case "$*" in *previous_filename*) ;; *) exit 9 ;; esac
+    if [ "$SCENARIO" = migration ]; then echo prisma/migrations/bad.sql
+    elif [ "$SCENARIO" = renamed_control ]; then printf '%s\\n' src/app/page.tsx .github/workflows/deploy.yml
+    else echo src/app/page.tsx; fi ;;
   *'/pulls/7'*) cat "$FIXTURE_DIR/fixture-pull.json" ;;
   *'/compare/'*) cat "$FIXTURE_DIR/fixture-compare.json" ;;
   *'/actions/workflows/'*) cat "$FIXTURE_DIR/fixture-runs.json" ;;

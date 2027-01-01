@@ -43,7 +43,7 @@ jobs:
           gh api "repos/$REPO/pulls/$PR_NUMBER" > "$RUNNER_TEMP/pr.json"
           jq -e --arg repo "$REPO" --arg sha "$CANDIDATE_SHA" '.state == "open" and .base.ref == "main" and .head.repo.full_name == $repo and .head.sha == $sha' "$RUNNER_TEMP/pr.json" >/dev/null
           gh api "repos/$REPO/compare/$MAIN_SHA...$CANDIDATE_SHA" | jq -e --arg main "$MAIN_SHA" '.merge_base_commit.sha == $main' >/dev/null
-          gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" --jq '.[].filename' > "$RUNNER_TEMP/changed-files"
+          gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/changed-files"
           if grep -E '^(prisma/migrations/|prisma.config.ts$|wrangler|\.github/|scripts/)' "$RUNNER_TEMP/changed-files"; then
             echo 'Candidate changes a migration or deployment control; use a separately reviewed staging plan.'
             exit 1
