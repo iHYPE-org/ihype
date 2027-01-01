@@ -262,7 +262,8 @@ export function MmmMe({ data, accountId }: { data: MmmMeData; accountId?: string
   }, [accountId, data.availableRoles, data.profiles, router, searchParams]);
 
   const openPanel = canonicalMePanelId(searchParams?.get('panel'));
-  const activeId: 'profiles' | 'stats' | MePanelId = searchParams?.get('view') === 'stats' ? 'stats' : openPanel ?? 'profiles';
+  const view = searchParams?.get('view');
+  const activeId: 'profiles' | 'stats' | 'notifications' | MePanelId = view === 'stats' || view === 'notifications' ? view : openPanel ?? 'profiles';
 
   // Use one canonical URL value for the rail, card and browser history.
   // Legacy ?section=profiles still resolves to the default Profiles card.
@@ -282,14 +283,13 @@ export function MmmMe({ data, accountId }: { data: MmmMeData; accountId?: string
      the router and the search params, all of which change. */
   const selectStation = useRef<(id: string) => void>(() => {});
   selectStation.current = (id: string) => {
-    if (id === 'notifications') { router.push('/app/me/notifications'); return; }
-    if (id === 'stats') {
+    if (id === 'stats' || id === 'notifications') {
       const params = new URLSearchParams(searchParams?.toString() ?? '');
-      params.delete('panel'); params.set('view', 'stats');
+      params.delete('panel'); params.set('view', id);
       router.push(`/app/me?${params.toString()}`, { scroll: false }); return;
     }
     if (id === 'profiles') {
-      if (activeId === 'stats') { setPanel(null); return; }
+      if (activeId === 'stats' || activeId === 'notifications') { setPanel(null); return; }
       // Only touch the URL when there is actually a panel to close, or every
       // tap pushes a history entry identical to the current one and Back walks
       // through dead steps.
@@ -404,6 +404,16 @@ export function MmmMe({ data, accountId }: { data: MmmMeData; accountId?: string
               </p>
             )}
           </div>
+        </section>
+      )}
+
+      {activeId === 'notifications' && (
+        <section aria-label={t('notificationsList.title', 'Notifications')} className="mmm-me-section">
+          <Link className="mmm-card mmm-btn-ghost" href="/app/me/notifications" prefetch={false}
+            style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 48, marginBottom: 16, gap: 8 }}>
+            <span>{t('notificationsList.title', 'Notifications')}</span>
+            <span aria-hidden="true">›</span>
+          </Link>
         </section>
       )}
 
