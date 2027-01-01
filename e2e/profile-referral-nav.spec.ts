@@ -1,5 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
-import { applySessionCookie, canSeedSession } from './fixtures/session';
+import { applySessionCookie, canSeedSession, databaseUrl } from './fixtures/session';
+import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { createHash } from 'node:crypto';
 
 const VENUE = ['Event Calendar','Venue Info','Rules & FAQs','Contact'];
 const VENUE_IDS = ['calendar','info','rules','contact'];
@@ -283,12 +286,18 @@ test('profile selector, creation menu and stats preserve their separate surfaces
       { type: 'VENUE', name: 'Scratch Choice Venue', verified: true },
     ],
   });
+  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+  const second = await db.profile.create({ data: { name: 'Second Scratch Artist', type: 'ARTIST', ownerId: seeded.user.id, slug: `e2e-second-artist-${stamp}`, hexId: `0x${createHash('sha256').update(`second-${stamp}`).digest('hex').slice(0, 32)}`, genres: [] }, select: { id: true } });
+  await db.$disconnect();
   await page.addInitScript(() => localStorage.setItem('ihype_cookie_consent', 'accepted'));
   await page.setViewportSize({ width: 393, height: 852 });
   await page.goto('/app/me?role=fan');
   const picker = page.getByLabel('View as');
   await expect(picker).toBeVisible();
-  await expect(picker.locator('option')).toContainText(['Fan', 'Artist', 'Venue', 'Advertiser', 'New profile']);
+  await expect(picker.locator('option')).toContainText(['Fan', 'Artist', 'Artist', 'Venue', 'Advertiser', 'New profile']);
+  await picker.selectOption(`profile:${second.id}`);
+  await expect.poll(() => new URL(page.url()).searchParams.get('profile')).toBe(second.id);
+  await expect(page.getByText('Second Scratch Artist', { exact: true }).first()).toBeVisible();
   const artist = seeded.profiles.find(profile => profile.type === 'ARTIST')!;
   await picker.selectOption(`profile:${artist.id}`);
   await expect.poll(() => new URL(page.url()).searchParams.get('profile')).toBe(artist.id);
