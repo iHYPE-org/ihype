@@ -60,6 +60,9 @@ async function chooseMeSection(page: Page, label: string) {
       await expect(page).toHaveURL(/\/app\/me\/notifications/);
       return;
     }
+    const next = order[(index + (goRight ? 1 : -1) + order.length) % order.length];
+    await expect(center).toHaveText(next);
+    await expect(center).toHaveAttribute('aria-selected', 'true');
   }
   await expect(center).toHaveText(label);
 }
