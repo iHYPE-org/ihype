@@ -97,3 +97,32 @@ runtime resources or requests; the environment and candidate must therefore be
 reviewed as a trust boundary. A smoke failure after the Worker deployment means
 staging may be partially updated: record the candidate revision, follow the
 authorized staging recovery procedure, and do not report the candidate healthy.
+
+
+## Nightly maintenance and exact-candidate release control
+
+The existing 02:45 America/New_York maintenance audit is the single
+maintenance orchestrator. GitHub Nightly remains at 02:00, and backup,
+restore and production deployment schedules are unchanged.
+
+The legacy Auto-merge PRs and Refresh stale auto-merge PRs workflows are
+retired together: the former's privileged pull_request_target trigger is
+restricted by GitHub policy, and the latter could update an armed PR after
+its exact candidate was tested. Do not relax the event policy, re-enable
+these workflows, or move their privileged writes to another trigger. Review
+open PRs for armed auto-merge before releasing this change; do not silently
+change any credentials or repository protection settings. Preserve the
+historical run evidence.
+
+For eligible, pinned patch/lockfile updates only, the maintenance audit
+must re-read the open PR, its head SHA and current main, verify the exact
+head's required CI, security, relevant native checks and isolated staging
+smoke, verify approval, production health and known-good rollback evidence,
+then use the existing protected merge operation with the expected head SHA.
+If either revision changes, any check is incomplete, staging or rollback
+cannot be verified, or a required review is missing, stop at the validated
+PR. Never arm a deferred merge that can happen after its evidence becomes
+stale. After an authorized rollout, verify the actual deployed revision
+and production smoke. One release at a time; no bypasses, new credentials,
+billing changes, or live customer-data tests. Until staging and all release
+gates are demonstrated, automatic release remains blocked, not successful.

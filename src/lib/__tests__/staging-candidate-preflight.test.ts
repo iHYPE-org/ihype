@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, chmodSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, chmodSync, mkdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
@@ -164,4 +164,12 @@ esac
       } finally { rmSync(dir, { recursive: true, force: true }); }
     });
   }
+});
+
+// A replacement for this retired write automation requires separate review.
+describe('legacy automatic merge retirement', () => {
+  it('does not retain the legacy arming or unstaged head-refresh workflows', () => {
+    expect(existsSync('.github/workflows/automerge-pr.yml')).toBe(false);
+    expect(existsSync('.github/workflows/refresh-stale-automerge.yml')).toBe(false);
+  });
 });
