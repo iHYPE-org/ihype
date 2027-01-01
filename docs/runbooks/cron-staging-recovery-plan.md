@@ -8,6 +8,12 @@ report it immediately, and inspect both Workers before deciding on recovery.
 
 ## Preconditions before a production release
 
+The proposed release change moves the existing cron secret-name preflight before
+the pre-migration backup, schema changes and application deployment. A missing
+secret or failed metadata request stops the release before it changes production.
+This reduces one verified partial-release risk; it does not prove that the cron
+Worker will deploy or that the secret values are valid.
+
 - Record the exact candidate commit, passing checks, migration status, production
   health and the current deployed version and deployment IDs for **both**
   `ihype` and `ihype-cron`. Confirm each version is available and known good;
