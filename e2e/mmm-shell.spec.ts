@@ -2470,7 +2470,7 @@ test.describe('ME with a real profile', () => {
         await expect(center).toHaveText(label);
         await expect(center).toHaveAttribute('aria-selected', 'true');
         await expect(page.locator('.mmm-me-section:visible')).toHaveAttribute('aria-label', label);
-        await expect(rolePicker).toHaveCount(label === 'Profiles' ? 1 : 0);
+        await expect(rolePicker).toHaveCount(0);
         const box = (await center.boundingBox())!;
         expect(box.width).toBeGreaterThanOrEqual(44);
         expect(box.height).toBeGreaterThanOrEqual(44);
