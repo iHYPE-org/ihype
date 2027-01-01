@@ -43,9 +43,13 @@ async function chooseMeSection(page: Page, label: string) {
   const center = page.getByRole('navigation', { name: 'Sections in ME' }).locator('[data-carousel-position="center"] button');
   await expect(center).toBeVisible();
   for (let i = 0; i < 5; i++) {
-    if ((await center.textContent())?.trim() === label) return;
+    const current = (await center.textContent())?.trim();
+    if (current === label) return;
     await center.press('ArrowLeft');
-    if (label === 'Notifications' && new URL(page.url()).pathname === '/app/me/notifications') return;
+    if (label === 'Notifications' && current === 'Info') {
+      await expect(page).toHaveURL(/\/app\/me\/notifications/);
+      return;
+    }
   }
   await expect(center).toHaveText(label);
 }
