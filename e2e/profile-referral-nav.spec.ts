@@ -311,6 +311,14 @@ test('profile selector, creation menu and stats preserve their separate surfaces
   await expect(page.getByRole('link', { name: /Add artist profile/ })).toBeVisible();
   await expect(page.getByRole('link', { name: /Add venue profile/ })).toBeVisible();
   await expect(page.locator('.mmm-hype-floating')).toBeVisible();
+  const center = page.getByRole('navigation', { name: 'Sections in ME' }).locator('[data-carousel-position="center"] button');
+  await expect(center).toHaveText('Profiles');
+  for (const label of ['Stats', 'Notifications', 'Info', 'Settings', 'Profiles']) {
+    await center.press('ArrowRight');
+    await expect(center).toHaveText(label);
+    await expect(center).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('.mmm-me-section:visible')).toHaveAttribute('aria-label', label);
+  }
   await page.goto('/app/me?role=fan&view=stats');
   await expect(page.locator('.mmm-stat-grid').first()).toBeVisible();
   await expect(page.locator('.mmm-hype-floating')).toHaveCount(0);
