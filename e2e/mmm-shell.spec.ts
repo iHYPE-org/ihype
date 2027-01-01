@@ -56,10 +56,6 @@ async function chooseMeSection(page: Page, label: string) {
       Array.from({ length: steps - 1 }, (_, n) => order[(index + direction * (n + 1) + order.length * 2) % order.length]).includes('Notifications');
     const goRight = label === 'Notifications' ? right <= left : !crossesNotification(1, right) && (crossesNotification(-1, left) || right <= left);
     await center.press(goRight ? 'ArrowRight' : 'ArrowLeft');
-    if (label === 'Notifications' && ((goRight && current === 'Stats') || (!goRight && current === 'Info'))) {
-      await expect(page).toHaveURL(/\/app\/me\/notifications/);
-      return;
-    }
     const next = order[(index + (goRight ? 1 : -1) + order.length) % order.length];
     await expect(center).toHaveText(next);
     await expect(center).toHaveAttribute('aria-selected', 'true');
@@ -2092,6 +2088,8 @@ test.describe('Music · Map · Me shell', () => {
       expect((await wrong.json()).updated).toBe(0);
       expect((await page.request.get(`/api/me/notifications?cursor=${foreign.id}`)).status()).toBe(404);
       await chooseMeSection(page, 'Notifications');
+      await expect(page.locator('.mmm-me-section:visible')).toHaveAttribute('aria-label', 'Notifications');
+      await page.locator('.mmm-me-section:visible').getByRole('link', { name: 'Notifications', exact: true }).click();
       await expect(page.getByText('Scratch system notice')).toBeVisible();
       await expect(page.getByText('Private other account notice')).toHaveCount(0);
       await page.getByRole('button', { name: 'Mark all read' }).click();
