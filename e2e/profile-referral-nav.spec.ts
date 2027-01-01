@@ -293,6 +293,9 @@ test('profile selector, creation menu and stats preserve their separate surfaces
   await picker.selectOption(`profile:${artist.id}`);
   await expect.poll(() => new URL(page.url()).searchParams.get('profile')).toBe(artist.id);
   await expect(page.getByText('Scratch Choice Artist', { exact: true }).first()).toBeVisible();
+  // A profile ID outside the account cannot select someone else's data.
+  await page.goto('/app/me?role=artist&profile=unowned-synthetic-id');
+  await expect(page.getByText('Scratch Choice Artist', { exact: true }).first()).toBeVisible();
   await page.goto('/app/me');
   await expect.poll(() => new URL(page.url()).searchParams.get('profile')).toBe(artist.id);
   await picker.selectOption('new');
