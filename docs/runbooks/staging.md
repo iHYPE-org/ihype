@@ -66,8 +66,8 @@ Start a new manual run from `main` if the artifact has expired.
 The draft candidate workflow can check the staging home page, registration page,
 and public liveness endpoint through Cloudflare Access using a dedicated service
 token. The checks use only GET requests and the exact staging hostname; they do
-not log in to the application, create accounts, validate uploads or prove the
-candidate revision is running. The separate cron Worker is not tested.
+not log in to the application, create accounts or validate uploads. The separate
+cron Worker is not tested.
 
 Before enabling, an authorized operator should review staging environment
 isolation and protection, the service identity, application policy, token
@@ -126,3 +126,20 @@ stale. After an authorized rollout, verify the actual deployed revision
 and production smoke. One release at a time; no bypasses, new credentials,
 billing changes, or live customer-data tests. Until staging and all release
 gates are demonstrated, automatic release remains blocked, not successful.
+
+### Active version evidence for candidate staging
+
+Before replacing staging, require a healthy Access smoke and record the single
+active version at 100% traffic using the existing staging deployment token.
+Tag the candidate upload with the verified commit SHA, workflow run ID and
+attempt. After the fixed-origin Access smoke, read the active staging deployment
+and its version metadata, requiring one active version at 100% traffic and an
+exact matching tag. No API payloads or credential values are logged. If metadata
+read access is denied or the version cannot be verified, stop rather than expand
+the credential's permissions. A failure after deployment can leave staging
+partially updated; retain both version observations and use the approved recovery
+procedure. The previous healthy public smoke plus version ID is a recovery
+reference, not proof of an exercised rollback. The tag ties the trusted artifact
+deployment to the candidate run; it does not independently attest bundle bytes,
+confirm every edge has converged, or replace authenticated feature tests. No
+production Worker, route, environment or credential is changed by this check.

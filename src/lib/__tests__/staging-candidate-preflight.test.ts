@@ -142,7 +142,7 @@ esac
     });
   }
 
-  const bundleMatch = workflow.match(/name: Verify downloaded staging bundle\n        shell: bash\n        run: \|\n([\s\S]*?)\n      - name: Revalidate candidate/);
+  const bundleMatch = workflow.match(/name: Verify downloaded staging bundle\n        shell: bash\n        run: \|\n([\s\S]*?)(?=\n      - name:)/);
   if (!bundleMatch) throw new Error('Downloaded bundle guard was not found');
   const bundleGuard = bundleMatch[1].replace(/^ {10}/gm, '');
   for (const [scenario, allowed] of [

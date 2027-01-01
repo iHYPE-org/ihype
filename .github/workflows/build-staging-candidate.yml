@@ -26,8 +26,8 @@ jobs:
           package-manager-cache: false
       - run: test -n "$NEXT_PUBLIC_TURNSTILE_SITE_KEY"
       - run: npm ci
-      - name: Test staging Access smoke safety
-        run: node --test scripts/staging-access-smoke.test.mjs
+      - name: Test staging Access and version metadata safety
+        run: node --test scripts/staging-access-smoke.test.mjs scripts/staging-version-check.test.mjs
       - run: npm run cf:build
       - name: Fingerprint staging Worker bundle
         run: |
