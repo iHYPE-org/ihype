@@ -1982,8 +1982,14 @@ test.describe('Music · Map · Me shell', () => {
        what keeps the old deep links working. */
     await expect(page).toHaveURL(/panel=info/);
 
+    // The rail moves through Settings on the way from Profiles to Info.
+    // Each selection is a history entry, so Back visits Settings first.
+    await page.goBack();
+    await expect.poll(labels).toEqual(['Settings']);
     await page.goBack();
     await expect.poll(labels).toEqual(['Profiles']);
+    await page.goForward();
+    await expect.poll(labels).toEqual(['Settings']);
     await page.goForward();
     await expect.poll(labels).toEqual(['Info']);
     await chooseMeSection(page, 'Settings');
