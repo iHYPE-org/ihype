@@ -167,6 +167,8 @@ function ListeningCard() {
  */
 const ME_STATIONS: readonly { id: string; label: string }[] = [
   { id: 'profiles', label: 'Profiles' },
+  { id: 'stats', label: 'Stats' },
+  { id: 'notifications', label: 'Notifications' },
   { id: 'info', label: 'Info' },
   { id: 'settings', label: 'Settings' },
 ];
@@ -244,13 +246,14 @@ export function MmmMe({ data }: { data: MmmMeData }) {
   };
 
   const openPanel = canonicalMePanelId(searchParams?.get('panel'));
-  const activeId: 'profiles' | MePanelId = openPanel ?? 'profiles';
+  const activeId: 'profiles' | 'stats' | MePanelId = searchParams?.get('view') === 'stats' ? 'stats' : openPanel ?? 'profiles';
 
   // Use one canonical URL value for the rail, card and browser history.
   // Legacy ?section=profiles still resolves to the default Profiles card.
   const setPanel = (id: MePanelId | null) => {
     const params = new URLSearchParams(searchParams?.toString() ?? '');
     params.delete('section');
+    params.delete('view');
     if (id) params.set('panel', id);
     else params.delete('panel');
     const query = params.toString();
@@ -263,7 +266,14 @@ export function MmmMe({ data }: { data: MmmMeData }) {
      the router and the search params, all of which change. */
   const selectStation = useRef<(id: string) => void>(() => {});
   selectStation.current = (id: string) => {
+    if (id === 'notifications') { router.push('/app/me/notifications'); return; }
+    if (id === 'stats') {
+      const params = new URLSearchParams(searchParams?.toString() ?? '');
+      params.delete('panel'); params.set('view', 'stats');
+      router.push(`/app/me?${params.toString()}`, { scroll: false }); return;
+    }
     if (id === 'profiles') {
+      if (activeId === 'stats') { setPanel(null); return; }
       // Only touch the URL when there is actually a panel to close, or every
       // tap pushes a history entry identical to the current one and Back walks
       // through dead steps.
@@ -325,20 +335,24 @@ export function MmmMe({ data }: { data: MmmMeData }) {
           a strip that looks identical to it.
 
           A control appears where it changes something. */}
-      {activeId === 'profiles' && data.availableRoles.length > 1 && (
+      {activeId === 'profiles' && (
         <label className="mmm-me-role-picker">
           <span>{t('mmmMe.viewAs', 'View as')}</span>
           <select className="mmm-me-role-native" value={data.role} onChange={event => {
-            const role = event.target.value as MmmMeRole;
-            if (data.availableRoles.includes(role)) pickRole(role);
+            const role = event.target.value as MmmMeRole | 'new';
+            if (role === 'new') { router.push('/app/me/profiles'); return; }
+            if (data.availableRoles.includes(role)) { pickRole(role); return; }
+            if (role === 'advertiser') router.push('/app/me/advertising/start');
+            else if (role === 'artist' || role === 'venue') router.push(`/app/me/profiles?create=${role}`);
           }}>
-            {data.availableRoles.map(role => <option key={role} value={role}>{translateRoleLabel(t, role)}</option>)}
+            {(['fan', 'artist', 'venue', 'advertiser'] as MmmMeRole[]).map(role => <option key={role} value={role}>{translateRoleLabel(t, role)}{data.availableRoles.includes(role) ? '' : ' +'}</option>)}
+            <option value="new">{t('mmmMe.newProfile', '+ New profile')}</option>
           </select>
         </label>
       )}
 
-      {data.hypeLink && (
-        <section className="mmm-card mmm-hype-link" aria-labelledby="mmm-hype-link-heading">
+      {activeId === 'profiles' && data.hypeLink && (
+        <section className="mmm-card mmm-hype-link mmm-hype-floating" aria-labelledby="mmm-hype-link-heading">
           <div className="mmm-hype-link-row">
             <h2 id="mmm-hype-link-heading" className="mmm-hype-link-label">
               <button className="mmm-btn-primary mmm-hype-share" type="button" aria-label={`${t('settingsPage.share', 'Share')}: ${t('mmmMe.hypeLink.label', 'Your HYPE link')}`} aria-describedby="mmm-hype-share-purpose" onClick={() => void share()}>
@@ -368,8 +382,7 @@ export function MmmMe({ data }: { data: MmmMeData }) {
         </section>
       )}
 
-      {activeId === 'profiles' && (
-      <section aria-label={t('mmmStrip.profiles', 'Profiles')} className="mmm-me-section">
+      {activeId === 'stats' && <section aria-label={t('mmmMe.stats', 'Stats')} className="mmm-me-section">
       {/* The stats that used to sit in a separate "Your year" section. The
           2026-08-10 template folds them under Profiles and labels them by role,
           because a figure like "Shows attended" belongs to the profile it was
@@ -394,14 +407,10 @@ export function MmmMe({ data }: { data: MmmMeData }) {
       )}
 
 
-      {data.role === 'fan' && (
-        <Link className="mmm-card mmm-btn-ghost" href="/app/me/notifications" prefetch={false}
-          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 48, marginBottom: 16, gap: 8, whiteSpace: 'normal' }}>
-          <span>{t('notificationsList.title', 'Notifications')}</span>
-          <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.9-6.2-3.3-6.2 3.3 1.2-6.9-5-4.9 6.9-1z"/></svg>
-        </Link>
-      )}
+      </section>}
 
+      {activeId === 'profiles' && (
+      <section aria-label={t('mmmStrip.profiles', 'Profiles')} className="mmm-me-section">
       {data.page && (
         <div className="mmm-card mmm-card-accent" style={{ padding: 15, marginBottom: 16 }}>
           <div className="mmm-eyebrow mmm-eyebrow-accent" style={{ marginBottom: 6, fontSize: '0.9375rem' }}>{t('mmmMe.page.eyebrow', 'Your page')}</div>
@@ -424,69 +433,6 @@ export function MmmMe({ data }: { data: MmmMeData }) {
           </div>
         </div>
       )}
-
-      {/* Artist, venue, advertiser. Those are the things an account can ADD,
-          and they are the whole list.
-
-          Creating an artist or venue profile is a real POST /api/profiles and
-          the full form already exists on /pages, so these link there instead of
-          growing a second creator. The chip is not decoration: both types go
-          through the verification queue all three onboarding wizards promise a
-          48-hour turnaround on. Fan is absent because every account already is
-          one — it is implicit and permanent. */}
-      <div className="mmm-me-add-row">
-        <Link className="mmm-me-add" data-kind="artist" href="/app/me/profiles?create=artist">
-          <span aria-hidden="true">＋</span>
-          {t('mmmMe.add.artist', 'Add artist profile')}
-          <span className="mmm-me-add-chip">{t('mmmMe.add.verificationRequired', 'Verification required')}</span>
-        </Link>
-        <Link className="mmm-me-add" data-kind="venue" href="/app/me/profiles?create=venue">
-          <span aria-hidden="true">＋</span>
-          {t('mmmMe.add.venue', 'Add venue profile')}
-          <span className="mmm-me-add-chip">{t('mmmMe.add.verificationRequired', 'Verification required')}</span>
-        </Link>
-        {!data.hasAdvertiser && (
-          /* Advertiser is a real fifth account type with no Profile row, so it
-             is a card here and never a role in the switcher — it has
-             /advertise/dashboard, not a dashboard of this shape. Hidden once
-             the account has one: this is an ADD button and there is nothing to
-             add twice.
-
-             Points at /start, the form that CREATES the AdvertiserAccount. It
-             used to point at /new, the campaign builder — so the one button
-             offering the role could not confer it, and the only route that
-             could (`/api/advertise/register`) refuses an email that already has
-             an account, i.e. every member who could see this button. */
-          <Link className="mmm-me-add" data-kind="advertiser" href="/app/me/advertising/start">
-            <span aria-hidden="true">＋</span>
-            {t('mmmMe.add.advertiser', 'Add advertiser profile')}
-            <span className="mmm-me-add-chip">{t('mmmMe.add.verificationRequired', 'Verification required')}</span>
-          </Link>
-        )}
-        {data.hasAdvertiser && (
-          /* The other half, and it was missing (2026-09-11, owner: "Make sure
-             advertiser role add is included on Me page
-             (artist/venue/advertiser)").
-
-             `hasAdvertiser` had exactly ONE reader — the `!` above — so the
-             moment an account HAD an advertiser account the type vanished
-             from ME entirely: an artist or venue profile keeps a card in the
-             switcher, an advertiser account got no card, no row and no link,
-             because it has no `Profile` row for the switcher to hold. So the
-             one surface that answers "what is this account" stopped listing a
-             type the account actually has.
-
-             An ADD button that hides on success is right; hiding the thing it
-             created is not. This is the same row and the same shape, saying
-             `Open` rather than `＋` — and no verification chip, because an
-             advertiser account is not in the verification queue that chip
-             promises a 48-hour turnaround on. */
-          <Link className="mmm-me-add" data-kind="advertiser" href="/app/me/advertising">
-            <span aria-hidden="true">›</span>
-            {t('mmmMe.open.advertiser', 'Advertiser account')}
-          </Link>
-        )}
-      </div>
 
       <p className="mmm-me-note">
         {t('mmmMe.promotingNoteTracks', 'Sharing is part of membership. Eligible ticket referrals are credited, not paid.')}
