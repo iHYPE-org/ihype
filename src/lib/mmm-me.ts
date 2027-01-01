@@ -56,6 +56,7 @@ export type MmmMeData = {
   role: MmmMeRole;
   /** Roles this account actually holds — the switcher renders only these. */
   availableRoles: MmmMeRole[];
+  profiles?: Array<{ id: string; name: string; role: 'artist' | 'venue' }>;
   stats: MmmStat[];
   /** `null` when the read FAILED — the pane says so rather than drawing an
    *  empty-state sentence over it (row 513; row 408's rule). */
@@ -150,6 +151,7 @@ export type LoadMmmMeOptions = {
      (its count line is `ticketCount`). Row 509 had already taken the QR
      encodes off ME; this takes the last reader of the flag with it. */
   now?: Date;
+  profileId?: string;
 };
 
 /**
@@ -284,6 +286,7 @@ export async function loadMmmMe(userId: string, requestedRole: string | undefine
   const withRoles = (data: MmmMeRoleData): MmmMeData => ({
     ...data,
     availableRoles,
+    profiles: profiles.filter(p => p.type === 'ARTIST' || p.type === 'VENUE').map(p => ({ id: p.id, name: p.name || p.slug, role: p.type === 'ARTIST' ? 'artist' as const : 'venue' as const })),
     hasAdvertiser: advertiser !== null,
     ticketCount,
   });
@@ -294,7 +297,8 @@ export async function loadMmmMe(userId: string, requestedRole: string | undefine
       ? await loadAdvertiser(userId, advertiser, linkProfile, now, locale)
       : await loadFan(userId, linkProfile, now, locale));
   }
-  const profile = profiles.find((entry) => entry.type === (role === 'artist' ? 'ARTIST' : 'VENUE'));
+  const eligible = profiles.filter((entry) => entry.type === (role === 'artist' ? 'ARTIST' : 'VENUE'));
+  const profile = eligible.find(entry => entry.id === options.profileId) ?? eligible[0];
   if (!profile) return withRoles(await loadFan(userId, linkProfile, now, locale));
   return withRoles(role === 'artist'
     ? await loadArtist(profile, linkProfile, now, locale)

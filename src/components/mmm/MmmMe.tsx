@@ -232,18 +232,33 @@ function AboutMeActivity({ data }: { data: MmmMeData }) {
   );
 }
 
-export function MmmMe({ data }: { data: MmmMeData }) {
+export function MmmMe({ data, accountId }: { data: MmmMeData; accountId?: string }) {
   const { t } = useI18n();
   const router = useRouter();
   const searchParams = useSearchParams();
   const [copied, setCopied] = useState(false);
   const [hypeDetails, setHypeDetails] = useState(false);
 
-  const pickRole = (role: MmmMeRole) => {
+  const pickRole = (role: MmmMeRole, profileId?: string) => {
     const params = new URLSearchParams(searchParams?.toString() ?? '');
     params.set('role', role);
+    if (profileId) params.set('profile', profileId); else params.delete('profile');
+    if (accountId) { try { localStorage.setItem(`ihype-me-selection:${accountId}`, JSON.stringify({ role, profileId })); } catch { /* storage is optional */ } }
     router.replace(`/app/me?${params.toString()}`);
   };
+
+  useEffect(() => {
+    if (!accountId || searchParams?.get('role')) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(`ihype-me-selection:${accountId}`) ?? 'null') as { role?: MmmMeRole; profileId?: string } | null;
+      if (!saved?.role || !data.availableRoles.includes(saved.role)) return;
+      if (saved.profileId && !(data.profiles ?? []).some(p => p.id === saved.profileId && p.role === saved.role)) return;
+      const params = new URLSearchParams(searchParams?.toString() ?? '');
+      params.set('role', saved.role);
+      if (saved.profileId) params.set('profile', saved.profileId);
+      router.replace(`/app/me?${params.toString()}`, { scroll: false });
+    } catch { /* unavailable or malformed storage */ }
+  }, [accountId, data.availableRoles, data.profiles, router, searchParams]);
 
   const openPanel = canonicalMePanelId(searchParams?.get('panel'));
   const activeId: 'profiles' | 'stats' | MePanelId = searchParams?.get('view') === 'stats' ? 'stats' : openPanel ?? 'profiles';
@@ -338,14 +353,22 @@ export function MmmMe({ data }: { data: MmmMeData }) {
       {activeId === 'profiles' && (
         <label className="mmm-me-role-picker">
           <span>{t('mmmMe.viewAs', 'View as')}</span>
-          <select className="mmm-me-role-native" value={data.role} onChange={event => {
+          <select className="mmm-me-role-native" value={data.page && data.page.kind !== 'advertising' ? `profile:${data.page.profileId}` : data.role} onChange={event => {
+            if (event.target.value.startsWith('profile:')) {
+              const selected = (data.profiles ?? []).find(profile => `profile:${profile.id}` === event.target.value);
+              if (selected) pickRole(selected.role, selected.id);
+              return;
+            }
             const role = event.target.value as MmmMeRole | 'new';
             if (role === 'new') { router.push('/app/me/profiles'); return; }
             if (data.availableRoles.includes(role)) { pickRole(role); return; }
             if (role === 'advertiser') router.push('/app/me/advertising/start');
             else if (role === 'artist' || role === 'venue') router.push(`/app/me/profiles?create=${role}`);
           }}>
-            {(['fan', 'artist', 'venue', 'advertiser'] as MmmMeRole[]).map(role => <option key={role} value={role}>{translateRoleLabel(t, role)}{data.availableRoles.includes(role) ? '' : ' +'}</option>)}
+            {(['fan', 'artist', 'venue', 'advertiser'] as MmmMeRole[]).map(role => {
+              const profiles = (data.profiles ?? []).filter(profile => profile.role === role);
+              return profiles.length ? profiles.map(profile => <option key={profile.id} value={`profile:${profile.id}`}>{translateRoleLabel(t, role)} · {profile.name}</option>) : <option key={role} value={role}>{translateRoleLabel(t, role)}{data.availableRoles.includes(role) ? '' : ' +'}</option>;
+            })}
             <option value="new">{t('mmmMe.newProfile', '+ New profile')}</option>
           </select>
         </label>
