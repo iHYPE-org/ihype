@@ -59,3 +59,11 @@ test('does not reveal network error contents', async () => {
     throw new Error('synthetic-secret');
   } }), (error) => !error.message.includes('synthetic-secret') && /could not connect/.test(error.message));
 });
+
+test('rejects blank HTML even with healthy liveness', async () => {
+  for (const path of ['/', '/register']) {
+    await assert.rejects(runStagingAccessSmoke({ ...credentials, fetchImpl: async url =>
+      new URL(url).pathname === path ? new Response('  ', { headers: { 'content-type': 'text/html' } }) : good(url)
+    }), /empty page/);
+  }
+});

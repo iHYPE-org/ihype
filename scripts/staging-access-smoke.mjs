@@ -42,6 +42,7 @@ export async function runStagingAccessSmoke({ clientId, clientSecret, fetchImpl 
     } else {
       let body;
       try { body = await response.text(); } catch { throw new Error(`Staging check ${check.path} returned an unreadable page.`); }
+      if (!body.trim()) throw new Error(`Staging check ${check.path} returned an empty page.`);
       if (/cloudflare access|log in to staging/i.test(body)) {
         throw new Error(`Staging check ${check.path} returned an Access sign-in page.`);
       }
