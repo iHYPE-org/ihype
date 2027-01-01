@@ -38,7 +38,7 @@ for (const [scenario, fixture, expected] of [
       chmodSync(fake, 0o755);
       const result = spawnSync('bash', ['-c', script], {
         encoding: 'utf8',
-        env: { PATH: dir + ':' + (process.env.PATH || ''), FIXTURE: fixture },
+        env: { NODE_ENV: 'test', PATH: dir + ':' + (process.env.PATH || ''), FIXTURE: fixture },
       });
       assert.ifError(result.error);
       assert.equal(result.status, expected, result.stderr);
