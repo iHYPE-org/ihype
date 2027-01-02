@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 export default async function MmmMePage({
   searchParams,
 }: {
-  searchParams?: Promise<{ role?: string; panel?: string; section?: string }>;
+  searchParams?: Promise<{ role?: string; profile?: string; panel?: string; section?: string }>;
 }) {
   const session = await auth();
   // The layout already gated this, but every destination keeps its own
@@ -22,11 +22,11 @@ export default async function MmmMePage({
   if (query?.section === 'tickets') redirect('/app/tickets');
   const role = query?.role;
   const locale = await getLocale();
-  const data = await loadMmmMe(session.user.id, role, locale);
+  const data = await loadMmmMe(session.user.id, role, locale, { profileId: query?.profile });
   return (
     <>
       <h1 className="sr-only">Me</h1>
-      <MmmMe data={data} />
+      <MmmMe data={data} accountId={session.user.id} />
     </>
   );
 }

@@ -1,5 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
-import { applySessionCookie, canSeedSession } from './fixtures/session';
+import { applySessionCookie, canSeedSession, databaseUrl } from './fixtures/session';
+import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { createHash } from 'node:crypto';
 
 const VENUE = ['Event Calendar','Venue Info','Rules & FAQs','Contact'];
 const VENUE_IDS = ['calendar','info','rules','contact'];
@@ -272,4 +275,51 @@ test('Me edit links keep the explicitly viewed artist or venue despite remembere
     await expect.poll(()=>new URL(page.url()).searchParams.get('workspace')).toBe('dashboard');
     await expect(page.getByLabel('Choose profile')).toHaveValue(target.id);
   }
+});
+
+
+test('profile selector, creation menu and stats preserve their separate surfaces', async ({ page, context }) => {
+  const stamp = Date.now().toString(36);
+  const seeded = await applySessionCookie(context, `e2e-me-choice-${stamp}@ihype.test`, {
+    profiles: [
+      { type: 'ARTIST', name: 'Scratch Choice Artist', verified: true },
+      { type: 'VENUE', name: 'Scratch Choice Venue', verified: true },
+    ],
+  });
+  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+  const second = await db.profile.create({ data: { name: 'Second Scratch Artist', type: 'ARTIST', ownerId: seeded.user.id, slug: `e2e-second-artist-${stamp}`, hexId: `0x${createHash('sha256').update(`second-${stamp}`).digest('hex').slice(0, 32)}`, genres: [] }, select: { id: true } });
+  await db.$disconnect();
+  await page.addInitScript(() => localStorage.setItem('ihype_cookie_consent', 'accepted'));
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.goto('/app/me?role=fan');
+  const picker = page.getByLabel('View as');
+  await expect(picker).toBeVisible();
+  await expect(picker.locator('option')).toContainText(['Fan', 'Artist', 'Artist', 'Venue', 'Advertiser', 'New profile']);
+  await picker.selectOption(`profile:${second.id}`);
+  await expect.poll(() => new URL(page.url()).searchParams.get('profile')).toBe(second.id);
+  await expect(page.getByText('Second Scratch Artist', { exact: true }).first()).toBeVisible();
+  const artist = seeded.profiles.find(profile => profile.type === 'ARTIST')!;
+  await picker.selectOption(`profile:${artist.id}`);
+  await expect.poll(() => new URL(page.url()).searchParams.get('profile')).toBe(artist.id);
+  await expect(page.getByText('Scratch Choice Artist', { exact: true }).first()).toBeVisible();
+  // A profile ID outside the account cannot select someone else's data.
+  await page.goto('/app/me?role=artist&profile=unowned-synthetic-id');
+  await expect(page.getByText('Scratch Choice Artist', { exact: true }).first()).toBeVisible();
+  await page.goto('/app/me');
+  await expect.poll(() => new URL(page.url()).searchParams.get('profile')).toBe(artist.id);
+  await picker.selectOption('new');
+  await expect(page.getByRole('link', { name: /Add artist profile/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Add venue profile/ })).toBeVisible();
+  await expect(page.locator('.mmm-hype-floating')).toBeVisible();
+  const center = page.getByRole('navigation', { name: 'Sections in ME' }).locator('[data-carousel-position="center"] button');
+  await expect(center).toHaveText('Profiles');
+  for (const label of ['Stats', 'Notifications', 'Info', 'Settings', 'Profiles']) {
+    await center.press('ArrowRight');
+    await expect(center).toHaveText(label);
+    await expect(center).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('.mmm-me-section:visible')).toHaveAttribute('aria-label', label);
+  }
+  await page.goto('/app/me?role=fan&view=stats');
+  await expect(page.locator('.mmm-stat-grid').first()).toBeVisible();
+  await expect(page.locator('.mmm-hype-floating')).toHaveCount(0);
 });

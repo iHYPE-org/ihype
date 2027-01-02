@@ -4275,3 +4275,10 @@ input.mmm-row-title { min-height: 44px; }
   .mmm-public-profile .mmm-profile-sub { grid-row: 3; grid-column: 1 / -1; margin: 0; }
   .mmm-public-profile .mmm-profile-return { grid-row: 1; grid-column: 3; }
 }
+
+/* Compact profile sharing; keep the explanation reachable when expanded. */
+.mmm-hype-floating { position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: calc(140px + env(safe-area-inset-bottom)); z-index: 30; margin: 0; padding: 4px; width: auto; max-width: min(360px, calc(100vw - 24px)); }
+.mmm-hype-floating .mmm-hype-link-row { gap: 2px; }
+.mmm-hype-floating .mmm-hype-share.mmm-btn-primary { width: 48px; min-width: 48px; height: 48px; padding: 12px; justify-content: center; }
+.mmm-hype-floating .mmm-hype-share-title, .mmm-hype-floating .mmm-hype-share-sub { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.mmm-hype-floating:has(.mmm-hype-link-body:not([hidden])) { width: min(360px, calc(100vw - 24px)); max-height: 50vh; overflow: auto; }

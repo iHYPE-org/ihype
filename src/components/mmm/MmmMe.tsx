@@ -167,6 +167,8 @@ function ListeningCard() {
  */
 const ME_STATIONS: readonly { id: string; label: string }[] = [
   { id: 'profiles', label: 'Profiles' },
+  { id: 'stats', label: 'Stats' },
+  { id: 'notifications', label: 'Notifications' },
   { id: 'info', label: 'Info' },
   { id: 'settings', label: 'Settings' },
 ];
@@ -230,27 +232,45 @@ function AboutMeActivity({ data }: { data: MmmMeData }) {
   );
 }
 
-export function MmmMe({ data }: { data: MmmMeData }) {
+export function MmmMe({ data, accountId }: { data: MmmMeData; accountId?: string }) {
   const { t } = useI18n();
   const router = useRouter();
   const searchParams = useSearchParams();
   const [copied, setCopied] = useState(false);
   const [hypeDetails, setHypeDetails] = useState(false);
+  const [creatingProfile, setCreatingProfile] = useState(false);
 
-  const pickRole = (role: MmmMeRole) => {
+  const pickRole = (role: MmmMeRole, profileId?: string) => {
     const params = new URLSearchParams(searchParams?.toString() ?? '');
     params.set('role', role);
+    if (profileId) params.set('profile', profileId); else params.delete('profile');
+    if (accountId) { try { localStorage.setItem(`ihype-me-selection:${accountId}`, JSON.stringify({ role, profileId })); } catch { /* storage is optional */ } }
     router.replace(`/app/me?${params.toString()}`);
   };
 
+  useEffect(() => {
+    if (!accountId || searchParams?.get('role')) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(`ihype-me-selection:${accountId}`) ?? 'null') as { role?: MmmMeRole; profileId?: string } | null;
+      if (!saved?.role || !data.availableRoles.includes(saved.role)) return;
+      if (saved.profileId && !(data.profiles ?? []).some(p => p.id === saved.profileId && p.role === saved.role)) return;
+      const params = new URLSearchParams(searchParams?.toString() ?? '');
+      params.set('role', saved.role);
+      if (saved.profileId) params.set('profile', saved.profileId);
+      router.replace(`/app/me?${params.toString()}`, { scroll: false });
+    } catch { /* unavailable or malformed storage */ }
+  }, [accountId, data.availableRoles, data.profiles, router, searchParams]);
+
   const openPanel = canonicalMePanelId(searchParams?.get('panel'));
-  const activeId: 'profiles' | MePanelId = openPanel ?? 'profiles';
+  const view = searchParams?.get('view');
+  const activeId: 'profiles' | 'stats' | 'notifications' | MePanelId = view === 'stats' || view === 'notifications' ? view : openPanel ?? 'profiles';
 
   // Use one canonical URL value for the rail, card and browser history.
   // Legacy ?section=profiles still resolves to the default Profiles card.
   const setPanel = (id: MePanelId | null) => {
     const params = new URLSearchParams(searchParams?.toString() ?? '');
     params.delete('section');
+    params.delete('view');
     if (id) params.set('panel', id);
     else params.delete('panel');
     const query = params.toString();
@@ -263,7 +283,13 @@ export function MmmMe({ data }: { data: MmmMeData }) {
      the router and the search params, all of which change. */
   const selectStation = useRef<(id: string) => void>(() => {});
   selectStation.current = (id: string) => {
+    if (id === 'stats' || id === 'notifications') {
+      const params = new URLSearchParams(searchParams?.toString() ?? '');
+      params.delete('panel'); params.set('view', id);
+      router.push(`/app/me?${params.toString()}`, { scroll: false }); return;
+    }
     if (id === 'profiles') {
+      if (activeId === 'stats' || activeId === 'notifications') { setPanel(null); return; }
       // Only touch the URL when there is actually a panel to close, or every
       // tap pushes a history entry identical to the current one and Back walks
       // through dead steps.
@@ -325,20 +351,33 @@ export function MmmMe({ data }: { data: MmmMeData }) {
           a strip that looks identical to it.
 
           A control appears where it changes something. */}
-      {activeId === 'profiles' && data.availableRoles.length > 1 && (
+      {activeId === 'profiles' && (
         <label className="mmm-me-role-picker">
           <span>{t('mmmMe.viewAs', 'View as')}</span>
-          <select className="mmm-me-role-native" value={data.role} onChange={event => {
-            const role = event.target.value as MmmMeRole;
-            if (data.availableRoles.includes(role)) pickRole(role);
+          <select className="mmm-me-role-native" value={data.page && data.page.kind !== 'advertising' ? `profile:${data.page.profileId}` : data.role} onChange={event => {
+            if (event.target.value.startsWith('profile:')) {
+              const selected = (data.profiles ?? []).find(profile => `profile:${profile.id}` === event.target.value);
+              if (selected) pickRole(selected.role, selected.id);
+              return;
+            }
+            const role = event.target.value as MmmMeRole | 'new';
+            if (role === 'new') { setCreatingProfile(true); return; }
+            setCreatingProfile(false);
+            if (data.availableRoles.includes(role)) { pickRole(role); return; }
+            if (role === 'advertiser') router.push('/app/me/advertising/start');
+            else if (role === 'artist' || role === 'venue') router.push(`/app/me/profiles?create=${role}`);
           }}>
-            {data.availableRoles.map(role => <option key={role} value={role}>{translateRoleLabel(t, role)}</option>)}
+            {(['fan', 'artist', 'venue', 'advertiser'] as MmmMeRole[]).map(role => {
+              const profiles = (data.profiles ?? []).filter(profile => profile.role === role);
+              return profiles.length ? profiles.map(profile => <option key={profile.id} value={`profile:${profile.id}`}>{translateRoleLabel(t, role)} · {profile.name}</option>) : <option key={role} value={role}>{translateRoleLabel(t, role)}{data.availableRoles.includes(role) ? '' : ' +'}</option>;
+            })}
+            <option value="new">{t('mmmMe.newProfile', '+ New profile')}</option>
           </select>
         </label>
       )}
 
-      {data.hypeLink && (
-        <section className="mmm-card mmm-hype-link" aria-labelledby="mmm-hype-link-heading">
+      {activeId === 'profiles' && data.hypeLink && (
+        <section className="mmm-card mmm-hype-link mmm-hype-floating" aria-labelledby="mmm-hype-link-heading">
           <div className="mmm-hype-link-row">
             <h2 id="mmm-hype-link-heading" className="mmm-hype-link-label">
               <button className="mmm-btn-primary mmm-hype-share" type="button" aria-label={`${t('settingsPage.share', 'Share')}: ${t('mmmMe.hypeLink.label', 'Your HYPE link')}`} aria-describedby="mmm-hype-share-purpose" onClick={() => void share()}>
@@ -368,8 +407,17 @@ export function MmmMe({ data }: { data: MmmMeData }) {
         </section>
       )}
 
-      {activeId === 'profiles' && (
-      <section aria-label={t('mmmStrip.profiles', 'Profiles')} className="mmm-me-section">
+      {activeId === 'notifications' && (
+        <section aria-label={t('notificationsList.title', 'Notifications')} className="mmm-me-section">
+          <Link className="mmm-card mmm-btn-ghost" href="/app/me/notifications" prefetch={false}
+            style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 48, marginBottom: 16, gap: 8 }}>
+            <span>{t('notificationsList.title', 'Notifications')}</span>
+            <span aria-hidden="true">›</span>
+          </Link>
+        </section>
+      )}
+
+      {activeId === 'stats' && <section aria-label={t('mmmMe.stats', 'Stats')} className="mmm-me-section">
       {/* The stats that used to sit in a separate "Your year" section. The
           2026-08-10 template folds them under Profiles and labels them by role,
           because a figure like "Shows attended" belongs to the profile it was
@@ -394,14 +442,10 @@ export function MmmMe({ data }: { data: MmmMeData }) {
       )}
 
 
-      {data.role === 'fan' && (
-        <Link className="mmm-card mmm-btn-ghost" href="/app/me/notifications" prefetch={false}
-          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 48, marginBottom: 16, gap: 8, whiteSpace: 'normal' }}>
-          <span>{t('notificationsList.title', 'Notifications')}</span>
-          <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.9-6.2-3.3-6.2 3.3 1.2-6.9-5-4.9 6.9-1z"/></svg>
-        </Link>
-      )}
+      </section>}
 
+      {activeId === 'profiles' && (
+      <section aria-label={t('mmmStrip.profiles', 'Profiles')} className="mmm-me-section">
       {data.page && (
         <div className="mmm-card mmm-card-accent" style={{ padding: 15, marginBottom: 16 }}>
           <div className="mmm-eyebrow mmm-eyebrow-accent" style={{ marginBottom: 6, fontSize: '0.9375rem' }}>{t('mmmMe.page.eyebrow', 'Your page')}</div>
@@ -425,6 +469,7 @@ export function MmmMe({ data }: { data: MmmMeData }) {
         </div>
       )}
 
+      {creatingProfile && <div aria-label={t('mmmMe.newProfile', 'New profile')}>
       {/* Artist, venue, advertiser. Those are the things an account can ADD,
           and they are the whole list.
 
@@ -487,6 +532,8 @@ export function MmmMe({ data }: { data: MmmMeData }) {
           </Link>
         )}
       </div>
+
+      </div>}
 
       <p className="mmm-me-note">
         {t('mmmMe.promotingNoteTracks', 'Sharing is part of membership. Eligible ticket referrals are credited, not paid.')}
