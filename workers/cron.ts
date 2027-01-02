@@ -110,9 +110,9 @@ async function heartbeat(env: Env): Promise<void> {
 }
 
 /** Report a job outcome so the app can track consecutive failures and alert. */
-async function reportOutcome(env: Env, path: string, outcome: { ok: true } | { status: number }): Promise<void> {
+async function reportOutcome(env: Env, path: string, outcome: { ok: true } | { status: number }): Promise<boolean> {
   try {
-    await fetch(`${env.APP_BASE_URL}/api/cron/report-failure`, {
+    const response = await fetch(`${env.APP_BASE_URL}/api/cron/report-failure`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${env.CRON_SECRET}`,
@@ -121,8 +121,13 @@ async function reportOutcome(env: Env, path: string, outcome: { ok: true } | { s
       body: JSON.stringify({ path, ...outcome }),
       signal: AbortSignal.timeout(15_000),
     });
+    if (!response.ok) {
+      console.error(`[cron] outcome report for ${path} returned ${response.status}`);
+    }
+    return response.ok;
   } catch (err) {
     console.error(`[cron] outcome report for ${path} failed:`, err);
+    return false;
   }
 }
 
@@ -244,27 +249,27 @@ export default {
           if (!res.ok) {
             const body = await res.text().catch(() => '');
             console.error(`[cron] ${job.path} → ${res.status}: ${body}`);
-            ctx.waitUntil(reportOutcome(env, job.path, { status: res.status }));
+            await reportOutcome(env, job.path, { status: res.status });
             return false;
           } else {
             console.log(`[cron] ${job.path} → ${res.status}`);
-            ctx.waitUntil(reportOutcome(env, job.path, { ok: true }));
-            return true;
+            return await reportOutcome(env, job.path, { ok: true });
           }
         } catch (err) {
           console.error(`[cron] ${job.path} fetch failed:`, err);
-          ctx.waitUntil(reportOutcome(env, job.path, { status: 0 }));
+          await reportOutcome(env, job.path, { status: 0 });
           return false;
         }
       })
     );
 
-    // A dead-man's-switch ping means the entire scheduled batch completed.
-    // Per-job outcomes still identify which route failed.
+    // A healthy heartbeat requires both the jobs and their outcome reports to succeed.
+    // Per-job outcomes identify which route failed.
     if (outcomes.every(Boolean)) {
       ctx.waitUntil(heartbeat(env));
     } else {
-      console.error(`[cron] ${outcomes.filter((ok) => !ok).length}/${outcomes.length} jobs failed; heartbeat suppressed`);
+      console.error(`[cron] ${outcomes.filter((ok) => !ok).length}/${outcomes.length} jobs or outcome reports failed; heartbeat suppressed`);
     }
   },
 };
+
