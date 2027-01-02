@@ -56,7 +56,7 @@ export async function POST(request: Request) {
 
     if (isReservedPlatformEmail(email)) {
       return NextResponse.json(
-        { error: 'Please use an email address you control. @ihype.org email addresses are reserved.' },
+        { error: 'This email address is reserved. Please use another address you control.' },
         { status: 400 },
       );
     }
