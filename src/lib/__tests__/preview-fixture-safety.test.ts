@@ -80,6 +80,8 @@ describe('preview fixture safety', () => {
       expect(isDemoUser({ email: email.toUpperCase() })).toBe(true);
     }
     expect(isDemoUser({ email: 'real@example.com', username: 'preview-friend' })).toBe(false);
+    expect(isReservedPlatformEmail('member@ihype.org')).toBe(false);
+    expect(isReservedPlatformEmail('admin+staging-qa@ihype.org')).toBe(false);
     expect(isReservedPlatformEmail('member@preview.ihype.org')).toBe(true);
     expect(isReservedPlatformEmail('member@preview.ihype.org.example.com')).toBe(false);
   });
