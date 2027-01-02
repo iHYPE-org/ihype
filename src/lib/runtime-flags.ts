@@ -1,4 +1,5 @@
 import { kvGet } from '@/lib/kv';
+import { isAllowedAdminEmail } from '@/lib/admin-allowlist';
 import { log } from '@/lib/logger';
 import { readRuntimeEnv } from '@/lib/runtime-env';
 
@@ -161,7 +162,7 @@ export function getDemoShowRelationExclusion() {
 export function isReservedPlatformEmail(email: string | null | undefined) {
   if (!email) return false;
   const normalized = email.trim().toLowerCase();
-  return normalized.endsWith('@ihype.org') || normalized.endsWith('@preview.ihype.org');
+  return normalized.endsWith('@preview.ihype.org') || isAllowedAdminEmail(normalized, readRuntimeEnv('ADMIN_ALLOWED_EMAILS'));
 }
 
 /** Read by `prisma/seed.ts` only — the guard that keeps the seed off production. */
