@@ -156,6 +156,20 @@ jobs:
         # deploy here rather than ship. See prisma/migrations-pending/README.md.
         run: npm run guard:migrations
 
+      # Fail before any production mutation if the separate cron Worker cannot
+      # be checked or is missing a required secret. This is metadata only.
+      - name: Verify cron Worker secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          secrets="$(npx wrangler secret list --config wrangler.cron.toml)"
+          for required in CRON_SECRET HEARTBEAT_URL; do
+            if ! echo "$secrets" | jq -e --arg name "$required" 'any(.[]; .name == $name)' >/dev/null; then
+              echo "::error::The ihype-cron Worker is missing required secret $required."
+              exit 1
+            fi
+          done
+
       - name: Detect pending migrations
         # Decides whether this deploy is about to change the production schema,
         # which is the one moment where the scheduled backup's RPO (8 h
@@ -287,19 +301,6 @@ jobs:
           # wrangler.toml carries as SENTRY_DSN for the Worker.
           NEXT_PUBLIC_SENTRY_DSN: "https://6fcca4160df1fe7b0d5e3aa4b7a73f44@o4511334761103360.ingest.us.sentry.io/4511334762741760"
           FEATURE_ENABLE_TICKET_PAYMENTS: 'true'
-
-      - name: Verify cron Worker secrets
-        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
-        shell: bash
-        run: |
-          set -euo pipefail
-          secrets="$(npx wrangler secret list --config wrangler.cron.toml)"
-          for required in CRON_SECRET HEARTBEAT_URL; do
-            if ! echo "$secrets" | jq -e --arg name "$required" 'any(.[]; .name == $name)' >/dev/null; then
-              echo "::error::The ihype-cron Worker is missing required secret $required."
-              exit 1
-            fi
-          done
 
       - name: Deploy cron Worker
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''

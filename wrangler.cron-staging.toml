@@ -1,0 +1,11 @@
+# Inert configuration for a future isolated cron rehearsal.
+# Do not deploy until staging isolation and access are reviewed.
+# No routes, workers.dev endpoint, preview URLs, bindings, or cron triggers.
+name = "ihype-cron-staging"
+main = "workers/cron.ts"
+compatibility_date = "2026-07-30"
+workers_dev = false
+preview_urls = false
+
+[vars]
+APP_BASE_URL = "https://staging.ihype.org"
