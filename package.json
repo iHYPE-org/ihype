@@ -126,15 +126,15 @@
     "@vitest/coverage-v8": "^5.1.2",
     "chrome-launcher": "^1.2.3",
     "dotenv": "^18.0.10",
-    "glob": "^15.0.9",
+    "glob": "^15.0.12",
     "lighthouse": "^13.9.1",
     "prisma": "7.10.1",
     "puppeteer-core": "26.3.0",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
-    "vite": "^8.4.5",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2",
-    "wrangler": "^4.176.1"
+    "wrangler": "^4.177.0"
   },
   "overrides": {
     "undici": "^7.30.1",
